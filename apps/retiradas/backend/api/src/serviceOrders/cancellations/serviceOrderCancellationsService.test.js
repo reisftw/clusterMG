@@ -22,6 +22,18 @@ test("classifica planos de alta velocidade como FTTH sem confundir tecnologias l
 		"FTTH",
 	);
 	assert.equal(
+		_normalizeTechnology({
+			servico: "(Migrado - onnetuberlandia) ONNET UDI | FIBER ON 700 MB INTERNET + TV",
+		}).classification,
+		"FTTH",
+	);
+	assert.equal(
+		_normalizeTechnology({
+			servico: "ONNET PTC TV | 600MB R$99,90 + ONNET PLAY TV",
+		}).classification,
+		"FTTH",
+	);
+	assert.equal(
 		_normalizeTechnology({ servico: "COMBO WIRELESS RURAL 5MBPS" }).classification,
 		"NAO_FTTH",
 	);
