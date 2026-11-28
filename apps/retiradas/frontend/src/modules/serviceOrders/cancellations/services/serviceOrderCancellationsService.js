@@ -23,6 +23,7 @@ export async function buscarCancelamentos(params = {}) {
 			empresa: params.empresa,
 			classificacao: params.classificacao,
 			tecnologia: params.tecnologia,
+			tecnologiaGrupo: params.tecnologiaGrupo,
 			regional: params.regional,
 			cidade: params.cidade,
 			motivo: params.motivo,

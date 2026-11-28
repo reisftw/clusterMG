@@ -161,7 +161,7 @@ function StatusBadge({ status }) {
 	);
 }
 
-function CompactTable({ title, columns, rows, empty = "Sem dados." }) {
+function CompactTable({ title, columns, rows, empty = "Sem dados.", onRowClick }) {
 	const [page, setPage] = useState(1);
 	const totalPages = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
 	const safePage = Math.min(page, totalPages);
@@ -199,7 +199,11 @@ function CompactTable({ title, columns, rows, empty = "Sem dados." }) {
 					<tbody className="divide-y divide-slate-100">
 						{visibleRows.length ? (
 							visibleRows.map((row, index) => (
-								<tr key={`${row.name || row.cidade || row.regional || row.tecnologia}-${index}`}>
+								<tr
+									key={`${row.name || row.cidade || row.regional || row.tecnologia}-${index}`}
+									onClick={() => onRowClick?.(row)}
+									className={onRowClick ? "cursor-pointer transition hover:bg-blue-50" : undefined}
+								>
 									{columns.map((column) => (
 										<td key={column.key} className={column.cellClassName || "px-4 py-3 font-semibold text-slate-700"}>
 											{column.render ? column.render(row) : row[column.key]}
@@ -243,6 +247,60 @@ function CompactTable({ title, columns, rows, empty = "Sem dados." }) {
 				</div>
 			) : null}
 		</section>
+	);
+}
+
+function TechnologyRecordsModal({ state, onClose, onPage, onOpenDetail }) {
+	if (!state?.row) return null;
+	const { row, data = [], page = 1, totalPages = 1, total = 0, loading = false } = state;
+	return (
+		<div className="fixed inset-0 z-[900] flex items-center justify-center bg-slate-950/55 p-4">
+			<section className="max-h-[88vh] w-full max-w-6xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+				<header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 bg-white p-6">
+					<div>
+						<p className="text-xs font-black uppercase tracking-[0.2em] text-blue-600">Clientes classificados</p>
+						<h2 className="mt-1 text-2xl font-black text-slate-950">{row.tecnologia}</h2>
+						<p className="mt-1 text-sm font-semibold text-slate-500">
+							{row.empresa} · {row.classificacao} · {formatNumber(total)} cliente(s)
+						</p>
+					</div>
+					<button type="button" onClick={onClose} className="rounded-xl border border-slate-200 p-2 text-slate-600" aria-label="Fechar">
+						<X size={18} />
+					</button>
+				</header>
+				<div className="p-6">
+					{loading ? (
+						<p className="py-12 text-center font-black text-slate-500">Carregando clientes...</p>
+					) : (
+						<div className="overflow-hidden rounded-2xl border border-slate-200">
+							<table className="min-w-full divide-y divide-slate-100 text-left text-sm">
+								<thead className="bg-slate-50 text-xs font-black uppercase text-slate-500">
+									<tr><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Serviço</th><th className="px-4 py-3">Cidade</th><th className="px-4 py-3">Data</th><th className="px-4 py-3" /></tr>
+								</thead>
+								<tbody className="divide-y divide-slate-100">
+									{data.map((item) => (
+										<tr key={item.id}>
+											<td className="px-4 py-3 font-black text-slate-900">{item.clienteNome || "-"}</td>
+											<td className="max-w-xl px-4 py-3 font-semibold text-slate-700">{item.servico || "-"}</td>
+											<td className="px-4 py-3 font-semibold text-slate-700">{item.cidade || "-"}</td>
+											<td className="px-4 py-3 font-semibold text-slate-700">{formatDate(item.dataCancelamento)}</td>
+											<td className="px-4 py-3 text-right"><button type="button" onClick={() => onOpenDetail(item.id)} className="rounded-xl border border-blue-200 px-3 py-2 font-black text-blue-700">Ver</button></td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
+					<div className="mt-4 flex items-center justify-between text-sm font-black text-slate-600">
+						<span>Página {page} de {totalPages}</span>
+						<div className="flex gap-2">
+							<button type="button" disabled={page <= 1 || loading} onClick={() => onPage(page - 1)} className="rounded-xl border border-slate-200 px-4 py-2 disabled:opacity-40">Anterior</button>
+							<button type="button" disabled={page >= totalPages || loading} onClick={() => onPage(page + 1)} className="rounded-xl border border-slate-200 px-4 py-2 disabled:opacity-40">Próxima</button>
+						</div>
+					</div>
+				</div>
+			</section>
+		</div>
 	);
 }
 
@@ -442,6 +500,7 @@ export default function ServiceOrderCancellationsPage() {
 	const [syncMessage, setSyncMessage] = useState("");
 	const [error, setError] = useState("");
 	const [detail, setDetail] = useState(null);
+	const [technologyRecords, setTechnologyRecords] = useState(null);
 	const [tableFilters, setTableFilters] = useState({
 		empresa: "",
 		classificacao: "",
@@ -663,6 +722,30 @@ export default function ServiceOrderCancellationsPage() {
 			setDetail(response?.item || null);
 		} catch (err) {
 			setError(err?.message || "Não foi possível abrir detalhes.");
+		}
+	}
+
+	async function openTechnologyRecords(row, page = 1) {
+		setTechnologyRecords((current) => ({ ...(current || {}), row, page, loading: true }));
+		try {
+			const response = await buscarCancelamentos({
+				competencia,
+				empresa: row.empresa,
+				classificacao: row.classificacao,
+				tecnologiaGrupo: row.tecnologia,
+				page,
+			});
+			setTechnologyRecords({
+				row,
+				data: response?.data || [],
+				page: response?.page || page,
+				total: response?.total || 0,
+				totalPages: response?.totalPages || 1,
+				loading: false,
+			});
+		} catch (err) {
+			setTechnologyRecords(null);
+			setError(err?.message || "Não foi possível carregar os clientes classificados.");
 		}
 	}
 
@@ -893,6 +976,7 @@ export default function ServiceOrderCancellationsPage() {
 				<CompactTable
 					title="Tecnologias"
 					rows={summary?.tecnologias || []}
+					onRowClick={(row) => openTechnologyRecords(row)}
 					columns={[
 						{ key: "tecnologia", label: "Tipo identificado" },
 						{ key: "empresa", label: "Empresa" },
@@ -914,6 +998,13 @@ export default function ServiceOrderCancellationsPage() {
 					{ key: "onnetNaoFtth", label: "Onnet Não FTTH", render: (row) => formatNumber(row.onnetNaoFtth) },
 					{ key: "total", label: "Total", render: (row) => formatNumber(row.total) },
 				]}
+			/>
+
+			<TechnologyRecordsModal
+				state={technologyRecords}
+				onClose={() => setTechnologyRecords(null)}
+				onPage={(page) => openTechnologyRecords(technologyRecords.row, page)}
+				onOpenDetail={openDetail}
 			/>
 
 			<section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">

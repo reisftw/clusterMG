@@ -13,6 +13,14 @@ const CANCELLATIONS_PAGE_LIMIT = 15;
 const HUBSOFT_DASHBOARD_CANCELLATIONS_PATH = "/api/v1/dashboard/painel/movimento_base";
 const AUTOMATIC_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 const TECHNOLOGY_RULES_PATH = "config/cancellation_technology_rules";
+const TECHNOLOGY_GROUP_SQL = `case
+	when nullif(trim(tecnologia_original), '') is not null then tecnologia_original
+	when classificacao_tecnologia = 'FTTH' then 'Fibra inferida pelo plano'
+	when upper(coalesce(servico, '')) similar to '%(WIRELESS|RADIO)%' then 'Wireless / Radio'
+	when upper(coalesce(servico, '')) like '%DEDICADO%' then 'Link dedicado'
+	when upper(coalesce(servico, '')) similar to '%(B2B|CLEAR CHANNEL)%' then 'B2B / Clear Channel'
+	else 'Outro nao FTTH'
+end`;
 const SYNC_RUNNING_MAX_AGE_MS = Number(
 	process.env.HUBSOFT_CANCELLATIONS_RUNNING_MAX_AGE_MS || 30 * 60 * 1000,
 );
@@ -563,7 +571,7 @@ function normalizeTechnology(row = {}) {
 	const speed = /(\d{1,5}(?:[.,]\d{1,3})?) *(GB|MB)/.exec(haystack);
 	if (speed) {
 		const megabits = Number(speed[1].replace(",", ".")) * (speed[2] === "GB" ? 1000 : 1);
-		if (megabits >= 50) return { original, classification: "FTTH" };
+		if (megabits >= 100) return { original, classification: "FTTH" };
 	}
 	return { original, classification: "NAO_FTTH" };
 }
@@ -713,6 +721,7 @@ function mapHubsoftRow(
 		servico: cleanText(row.servico),
 		tecnologiaOriginal: technology.original,
 		classificacaoTecnologia: technology.classification,
+		technologyRuleApplied: Boolean(rule),
 		grupoServico: cleanText(row.grupo_servico || row.grupos_servico),
 		grupoPadrao: cleanText(row.grupo_padrao || row.grupos_cliente),
 		velocidade: parseNumber(row.velocidade),
@@ -1035,8 +1044,9 @@ async function upsertCancellationRecord(client, record) {
 			servico = excluded.servico,
 			tecnologia_original = coalesce(nullif(excluded.tecnologia_original, ''), service_order_cancellation_records.tecnologia_original),
 			classificacao_tecnologia = case
-				when nullif(excluded.tecnologia_original, '') is null
-					then service_order_cancellation_records.classificacao_tecnologia
+				when $31::boolean then excluded.classificacao_tecnologia
+				when service_order_cancellation_records.classificacao_tecnologia = 'FTTH'
+					or excluded.classificacao_tecnologia = 'FTTH' then 'FTTH'
 				else excluded.classificacao_tecnologia
 			end,
 			grupo_servico = excluded.grupo_servico,
@@ -1090,6 +1100,7 @@ async function upsertCancellationRecord(client, record) {
 			record.faturasQuitadas,
 			record.faturasEmAberto,
 			JSON.stringify(record.payloadOriginal || {}),
+			Boolean(record.technologyRuleApplied),
 		],
 	);
 	return result.rows[0]?.inserted ? "inserted" : "updated";
@@ -1433,6 +1444,10 @@ function buildFilters(query = {}) {
 			clauses.push(`${column} = ${params.add(value)}`);
 		}
 	}
+	const technologyGroup = cleanText(query.tecnologiaGrupo);
+	if (technologyGroup) {
+		clauses.push(`${TECHNOLOGY_GROUP_SQL} = ${params.add(technologyGroup)}`);
+	}
 	const citySearch = cleanText(query.cidade);
 	if (citySearch && citySearch !== "TODOS" && citySearch !== "all") {
 		clauses.push(`lower(coalesce(cidade, '')) like ${params.add(`%${citySearch.toLowerCase()}%`)}`);
@@ -1771,20 +1786,13 @@ async function groupByCity(competencia) {
 
 async function groupByTechnology(competencia) {
 	const result = await db.query(
-		`select case
-		          when nullif(trim(tecnologia_original), '') is not null then tecnologia_original
-		          when classificacao_tecnologia = 'FTTH' then 'Fibra inferida pelo plano'
-		          when upper(coalesce(servico, '')) similar to '%(WIRELESS|RADIO)%' then 'Wireless / Radio'
-		          when upper(coalesce(servico, '')) like '%DEDICADO%' then 'Link dedicado'
-		          when upper(coalesce(servico, '')) similar to '%(B2B|CLEAR CHANNEL)%' then 'B2B / Clear Channel'
-		          else 'Outro nao FTTH'
-		        end as tecnologia,
+		`select ${TECHNOLOGY_GROUP_SQL} as tecnologia,
 		        empresa_normalizada as empresa,
 		        classificacao_tecnologia as classificacao,
 		        count(*)::int as total
 		   from service_order_cancellation_records
 		  where competencia = $1
-		  group by tecnologia, empresa_normalizada, classificacao_tecnologia
+		  group by 1, empresa_normalizada, classificacao_tecnologia
 		  order by total desc, tecnologia`,
 		[competencia],
 	);
