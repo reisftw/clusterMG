@@ -107,6 +107,12 @@ const PatrimonioAnalytics = lazy(
 const PatrimonioMovements = lazy(
 	() => import("../modules/equipamentos/components/PatrimonioMovementsPage"),
 );
+const PatrimonioMap = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioMapPage"),
+);
+const PatrimonioIntelligence = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioIntelligencePage"),
+);
 const Ferramentas = lazy(
 	() => import("../modules/ferramentas/components/FerramentasPage"),
 );
@@ -696,6 +702,14 @@ const AppRouter = () => (
 						<Route
 							path={ROUTES.PATRIMONIO_MOVIMENTACOES}
 							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioMovements /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_MAPA}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioMap /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_INTELIGENCIA}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioIntelligence /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.ESTOQUE_ONNET}

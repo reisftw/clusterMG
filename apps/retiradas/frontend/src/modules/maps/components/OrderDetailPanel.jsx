@@ -1,5 +1,6 @@
-import { Clock3, ExternalLink, MapPin, MessageCircle, Navigation, PackagePlus, Route, ShieldCheck, TriangleAlert, UserRound, X } from "lucide-react";
-import { useState } from "react";
+import { Clock3, ExternalLink, MapPin, MessageCircle, Navigation, PackagePlus, PackageSearch, Route, ShieldCheck, TriangleAlert, UserRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { buscarClientePatrimonial } from "../../equipamentos/services/equipamentosService";
 import { formatMapClientLabel } from "../utils/pointLabels";
 
 function formatDistance(value) {
@@ -15,6 +16,16 @@ function formatDuration(value) {
 export default function OrderDetailPanel({ item, loading, navigation, navigationLoading, onClose, onRequest, onAddRoute }) {
 	const [submitting, setSubmitting] = useState(false);
 	const [message, setMessage] = useState("");
+	const [patrimony, setPatrimony] = useState(null);
+	const patrimonyIdentifier = item?.clientId || item?.clientCode;
+	useEffect(() => {
+		if (!patrimonyIdentifier) return undefined;
+		let active = true;
+		buscarClientePatrimonial(patrimonyIdentifier)
+			.then((result) => { if (active) setPatrimony(result); })
+			.catch(() => { if (active) setPatrimony(null); });
+		return () => { active = false; };
+	}, [patrimonyIdentifier]);
 
 	if (!item && !loading) return null;
 	const navigateUrl = item?.locationAvailable
@@ -57,6 +68,16 @@ export default function OrderDetailPanel({ item, loading, navigation, navigation
 						<div><span>Empresa</span><strong>{item.company || "-"}</strong></div>
 						<div><span>Regional</span><strong>{item.regional || "-"}</strong></div>
 					</div>
+					{patrimony ? (
+						<div className="maps-v2-visit-evidence is-confirmed">
+							<PackageSearch size={19} />
+							<div>
+								<strong>Patrimônio associado</strong>
+								<span>{patrimony.summary.equipment} equipamento(s) · {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(patrimony.summary.currentValue || 0)}</span>
+								<small>{[...new Set((patrimony.items || []).map((equipment) => equipment.technology))].join(" · ")} · <a href={`/estoque/equipamentos/cliente/${encodeURIComponent(patrimonyIdentifier)}`}>abrir ficha patrimonial</a></small>
+							</div>
+						</div>
+					) : null}
 					{navigationLoading ? <div className="maps-v2-navigation-summary"><Navigation size={18} /><span>Calculando o melhor caminho...</span></div> : null}
 					{navigation ? (
 						<div className="maps-v2-navigation-summary">

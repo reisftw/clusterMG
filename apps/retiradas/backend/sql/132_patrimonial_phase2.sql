@@ -103,6 +103,7 @@ create table if not exists patrimonial_assets (
   recovered_at timestamptz,
   updated_at timestamptz not null default now()
 );
+alter table patrimonial_assets add column if not exists eligible boolean not null default false;
 create index if not exists patrimonial_assets_client_idx on patrimonial_assets(client_id, client_code);
 create index if not exists patrimonial_assets_location_idx on patrimonial_assets(regional, city, neighborhood);
 create index if not exists patrimonial_assets_status_idx on patrimonial_assets(status, technology, category);

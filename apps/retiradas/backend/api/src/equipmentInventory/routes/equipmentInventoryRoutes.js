@@ -12,6 +12,10 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	router.get("/catalog-options", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listCatalogOptions() }); } catch (error) { next(error); } });
 	router.put("/catalog-options/:type/:code", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.saveCatalogOption(req.params.type, req.params.code, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/clients", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listClients(req.query)); } catch (error) { next(error); } });
+	router.get("/assets", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listAssets(req.query)); } catch (error) { next(error); } });
+	router.get("/priorities", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.recoveryPriorities(req.query)); } catch (error) { next(error); } });
+	router.get("/goals", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listGoals() }); } catch (error) { next(error); } });
+	router.put("/goals", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.saveGoal(req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/clients/:identifier", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.clientDetails(req.params.identifier)); } catch (error) { next(error); } });
 	router.get("/aliases", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listAliases() }); } catch (error) { next(error); } });
 	router.put("/aliases", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.saveAlias(req.body || {}, req.user)); } catch (error) { next(error); } });
@@ -23,6 +27,8 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	router.get("/history/snapshots", requireAuthenticated, view, async (req, res, next) => { try { res.json({ items: await service.historicalSnapshots(req.query) }); } catch (error) { next(error); } });
 	router.get("/balance", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.patrimonialBalance(req.query)); } catch (error) { next(error); } });
 	router.get("/reports/clients.csv", requireAuthenticated, view, async (req, res, next) => { try { const csv=await service.clientsCsv(req.query); res.setHeader("Content-Type","text/csv; charset=utf-8"); res.setHeader("Content-Disposition",'attachment; filename="clientes-patrimoniais.csv"'); res.send(`\ufeff${csv}`); } catch (error) { next(error); } });
+	router.get("/reports/assets.xlsx", requireAuthenticated, view, async (req, res, next) => { try { const file=await service.assetsXlsx(req.query); res.setHeader("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); res.setHeader("Content-Disposition",'attachment; filename="patrimonio-revo.xlsx"'); res.send(file); } catch (error) { next(error); } });
+	router.get("/reports/executive.pdf", requireAuthenticated, view, async (_req, res, next) => { try { const file=await service.executivePdf(); res.setHeader("Content-Type","application/pdf"); res.setHeader("Content-Disposition",'attachment; filename="relatorio-patrimonial-revo.pdf"'); res.send(file); } catch (error) { next(error); } });
 	router.get("/market", requireAuthenticated, view, (req, res) => res.json({ suggestion: service.marketSuggestion(req.query.model) }));
 	return router;
 };

@@ -1,4 +1,6 @@
 const crypto = require("node:crypto");
+const PDFDocument = require("pdfkit");
+const XLSX = require("xlsx");
 const db = require("../db");
 const documents = require("../documents");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
@@ -37,7 +39,8 @@ const normalizedAsset = (value) => String(value || "").toUpperCase().replace(/[^
 const normalizedAlias = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\([^)]*\)|\bS\d+[.]\d+[.]\d+(?:[.]\d+)?\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
 const assetIdentity = (item) => {
 	const identifier = normalizedAsset(item?.mac || item?.serial);
-	return identifier ? `asset:${identifier}:${text(item?.serviceId, item?.contractId, "unknown")}` : "";
+	if (identifier) return `asset:${identifier}:${text(item?.serviceId, item?.contractId, "unknown")}`;
+	return item?.id ? `source:${normalizedAsset(item.id)}:${text(item?.serviceId, item?.contractId, "unknown")}` : "";
 };
 
 function arrayFrom(payload) {
@@ -189,7 +192,10 @@ function normalizeProduct(raw, context) {
 		clientName: context.clientName,
 		company: context.company,
 		city: context.city || context.cidade || "Nao informada",
+		neighborhood: context.neighborhood || context.bairro || "",
 		regional: context.regional && context.regional !== "Sem Regional" ? context.regional : regionForCity(context.city || context.cidade),
+		latitude: context.latitude || null,
+		longitude: context.longitude || null,
 		serviceId: context.serviceId,
 		service: context.service,
 		orderOpenedAt: context.orderOpenedAt || null,
@@ -297,6 +303,20 @@ async function reconcilePatrimonialEvents(values) {
 		where s.return_status='MATCHED'
 		on conflict(event_key) do nothing
 	`);
+	await db.query(`insert into patrimonial_asset_events
+		(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
+		select 'schedule:'||g.id||':'||a.asset_identity,a.asset_identity,'SCHEDULED','APPOINTMENT',g.id,
+		       coalesce(g.criado_em,g.created_at,now()),a.reference_value,a.current_value,a.valuation_snapshot,
+		       jsonb_build_object('date',g.data,'time',g.hora,'status',g.status,'os',g.os,'technician',g.tecnico_nome),'sistema'
+		from agendamentos g join patrimonial_assets a on a.client_code=g.codigo_cliente and a.status<>'STALE'
+		where upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA')
+		on conflict(event_key) do nothing`);
+	await db.query(`update patrimonial_assets a set status='SCHEDULED',updated_at=now()
+		where a.status='PENDING' and exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
+		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
+	await db.query(`update patrimonial_assets a set status='PENDING',updated_at=now()
+		where a.status='SCHEDULED' and not exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
+		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
 	eventsReconciledAt = Date.now();
 }
 
@@ -339,6 +359,9 @@ async function openClients() {
 			c.source_payload->>'id_cliente_servico' as "serviceId",
 			c.codigo_cliente as "clientCode", c.nome_cliente as "clientName", c.empresa,
 			coalesce(c.resolved_city, 'Nao informada') as cidade,
+			coalesce(c.source_payload->>'bairro', c.bairro, '') as bairro,
+			coalesce(nullif(c.source_payload->>'latitude','')::numeric, c.latitude) as latitude,
+			coalesce(nullif(c.source_payload->>'longitude','')::numeric, c.longitude) as longitude,
 			coalesce(nullif(c.regional, 'Sem Regional'), nullif(c.source_payload->>'regional', 'Sem Regional'), r.nome, 'Sem Regional') as regional,
 			c.data_abertura as "orderOpenedAt"
 		from candidates c
@@ -445,6 +468,60 @@ function rebuildSnapshot(snapshot, values) {
 
 async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
+	await persistAssets(data);
+}
+
+async function persistAssets(snapshot) {
+	const items = (snapshot?.groups || []).flatMap((group) => group.items || []);
+	const seen = [];
+	for (let offset = 0; offset < items.length; offset += 500) {
+		const rows = items.slice(offset, offset + 500).map((item) => {
+			const identity = assetIdentity(item);
+			if (!identity) return null;
+			seen.push(identity);
+			return { identity, sourceItemId: item.id || "", clientId: item.clientId || "", clientCode: item.clientCode || "",
+				clientName: item.clientName || "", contractId: item.contractId || "", serviceId: item.serviceId || "",
+				serviceOrderId: item.serviceOrderId || "", modelKey: item.catalogKey || keyFor(item.model), modelName: item.model || "",
+				manufacturer: item.manufacturer || "", category: item.type || "NAO_IDENTIFICADO", technology: item.technology || "NAO_IDENTIFICADO",
+				macMasked: item.mac || "", serialMasked: item.serial || "", regional: item.regional || "", city: item.city || "",
+				neighborhood: item.neighborhood || "", latitude: item.latitude || null, longitude: item.longitude || null,
+				entryDate: item.entryDate || null, entryDateSource: item.entryDateSource || "UNKNOWN", status: "PENDING", eligible: Boolean(item.eligible),
+				referenceValue: number(item.unitValue), currentValue: item.currentValue == null ? null : number(item.currentValue),
+				valuationSnapshot: { unitValue: number(item.unitValue), currentValue: item.currentValue, technology: item.technology, category: item.type } };
+		}).filter(Boolean);
+		if (!rows.length) continue;
+		await db.query(`insert into patrimonial_assets(asset_identity,source_item_id,client_id,client_code,client_name,contract_id,service_id,
+			service_order_id,model_key,model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,
+			latitude,longitude,entry_date,entry_date_source,status,eligible,reference_value,current_value,valuation_snapshot,last_seen_at,updated_at)
+			select x.identity,x."sourceItemId",x."clientId",x."clientCode",x."clientName",x."contractId",x."serviceId",x."serviceOrderId",
+			x."modelKey",x."modelName",x.manufacturer,x.category,x.technology,x."macMasked",x."serialMasked",x.regional,x.city,x.neighborhood,
+			x.latitude,x.longitude,x."entryDate",x."entryDateSource",x.status,x.eligible,x."referenceValue",x."currentValue",x."valuationSnapshot",now(),now()
+			from jsonb_to_recordset($1::jsonb) as x(identity text,"sourceItemId" text,"clientId" text,"clientCode" text,"clientName" text,
+			"contractId" text,"serviceId" text,"serviceOrderId" text,"modelKey" text,"modelName" text,manufacturer text,category text,
+			technology text,"macMasked" text,"serialMasked" text,regional text,city text,neighborhood text,latitude numeric,longitude numeric,
+			"entryDate" timestamptz,"entryDateSource" text,status text,eligible boolean,"referenceValue" numeric,"currentValue" numeric,"valuationSnapshot" jsonb)
+			on conflict(asset_identity) do update set client_id=excluded.client_id,client_code=excluded.client_code,client_name=excluded.client_name,
+			service_id=excluded.service_id,model_key=excluded.model_key,model_name=excluded.model_name,manufacturer=excluded.manufacturer,
+			category=excluded.category,technology=excluded.technology,regional=excluded.regional,city=excluded.city,neighborhood=excluded.neighborhood,
+			latitude=excluded.latitude,longitude=excluded.longitude,entry_date=excluded.entry_date,entry_date_source=excluded.entry_date_source,
+			eligible=excluded.eligible,reference_value=excluded.reference_value,current_value=excluded.current_value,valuation_snapshot=excluded.valuation_snapshot,last_seen_at=now(),updated_at=now()`, [JSON.stringify(rows)]);
+	}
+	if (seen.length) await db.query("update patrimonial_assets set status='STALE',updated_at=now() where status='PENDING' and not(asset_identity=any($1::text[]))", [seen]);
+	await db.query(`with locations as (
+		select distinct on (coalesce(source_payload->>'id_cliente_servico',''),codigo_cliente)
+			coalesce(source_payload->>'id_cliente_servico','') service_id,codigo_cliente,
+			coalesce(nullif(source_payload->>'latitude','')::numeric,latitude) latitude,
+			coalesce(nullif(source_payload->>'longitude','')::numeric,longitude) longitude,
+			coalesce(source_payload->>'bairro',bairro,'') neighborhood
+		from ordens_servico
+		where coalesce(nullif(source_payload->>'latitude','')::numeric,latitude) is not null
+		  and coalesce(nullif(source_payload->>'longitude','')::numeric,longitude) is not null
+		order by coalesce(source_payload->>'id_cliente_servico',''),codigo_cliente,updated_at desc
+	)
+	update patrimonial_assets a set latitude=l.latitude,longitude=l.longitude,
+		neighborhood=case when a.neighborhood='' then l.neighborhood else a.neighborhood end,updated_at=now()
+	from locations l where a.latitude is null and a.longitude is null
+	  and ((a.service_id<>'' and a.service_id=l.service_id) or (a.client_code<>'' and a.client_code=l.codigo_cliente))`);
 }
 
 async function runSync() {
@@ -848,7 +925,10 @@ async function analytics() {
 	});
 	const summarize = (field) => Object.values(items.reduce((acc,item) => { const name=item[field] || "Nao informado"; acc[name] ||= { name,clients:new Set(),equipment:0,referenceValue:0,currentValue:0,ax:0,ac:0,fast:0,unknown:0 }; const row=acc[name]; row.clients.add(text(item.clientId,item.clientCode)); row.equipment++; row.referenceValue+=number(item.unitValue); row.currentValue+=number(item.currentValue); const tech=String(item.technology||"unknown").toLowerCase(); row[tech]=(row[tech]||0)+1; return acc; },{})).map((row)=>({...row,clients:row.clients.size})).sort((a,b)=>b.currentValue-a.currentValue);
 	const recovery = await recoveredSummary(); const queue = await queueSummary();
+	const statusRows = await db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
+		coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where eligible=true and status<>'STALE' group by status`);
 	const payload={ generatedAt:new Date().toISOString(), summary:{ equipment:items.length,clients:new Set(items.map((item)=>text(item.clientId,item.clientCode))).size,referenceValue:items.reduce((s,i)=>s+number(i.unitValue),0),currentValue:items.reduce((s,i)=>s+number(i.currentValue),0),withoutValue:items.filter((i)=>!number(i.unitValue)).length,withoutAge:items.filter((i)=>!i.entryDate).length,withoutRegional:items.filter((i)=>!i.regional||i.regional==="Sem Regional").length,unknown:items.filter((i)=>i.technology==="NAO_IDENTIFICADO").length}, technologies:summarize("technology"),categories:summarize("type"),regionals:summarize("regional"),cities:summarize("city"),neighborhoods:summarize("neighborhood"),aging:summarize("aging"),recovery,queue };
+	payload.portfolioStatus = Object.fromEntries(statusRows.rows.map((row)=>[row.status,{equipment:row.equipment,referenceValue:number(row.reference_value),currentValue:number(row.current_value)}]));
 	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
 	return payload;
 }
@@ -859,6 +939,73 @@ async function listMovements(query={}) {
 	const count=await db.query(`select count(*)::int total from patrimonial_asset_events ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
 	const result=await db.query(`select id,event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by from patrimonial_asset_events ${clause} order by occurred_at desc limit $${params.length+1} offset $${params.length+2}`,values);
 	return {items:result.rows,pagination:{page,pageSize,total:number(count.rows[0]?.total),totalPages:Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1)}};
+}
+
+async function listAssets(query={}) {
+	const page=Math.max(parseInt(query.page,10)||1,1); const pageSize=Math.min(Math.max(parseInt(query.pageSize,10)||100,10),1000);
+	const where=["status <> 'STALE'"]; const params=[];
+	if(String(query.includeComplementary)!=="true") where.push("eligible=true");
+	for (const [field,column] of Object.entries({category:"category",technology:"technology",regional:"regional",city:"city",status:"status"})) {
+		if(query[field]) { params.push(query[field]); where.push(`${column}=$${params.length}`); }
+	}
+	if(query.search){params.push(`%${String(query.search).trim()}%`);where.push(`concat_ws(' ',client_code,client_name,model_name,mac_masked,serial_masked) ilike $${params.length}`);}
+	if(String(query.withCoordinates)==="true") where.push("latitude is not null and longitude is not null");
+	const clause=`where ${where.join(" and ")}`;
+	const count=await db.query(`select count(*)::int total from patrimonial_assets ${clause}`,params);
+	const result=await db.query(`select asset_identity,client_id,client_code,client_name,contract_id,service_id,service_order_id,
+		model_key,model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,latitude,longitude,
+		entry_date,entry_date_source,status,physical_status,reference_value,current_value,first_seen_at,last_seen_at,recovered_at
+		from patrimonial_assets ${clause} order by current_value desc nulls last,client_name limit $${params.length+1} offset $${params.length+2}`,[...params,pageSize,(page-1)*pageSize]);
+	const total=number(count.rows[0]?.total);
+	return {items:result.rows,pagination:{page,pageSize,total,totalPages:Math.max(Math.ceil(total/pageSize),1)}};
+}
+
+async function listGoals() {
+	const result=await db.query("select id,scope_type,scope_value,metric,period_start,period_end,target_value,active,created_at,updated_at,updated_by from patrimonial_goals order by active desc,period_end desc,scope_type,scope_value");
+	return result.rows;
+}
+
+async function saveGoal(input,user) {
+	const scopeType=text(input.scopeType,"GLOBAL").toUpperCase(); const scopeValue=text(input.scopeValue); const metric=text(input.metric,"RECOVERED_VALUE").toUpperCase();
+	const start=text(input.periodStart); const end=text(input.periodEnd); const target=Math.max(number(input.targetValue),0); const actor=user?.email||user?.uid||"sistema";
+	if(!start||!end||new Date(start)>new Date(end)){const error=new Error("Periodo da meta invalido.");error.statusCode=400;throw error;}
+	const result=await db.query(`insert into patrimonial_goals(scope_type,scope_value,metric,period_start,period_end,target_value,active,updated_by)
+		values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(scope_type,scope_value,metric,period_start,period_end) do update set
+		target_value=excluded.target_value,active=excluded.active,updated_at=now(),updated_by=excluded.updated_by returning *`,[scopeType,scopeValue,metric,start,end,target,input.active!==false,actor]);
+	await db.query(`insert into patrimonial_admin_audit(action,entity_type,entity_id,current_value,reason,created_by) values('UPSERT','GOAL',$1,$2::jsonb,$3,$4)`,[String(result.rows[0].id),JSON.stringify(result.rows[0]),text(input.reason),actor]);
+	return result.rows[0];
+}
+
+async function recoveryPriorities(query={}) {
+	const limit=Math.min(Math.max(parseInt(query.limit,10)||100,10),500);
+	const result=await db.query(`select asset_identity,client_id,client_code,client_name,model_name,category,technology,regional,city,
+		entry_date,reference_value,current_value,service_order_id,
+		round((coalesce(current_value,0)*0.55 + least(extract(epoch from (now()-coalesce(entry_date,first_seen_at)))/86400,365)*0.25 +
+		case technology when 'AX' then 100 when 'AC' then 70 when 'FAST' then 30 else 0 end*0.20)::numeric,2) priority_score
+		from patrimonial_assets where status='PENDING' and eligible=true
+		order by priority_score desc,current_value desc nulls last limit $1`,[limit]);
+	return {items:result.rows,weights:{value:55,age:25,technology:20},generatedAt:new Date().toISOString()};
+}
+
+async function assetsXlsx(query={}) {
+	const assets=await listAssets({...query,page:1,pageSize:1000});
+	const rows=assets.items.map((item)=>({Cliente:item.client_name,Codigo:item.client_code,Regional:item.regional,Cidade:item.city,Bairro:item.neighborhood,
+		Modelo:item.model_name,Fabricante:item.manufacturer,Categoria:item.category,Tecnologia:item.technology,Entrada:item.entry_date||"",
+		ValorReferencia:number(item.reference_value),ValorAtual:number(item.current_value),Status:item.status}));
+	const workbook=XLSX.utils.book_new(); const sheet=XLSX.utils.json_to_sheet(rows);
+	XLSX.utils.book_append_sheet(workbook,sheet,"Patrimonio");
+	return XLSX.write(workbook,{type:"buffer",bookType:"xlsx"});
+}
+
+async function executivePdf() {
+	const data=await analytics();
+	return new Promise((resolve,reject)=>{const chunks=[];const pdf=new PDFDocument({size:"A4",margin:46,info:{Title:"REVO - Relatorio patrimonial"}});
+		pdf.on("data",(chunk)=>chunks.push(chunk));pdf.on("end",()=>resolve(Buffer.concat(chunks)));pdf.on("error",reject);
+		pdf.fillColor("#0b2b50").fontSize(22).text("REVO | Central Patrimonial");pdf.moveDown(.3).fillColor("#64748b").fontSize(10).text(`Gerado em ${new Date(data.generatedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`);
+		pdf.moveDown(1).fillColor("#111827").fontSize(15).text("Resumo executivo");
+		for(const [label,value] of [["Equipamentos",data.summary.equipment],["Clientes",data.summary.clients],["Patrimonio bruto",data.summary.referenceValue],["Patrimonio depreciado",data.summary.currentValue],["Sem classificacao",data.summary.unknown],["Fila HubSoft",data.queue.pending]]) pdf.fontSize(11).fillColor("#334155").text(`${label}: ${typeof value==="number"?value.toLocaleString("pt-BR",{maximumFractionDigits:2}):value}`);
+		pdf.moveDown(1).fontSize(15).fillColor("#111827").text("Tecnologias");for(const row of data.technologies.slice(0,10)) pdf.fontSize(10).fillColor("#334155").text(`${row.name}: ${row.equipment} equipamento(s) | R$ ${number(row.currentValue).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}`);
+		pdf.end();});
 }
 
 async function reconciliationSummary() {
@@ -893,4 +1040,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { analytics, bulkUpdate, clientDetails, clientsCsv, dashboard, historicalSnapshots, listAliases, listCatalogOptions, listClients, listMovements, marketSuggestion, patrimonialBalance, queueSummary, reconciliationSummary, saveAlias, saveCatalogOption, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot, technicalProfile } };
+module.exports = { analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, marketSuggestion, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };

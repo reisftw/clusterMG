@@ -29,6 +29,7 @@ test("classifies network assets, consumables and technologies", () => {
 
 test("builds a stable asset identity from MAC and service", () => {
 	assert.equal(__testables.assetIdentity({ mac: "54:4B:54:23:57:28", serviceId: "5" }), "asset:544B54235728:5");
+	assert.equal(__testables.assetIdentity({ id: "source-10", serviceId: "5", model: "ONT sem identificador" }), "source:SOURCE10:5");
 	assert.equal(__testables.assetIdentity({ model: "ONT sem identificador" }), "");
 });
 

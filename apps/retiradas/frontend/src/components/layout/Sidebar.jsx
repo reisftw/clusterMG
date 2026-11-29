@@ -104,6 +104,18 @@ const NAV_ITEMS = [
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
+		label: "Mapa patrimonial",
+		path: ROUTES.PATRIMONIO_MAPA,
+		icon: MapPinned,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Inteligência patrimonial",
+		path: ROUTES.PATRIMONIO_INTELIGENCIA,
+		icon: Target,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
 		label: "Onnet",
 		path: ROUTES.ESTOQUE_ONNET,
 		icon: PackagePlus,
