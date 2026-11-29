@@ -914,6 +914,18 @@ async function listClients(query = {}) {
 	if (query.contract) { params.push(String(query.contract)); where.push(`contract_id=$${params.length}`); }
 	if (query.serviceOrder) { params.push(String(query.serviceOrder)); where.push(`service_order_id=$${params.length}`); }
 	if (String(query.onlyUnknown) === "true") where.push("technology='NAO_IDENTIFICADO'");
+	if (query.aging) {
+		const agingRanges = {
+			ATE_7: [0, 7], "8_A_15": [8, 15], "16_A_30": [16, 30], "31_A_60": [31, 60],
+			"61_A_90": [61, 90], "91_A_180": [91, 180], ACIMA_180: [181, null],
+		};
+		if (query.aging === "SEM_DATA") where.push("first_seen_at is null");
+		else if (agingRanges[query.aging]) {
+			const [minimum, maximum] = agingRanges[query.aging];
+			params.push(minimum); where.push(`current_date-first_seen_at::date >= $${params.length}`);
+			if (maximum !== null) { params.push(maximum); where.push(`current_date-first_seen_at::date <= $${params.length}`); }
+		}
+	}
 	const having = []; if (query.minValue !== undefined && query.minValue !== "") { params.push(number(query.minValue)); having.push(`sum(current_value) >= $${params.length}`); }
 	if (query.maxValue !== undefined && query.maxValue !== "") { params.push(number(query.maxValue)); having.push(`sum(current_value) <= $${params.length}`); }
 	const clause = `where ${where.join(" and ")}`; const havingClause = having.length ? `having ${having.join(" and ")}` : "";
@@ -1018,16 +1030,30 @@ function agingBucket(date, now = new Date()) {
 }
 
 async function analytics() {
-	const snapshot = (await documents.getDocument(SNAPSHOT_PATH))?.data || { groups: [] }; const values = await loadValues();
-	const items = (snapshot.groups || []).flatMap((group) => group.items || []).map(normalizeNetworkItem).map((item) => effectiveItem(item, values)).filter((item) => item.eligible).map((item) => {
-		const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
-		return { ...item, unitValue: config.unitValue, currentValue: depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent), aging: agingBucket(item.orderOpenedAt) };
-	});
-	const summarize = (field) => Object.values(items.reduce((acc,item) => { const name=item[field] || "Nao informado"; acc[name] ||= { name,clients:new Set(),equipment:0,referenceValue:0,currentValue:0,ax:0,ac:0,fast:0,unknown:0 }; const row=acc[name]; row.clients.add(text(item.clientId,item.clientCode)); row.equipment++; row.referenceValue+=number(item.unitValue); row.currentValue+=number(item.currentValue); const tech=String(item.technology||"unknown").toLowerCase(); row[tech]=(row[tech]||0)+1; return acc; },{})).map((row)=>({...row,clients:row.clients.size})).sort((a,b)=>b.currentValue-a.currentValue);
-	const recovery = await recoveredSummary(); const queue = await queueSummary();
-	const statusRows = await db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
-		coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where eligible=true and status<>'STALE' group by status`);
-	const payload={ generatedAt:new Date().toISOString(), summary:{ equipment:items.length,clients:new Set(items.map((item)=>text(item.clientId,item.clientCode))).size,referenceValue:items.reduce((s,i)=>s+number(i.unitValue),0),currentValue:items.reduce((s,i)=>s+number(i.currentValue),0),withoutValue:items.filter((i)=>!number(i.unitValue)).length,withoutAge:items.filter((i)=>!i.entryDate).length,withoutRegional:items.filter((i)=>!i.regional||i.regional==="Sem Regional").length,unknown:items.filter((i)=>i.technology==="NAO_IDENTIFICADO").length}, technologies:summarize("technology"),categories:summarize("type"),regionals:summarize("regional"),cities:summarize("city"),neighborhoods:summarize("neighborhood"),aging:summarize("aging"),recovery,queue };
+	const base = "eligible=true and status<>'STALE'";
+	const aging = `case when first_seen_at is null then 'SEM_DATA' when current_date-first_seen_at::date<=7 then 'ATE_7'
+		when current_date-first_seen_at::date<=15 then '8_A_15' when current_date-first_seen_at::date<=30 then '16_A_30'
+		when current_date-first_seen_at::date<=60 then '31_A_60' when current_date-first_seen_at::date<=90 then '61_A_90'
+		when current_date-first_seen_at::date<=180 then '91_A_180' else 'ACIMA_180' end`;
+	const groupQuery = (expression) => db.query(`select coalesce(nullif(${expression},''),'Nao informado') name,
+		count(distinct coalesce(nullif(client_id,''),client_code))::int clients,count(*)::int equipment,
+		coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
+		count(*) filter(where technology='AX')::int ax,count(*) filter(where technology='AC')::int ac,
+		count(*) filter(where technology='FAST')::int fast,count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown
+		from patrimonial_assets where ${base} group by 1 order by current_value desc`);
+	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, statusRows] = await Promise.all([
+		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
+			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
+			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where entry_date is null)::int without_age,
+			count(*) filter(where regional is null or regional='' or regional='Sem Regional')::int without_regional,
+			count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown from patrimonial_assets where ${base}`),
+		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
+		recoveredSummary(), queueSummary(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
+			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
+	]);
+	const normalizeRows = (result) => result.rows.map((row) => ({ ...row, referenceValue:number(row.reference_value), currentValue:number(row.current_value) }));
+	const summaryRow = summaryResult.rows[0] || {};
+	const payload={ generatedAt:new Date().toISOString(), source:"patrimonial_assets", summary:{ equipment:number(summaryRow.equipment),clients:number(summaryRow.clients),referenceValue:number(summaryRow.reference_value),currentValue:number(summaryRow.current_value),withoutValue:number(summaryRow.without_value),withoutAge:number(summaryRow.without_age),withoutRegional:number(summaryRow.without_regional),unknown:number(summaryRow.unknown)}, technologies:normalizeRows(technologiesResult),categories:normalizeRows(categoriesResult),regionals:normalizeRows(regionalsResult),cities:normalizeRows(citiesResult),neighborhoods:normalizeRows(neighborhoodsResult),aging:normalizeRows(agingResult),recovery,queue };
 	payload.portfolioStatus = Object.fromEntries(statusRows.rows.map((row)=>[row.status,{equipment:row.equipment,referenceValue:number(row.reference_value),currentValue:number(row.current_value)}]));
 	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
 	return payload;

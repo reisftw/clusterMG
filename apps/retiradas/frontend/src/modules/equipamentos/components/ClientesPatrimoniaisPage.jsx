@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Spinner from "../../../components/ui/Spinner";
 import { buscarClientesPatrimoniais } from "../services/equipamentosService";
 
@@ -9,7 +9,8 @@ const integer = new Intl.NumberFormat("pt-BR");
 const initialFilters = { search: "", regional: "", city: "", neighborhood: "", technology: "", category: "", status: "", minValue: "", maxValue: "", sort: "value", page: 1, pageSize: 25 };
 
 export default function ClientesPatrimoniaisPage() {
-	const [filters, setFilters] = useState(initialFilters);
+	const [searchParams] = useSearchParams();
+	const [filters, setFilters] = useState(() => ({ ...initialFilters, ...Object.fromEntries([...searchParams].filter(([key]) => key in initialFilters)) }));
 	const [data, setData] = useState(null);
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
@@ -33,6 +34,7 @@ export default function ClientesPatrimoniaisPage() {
 			<select className="input-field" value={filters.technology} onChange={(event) => update("technology", event.target.value)}><option value="">Todas tecnologias</option><option>AX</option><option>AC</option><option>FAST</option><option>BRIDGE</option><option value="NAO_IDENTIFICADO">Não identificada</option></select>
 			<select className="input-field" value={filters.category} onChange={(event) => update("category", event.target.value)}><option value="">Todas categorias</option><option>ONT</option><option>ONU</option><option>ROTEADOR</option></select>
 			<select className="input-field" value={filters.status} onChange={(event) => update("status", event.target.value)}><option value="">Todos status</option><option value="PENDING">Pendente</option><option value="SCHEDULED">Agendado</option><option value="RECOVERED_STORE">Recuperado em loja</option><option value="RECOVERED_TECHNICIAN">Recuperado por técnico</option></select>
+			<select className="input-field" value={filters.aging || ""} onChange={(event) => update("aging", event.target.value)}><option value="">Todas as idades</option><option value="ATE_7">Até 7 dias</option><option value="8_A_15">8 a 15 dias</option><option value="16_A_30">16 a 30 dias</option><option value="31_A_60">31 a 60 dias</option><option value="61_A_90">61 a 90 dias</option><option value="91_A_180">91 a 180 dias</option><option value="ACIMA_180">Acima de 180 dias</option><option value="SEM_DATA">Sem data</option></select>
 			<input type="number" min="0" className="input-field" value={filters.minValue} onChange={(event) => update("minValue", event.target.value)} placeholder="Valor mínimo" />
 			<input type="number" min="0" className="input-field" value={filters.maxValue} onChange={(event) => update("maxValue", event.target.value)} placeholder="Valor máximo" />
 			<select className="input-field" value={filters.sort} onChange={(event) => update("sort", event.target.value)}><option value="value">Maior patrimônio</option><option value="quantity">Maior quantidade</option><option value="age">Mais antigo</option><option value="recent">Movimentação recente</option><option value="name">Nome</option></select>
