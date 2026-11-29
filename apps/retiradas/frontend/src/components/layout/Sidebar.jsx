@@ -116,6 +116,12 @@ const NAV_ITEMS = [
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
+		label: "Administração patrimonial",
+		path: ROUTES.PATRIMONIO_ADMINISTRACAO,
+		icon: ShieldCheck,
+		permission: ["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage"],
+	},
+	{
 		label: "Onnet",
 		path: ROUTES.ESTOQUE_ONNET,
 		icon: PackagePlus,
@@ -815,6 +821,9 @@ const MODERN_MENU_ORDER = [
 	ROUTES.PATRIMONIO_VISAO_GERAL,
 	ROUTES.PATRIMONIO_CLIENTES,
 	ROUTES.PATRIMONIO_MOVIMENTACOES,
+	ROUTES.PATRIMONIO_MAPA,
+	ROUTES.PATRIMONIO_INTELIGENCIA,
+	ROUTES.PATRIMONIO_ADMINISTRACAO,
 	ROUTES.ESTOQUE_CONSULTA,
 	ROUTES.ESTOQUE_ONNET,
 	ROUTES.ACERTO_ESTOQUE,
@@ -886,8 +895,17 @@ const TECNICOS_AUDITORIA_PATHS = [
 
 const TECNICOS_EMPRESAS_PATHS = [ROUTES.EMPRESAS_TECNICOS];
 
-const LOGISTICA_ESTOQUE_PATHS = [
+const LOGISTICA_EQUIPAMENTOS_PATHS = [
 	ROUTES.ESTOQUE_EQUIPAMENTOS,
+	ROUTES.PATRIMONIO_VISAO_GERAL,
+	ROUTES.PATRIMONIO_CLIENTES,
+	ROUTES.PATRIMONIO_MOVIMENTACOES,
+	ROUTES.PATRIMONIO_MAPA,
+	ROUTES.PATRIMONIO_INTELIGENCIA,
+	ROUTES.PATRIMONIO_ADMINISTRACAO,
+];
+
+const LOGISTICA_ESTOQUE_PATHS = [
 	ROUTES.ESTOQUE_CONSULTA,
 	ROUTES.ESTOQUE_ONNET,
 	ROUTES.ACERTO_ESTOQUE,
@@ -1017,6 +1035,9 @@ const MENU_GROUPS = [
 			ROUTES.PATRIMONIO_VISAO_GERAL,
 			ROUTES.PATRIMONIO_CLIENTES,
 			ROUTES.PATRIMONIO_MOVIMENTACOES,
+			ROUTES.PATRIMONIO_MAPA,
+			ROUTES.PATRIMONIO_INTELIGENCIA,
+			ROUTES.PATRIMONIO_ADMINISTRACAO,
 			ROUTES.ESTOQUE_CONSULTA,
 			ROUTES.ESTOQUE_ONNET,
 			ROUTES.ACERTO_ESTOQUE,
@@ -1463,7 +1484,13 @@ function LogisticaGroupItems({
 	const estoqueItems = group.items.filter((item) =>
 		LOGISTICA_ESTOQUE_PATHS.includes(item.path),
 	);
-	const nestedPaths = new Set(LOGISTICA_ESTOQUE_PATHS);
+	const equipamentosItems = group.items.filter((item) =>
+		LOGISTICA_EQUIPAMENTOS_PATHS.includes(item.path),
+	);
+	const nestedPaths = new Set([
+		...LOGISTICA_EQUIPAMENTOS_PATHS,
+		...LOGISTICA_ESTOQUE_PATHS,
+	]);
 	const directItems = group.items.filter((item) => !nestedPaths.has(item.path));
 	const isActive = (items) =>
 		items.some((item) => isMenuPathActive(pathname, item));
@@ -1486,6 +1513,21 @@ function LogisticaGroupItems({
 					</NavLink>
 				);
 			})}
+			<AdminNestedSection
+				title="Equipamentos"
+				icon={PackageSearch}
+				items={equipamentosItems}
+				open={Boolean(clickedGroups.logistica_equipamentos)}
+				active={isActive(equipamentosItems)}
+				toggleKey="logistica_equipamentos"
+				labelFormatter={(label) => label}
+				setClickedGroups={setClickedGroups}
+				nestedButtonClass={nestedButtonClass}
+				submenuClass={submenuClass}
+				submenuWrapClass={submenuWrapClass}
+				onNavigate={onNavigate}
+				displayLabel={displayLabel}
+			/>
 			<AdminNestedSection
 				title="Estoque"
 				icon={Boxes}

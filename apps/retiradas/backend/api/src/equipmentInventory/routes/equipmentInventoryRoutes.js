@@ -11,6 +11,7 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	const viewAudit = requireAnyPermission(["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	router.get("/dashboard", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.dashboard(req.query)); } catch (error) { next(error); } });
 	router.get("/sync/status", requireAuthenticated, view, (_req, res) => res.json(service.status()));
+	router.get("/sync/queue", requireAuthenticated, viewAudit, async (req, res, next) => { try { res.json(await service.listSyncQueue(req.query)); } catch (error) { next(error); } });
 	router.post("/sync", requireAuthenticated, requireCsrfToken, manage, (_req, res) => res.status(202).json(service.startSync()));
 	router.put("/valuations/:key", requireAuthenticated, requireCsrfToken, manageValues, async (req, res, next) => { try { res.json(await service.saveValue(req.params.key, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/catalog-options", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listCatalogOptions() }); } catch (error) { next(error); } });

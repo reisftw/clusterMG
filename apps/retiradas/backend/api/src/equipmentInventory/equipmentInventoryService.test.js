@@ -52,6 +52,11 @@ test("classifica modelos prioritarios sem confundir Wi-Fi 4, 5 e 6", () => {
 	});
 	assert.equal(__testables.technicalProfile("ONU HUAWEI EG8145V5").technology, "AC");
 	assert.equal(__testables.technicalProfile("TP-Link TL-WR840N").technology, "FAST");
+	assert.equal(__testables.technicalProfile("ONU HUAWEI GPON EG 8145 X6-10").technology, "AX");
+	assert.equal(__testables.technicalProfile("ROTEADOR TP LINK 840N 2 ANTENAS").technology, "FAST");
+	assert.equal(__testables.technicalProfile("ROTEADOR INTELBRAS GF 1200").technology, "AC");
+	assert.equal(__testables.technicalProfile("ONU GPON RAISECOM ISCOM HT803G-WS2").technology, "AC");
+	assert.equal(__testables.technicalProfile("ONU INTELBRAS R1").technology, "BRIDGE");
 	assert.equal(__testables.technicalProfile("conector fast azul").technology, undefined);
 });
 

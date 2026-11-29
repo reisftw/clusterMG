@@ -31,6 +31,9 @@ export const buscarAliasesPatrimoniais = () => requestVpsApi("/equipment-invento
 export const salvarAliasPatrimonial = (data) => requestVpsApi("/equipment-inventory/aliases", { method: "PUT", body: JSON.stringify(data) });
 export const buscarBalancoPatrimonial = (filters = {}) => requestVpsApi(`/equipment-inventory/balance?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()}`);
 export const buscarHistoricoPatrimonial = (limit = 90) => requestVpsApi(`/equipment-inventory/history/snapshots?limit=${encodeURIComponent(limit)}`);
+export const buscarFilaPatrimonial = (filters = {}) => requestVpsApi(`/equipment-inventory/sync/queue?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "" && value !== undefined)).toString()}`);
+export const buscarMonitoramentoPatrimonial = () => requestVpsApi("/equipment-inventory/monitoring");
+export const buscarAuditoriaPatrimonial = (filters = {}) => requestVpsApi(`/equipment-inventory/audit?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "" && value !== undefined)).toString()}`);
 
 export const buscarEquipamentos = async () =>
 	listVpsDocuments(COLLECTIONS.EQUIPAMENTOS, { limit: 500 });

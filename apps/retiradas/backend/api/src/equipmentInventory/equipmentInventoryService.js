@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const db = require("../db");
 const documents = require("../documents");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
+const { broadcastRealtime } = require("../realtime");
 const { regionForCity } = require("./equipmentInventoryRegions");
 
 const SNAPSHOT_PATH = "equipment_inventory/snapshot";
@@ -88,9 +89,10 @@ function classifyTechnology(value) {
 }
 
 const TECHNICAL_MODEL_RULES = [
-	{ pattern: /\b(EG8145X6|EG8041X6|XX530V|H3601|F6600P|F6201B)\b/i, technology: "AX", wifi: "WI_FI_6", ethernet: "GIGABIT" },
-	{ pattern: /\b(EG8145V5|HG8245Q2|HS8546V5|RF1200|RG1200|GF1200|W5[- ]1200G|TWIBI GIGA|ARCHER C20|ARCHER C5|EC220[- ]G5|EC225[- ]G5|XX230V|H198A|H199A|F670|F680|HG6145D2|HG6145F3|HG6145F|HG6245D|FD604GWD)\b/i, technology: "AC", wifi: "WI_FI_5", ethernet: "GIGABIT" },
-	{ pattern: /\b(HG8546M|EG8141A5|IWR ?3000N|IWR ?1000N|RF301K|W5[- ]1200F|TL[- ]WR840N|TL[- ]WR849N|HG6143D|AN5506)\b/i, technology: "FAST", wifi: "WI_FI_4", ethernet: "FAST_ETHERNET" },
+	{ pattern: /\b(EG\s*8145\s*X6(?:[- ]*10)?|EG\s*8041\s*X6|XX\s*530V|H3601|F6600P|F6201B)\b/i, technology: "AX", wifi: "WI_FI_6", ethernet: "GIGABIT" },
+	{ pattern: /\b(EG\s*8145\s*V5|HG8245Q2|HS8546V5|RF\s*1200|RG\s*1200|GF\s*1200|W5[- ]1200G|TWIBI GIGA|ARCHER\s*C20|ARCHER\s*C5W?|EC220[- ]G5|EC225[- ]G5|XX230V|H198A|H199A|F670|F680|HG6145D2|HG6145F3|HG6145F|HG6245D|FD604GWD|HT803G[- ]WS2)\b/i, technology: "AC", wifi: "WI_FI_5", ethernet: "GIGABIT" },
+	{ pattern: /\b(HG8546M|EG8141A5|IWR ?3000N|IWR ?1000N|RF\s*301K|(?:TL[- ]WR|TP[- ]?LINK\s*)840N|(?:TL[- ]WR|TPLINK\s*)849N|W5[- ]1200F|HG6143D|AN5506)\b/i, technology: "FAST", wifi: "WI_FI_4", ethernet: "FAST_ETHERNET" },
+	{ pattern: /\b(INTELBRAS\s+R1)\b/i, technology: "BRIDGE", wifi: "SEM_WIFI", ethernet: "GIGABIT" },
 ];
 const MANUFACTURER_RULES = [
 	[/\b(HUAWEI|EG\d|HG8\d|HS8\d)\b/i, "HUAWEI"], [/\b(INTELBRAS|IWR|RF301|RF1200|RG1200|GF1200|W5[- ])\b/i, "INTELBRAS"],
@@ -477,17 +479,19 @@ function rebuildSnapshot(snapshot, values) {
 async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
 	await persistAssets(data);
+	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
 
 async function persistAssets(snapshot) {
 	const items = (snapshot?.groups || []).flatMap((group) => group.items || []);
-	const seen = [];
+	const seen = new Set();
 	for (let offset = 0; offset < items.length; offset += 500) {
-		const rows = items.slice(offset, offset + 500).map((item) => {
+		const rowsByIdentity = new Map();
+		for (const item of items.slice(offset, offset + 500)) {
 			const identity = assetIdentity(item);
-			if (!identity) return null;
-			seen.push(identity);
-			return { identity, sourceItemId: item.id || "", clientId: item.clientId || "", clientCode: item.clientCode || "",
+			if (!identity) continue;
+			seen.add(identity);
+			rowsByIdentity.set(identity, { identity, sourceItemId: item.id || "", clientId: item.clientId || "", clientCode: item.clientCode || "",
 				clientName: item.clientName || "", contractId: item.contractId || "", serviceId: item.serviceId || "",
 				serviceOrderId: item.serviceOrderId || "", modelKey: item.catalogKey || keyFor(item.model), modelName: item.model || "",
 				manufacturer: item.manufacturer || "", category: item.type || "NAO_IDENTIFICADO", technology: item.technology || "NAO_IDENTIFICADO",
@@ -495,8 +499,9 @@ async function persistAssets(snapshot) {
 				neighborhood: item.neighborhood || "", latitude: item.latitude || null, longitude: item.longitude || null,
 				entryDate: item.entryDate || null, entryDateSource: item.entryDateSource || "UNKNOWN", status: "PENDING", eligible: Boolean(item.eligible),
 				referenceValue: number(item.unitValue), currentValue: item.currentValue == null ? null : number(item.currentValue),
-				valuationSnapshot: { unitValue: number(item.unitValue), currentValue: item.currentValue, technology: item.technology, category: item.type } };
-		}).filter(Boolean);
+				valuationSnapshot: { unitValue: number(item.unitValue), currentValue: item.currentValue, technology: item.technology, category: item.type } });
+		}
+		const rows = [...rowsByIdentity.values()];
 		if (!rows.length) continue;
 		await db.query(`insert into patrimonial_assets(asset_identity,source_item_id,client_id,client_code,client_name,contract_id,service_id,
 			service_order_id,model_key,model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,
@@ -514,7 +519,7 @@ async function persistAssets(snapshot) {
 			latitude=excluded.latitude,longitude=excluded.longitude,entry_date=excluded.entry_date,entry_date_source=excluded.entry_date_source,
 			eligible=excluded.eligible,reference_value=excluded.reference_value,current_value=excluded.current_value,valuation_snapshot=excluded.valuation_snapshot,last_seen_at=now(),updated_at=now()`, [JSON.stringify(rows)]);
 	}
-	if (seen.length) await db.query("update patrimonial_assets set status='STALE',updated_at=now() where status='PENDING' and not(asset_identity=any($1::text[]))", [seen]);
+	if (seen.size) await db.query("update patrimonial_assets set status='STALE',updated_at=now() where status='PENDING' and not(asset_identity=any($1::text[]))", [[...seen]]);
 	await db.query(`with locations as (
 		select distinct on (coalesce(o.source_payload->>'id_cliente_servico',''),o.codigo_cliente)
 			coalesce(o.source_payload->>'id_cliente_servico','') service_id,o.codigo_cliente,
@@ -555,8 +560,9 @@ const clientServiceKey = (item) => `${text(item?.clientId, item?.clientCode)}:${
 
 async function enqueuePendingClients(clients) {
 	if (!clients.length) return;
-	for (let offset = 0; offset < clients.length; offset += 500) {
-		const batch = clients.slice(offset, offset + 500);
+	const uniqueClients = [...new Map(clients.map((client) => [clientServiceKey(client), client])).values()];
+	for (let offset = 0; offset < uniqueClients.length; offset += 500) {
+		const batch = uniqueClients.slice(offset, offset + 500);
 		await db.query(`insert into patrimonial_sync_queue(queue_key,client_id,service_id,priority,status,next_attempt_at)
 			select item->>'queueKey', item->>'clientId', coalesce(item->>'serviceId',''),
 			       coalesce((item->>'priority')::int,100), 'PENDING', now()
@@ -578,6 +584,31 @@ async function queueSummary() {
 		min(next_attempt_at) filter(where status in ('PENDING','FAILED')) next_run_at,
 		max(finished_at) last_finished_at from patrimonial_sync_queue`);
 	return result.rows[0] || {};
+}
+
+async function listSyncQueue(query = {}) {
+	const page = Math.max(parseInt(query.page, 10) || 1, 1);
+	const pageSize = Math.min(Math.max(parseInt(query.pageSize, 10) || 25, 10), 100);
+	const where = [];
+	const params = [];
+	if (query.status) {
+		params.push(String(query.status).toUpperCase());
+		where.push(`status=$${params.length}`);
+	}
+	if (query.search) {
+		params.push(`%${String(query.search).trim()}%`);
+		where.push(`concat_ws(' ',client_id,service_id,last_error) ilike $${params.length}`);
+	}
+	const clause = where.length ? `where ${where.join(" and ")}` : "";
+	const count = await db.query(`select count(*)::int total from patrimonial_sync_queue ${clause}`, params);
+	const result = await db.query(`select id,queue_key,client_id,service_id,status,priority,attempts,last_error,
+		next_attempt_at,checkpoint,created_at,started_at,finished_at,updated_at
+		from patrimonial_sync_queue ${clause}
+		order by case status when 'FAILED' then 0 when 'PENDING' then 1 when 'RUNNING' then 2 else 3 end,
+		priority desc,updated_at desc limit $${params.length + 1} offset $${params.length + 2}`,
+		[...params, pageSize, (page - 1) * pageSize]);
+	const total = number(count.rows[0]?.total);
+	return { items: result.rows, pagination: { page, pageSize, total, totalPages: Math.max(Math.ceil(total / pageSize), 1) } };
 }
 
 async function processQueuedClients(clients, limit = 50) {
@@ -1068,4 +1099,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
