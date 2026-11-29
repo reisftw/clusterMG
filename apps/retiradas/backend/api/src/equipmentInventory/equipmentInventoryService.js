@@ -374,7 +374,8 @@ async function runIncrementalSync() {
 		throw new Error(`Atualizacao incremental bloqueada: apenas ${retainedItems.length} de ${existingItems.length} itens mantidos.`);
 	}
 	const existingKeys = new Set(retainedItems.map(clientServiceKey));
-	const newClients = clients.filter((client) => !existingKeys.has(clientServiceKey(client)));
+	const pendingClients = clients.filter((client) => !existingKeys.has(clientServiceKey(client)));
+	const newClients = process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true" ? pendingClients.slice(0, 50) : [];
 	const additions = newClients.length ? await mapLimit(newClients, 4, async (client) => {
 		try { return await fetchClientProducts(client); }
 		catch (_error) { return []; }
@@ -390,7 +391,7 @@ async function runIncrementalSync() {
 		excludedItems: items.filter((item) => item.type === "INSUMO").length,
 		totalClients: clients.length,
 		updatedAt: new Date().toISOString(),
-		incremental: { addedClients: newClients.length, removedItems: existingItems.length - retainedItems.length, finishedAt: new Date().toISOString() },
+		incremental: { addedClients: newClients.length, pendingClients: Math.max(pendingClients.length - newClients.length, 0), removedItems: existingItems.length - retainedItems.length, externalFetchEnabled: process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true", finishedAt: new Date().toISOString() },
 	};
 	await saveSnapshot(snapshot);
 	return snapshot;
