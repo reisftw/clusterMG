@@ -52,7 +52,7 @@ function normalizeProduct(raw, context) {
 		clientCode: context.clientCode,
 		clientName: context.clientName,
 		company: context.company,
-		city: context.city || "Nao informada",
+		city: context.city || context.cidade || "Nao informada",
 		regional: context.regional || "Nao informada",
 		serviceId: context.serviceId,
 		service: context.service,
