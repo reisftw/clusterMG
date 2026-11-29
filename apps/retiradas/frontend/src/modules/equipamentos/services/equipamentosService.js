@@ -5,6 +5,11 @@ import {
 	listVpsDocuments,
 	updateVpsDocument,
 } from "../../../services/vpsApiClient";
+import { requestVpsApi } from "../../../services/vpsApiClient";
+
+export const buscarInventarioEquipamentos = () => requestVpsApi("/equipment-inventory/dashboard");
+export const sincronizarInventarioEquipamentos = () => requestVpsApi("/equipment-inventory/sync", { method: "POST" });
+export const salvarValorEquipamento = (key, data) => requestVpsApi(`/equipment-inventory/valuations/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(data) });
 
 export const buscarEquipamentos = async () =>
 	listVpsDocuments(COLLECTIONS.EQUIPAMENTOS, { limit: 500 });
