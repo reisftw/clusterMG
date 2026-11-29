@@ -14,7 +14,7 @@ export default function PatrimonioReportsPage() {
 	const [history, setHistory] = useState([]);
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
-	const load = useCallback(async () => { setLoading(true); try { const [nextBalance, nextHistory] = await Promise.all([buscarBalancoPatrimonial(filters), buscarHistoricoPatrimonial(90)]); setBalance(nextBalance); setHistory(nextHistory); setError(""); } catch (failure) { setError(failure?.message || "Não foi possível carregar os relatórios."); } finally { setLoading(false); } }, [filters]);
+	const load = useCallback(async () => { setLoading(true); try { const [nextBalance, nextHistory] = await Promise.all([buscarBalancoPatrimonial(filters), buscarHistoricoPatrimonial(90)]); setBalance(nextBalance); setHistory(Array.isArray(nextHistory) ? nextHistory : nextHistory?.items || []); setError(""); } catch (failure) { setError(failure?.message || "Não foi possível carregar os relatórios."); } finally { setLoading(false); } }, [filters]);
 	useEffect(() => { void load(); }, [load]);
 	if (!balance && loading) return <Spinner fullScreen />;
 	return <div className="space-y-5">
