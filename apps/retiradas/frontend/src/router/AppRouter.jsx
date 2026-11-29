@@ -37,9 +37,6 @@ const Diario = lazy(() => import("../modules/diario/components/DiarioPage"));
 const AcertoEstoque = lazy(
 	() => import("../modules/acertoEstoque/components/AcertoEstoquePage"),
 );
-const EstoqueIntegrado = lazy(
-	() => import("../modules/estoqueIntegrado/components/EstoqueIntegradoPage"),
-);
 const EstoqueConsulta = lazy(
 	() => import("../modules/estoqueIntegrado/components/EstoqueConsultaPage"),
 );
@@ -644,7 +641,7 @@ const AppRouter = () => (
 										"estoque.equipamentos.manage",
 									]}
 								>
-									<EstoqueIntegrado />
+									<Equipamentos />
 								</ProtectedRoute>
 							}
 						/>
@@ -658,7 +655,7 @@ const AppRouter = () => (
 										"estoque.equipamentos.manage",
 									]}
 								>
-									<EstoqueIntegrado />
+									<Equipamentos />
 								</ProtectedRoute>
 							}
 						/>
