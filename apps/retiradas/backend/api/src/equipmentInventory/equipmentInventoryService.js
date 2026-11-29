@@ -66,8 +66,9 @@ async function loadValues() {
 
 async function openClients() {
 	const result = await db.query(`
-		select distinct on (coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente))
+		select distinct on (coalesce(source_payload->>'id_cliente_servico', source_payload->>'id_cliente', codigo_cliente))
 			coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) as "clientId",
+			source_payload->>'id_cliente_servico' as "serviceId",
 			codigo_cliente as "clientCode", nome_cliente as "clientName", empresa,
 			coalesce(cidade, source_payload->>'cidade', source_payload#>>'{endereco,cidade}', source_payload#>>'{cliente,endereco,cidade}') as cidade,
 			coalesce(regional, source_payload->>'regional', source_payload#>>'{endereco,regional}', source_payload#>>'{cliente,endereco,regional}') as regional,
@@ -75,7 +76,7 @@ async function openClients() {
 		from ordens_servico
 		where source_collection = 'ordens_abertas'
 		  and coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) is not null
-		order by coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente), data_abertura desc nulls last
+		order by coalesce(source_payload->>'id_cliente_servico', source_payload->>'id_cliente', codigo_cliente), data_abertura desc nulls last
 	`);
 	return result.rows;
 }
@@ -93,8 +94,11 @@ async function mapLimit(items, limit, worker) {
 }
 
 async function fetchClientProducts(client) {
-	const equipment = await requestHubsoft(`/api/v1/cliente/equipamento/${encodeURIComponent(client.clientId)}`);
-	const services = arrayFrom(equipment?.cliente_servico || equipment?.cliente?.cliente_servico || equipment?.data?.cliente_servico);
+	let services = client.serviceId ? [{ id_cliente_servico: client.serviceId }] : [];
+	if (!services.length) {
+		const equipment = await requestHubsoft(`/api/v1/cliente/equipamento/${encodeURIComponent(client.clientId)}`);
+		services = arrayFrom(equipment?.cliente_servico || equipment?.cliente?.cliente_servico || equipment?.data?.cliente_servico);
+	}
 	const products = [];
 	for (const service of services) {
 		const serviceId = service?.id_cliente_servico || service?.id;
