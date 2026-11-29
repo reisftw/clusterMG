@@ -851,44 +851,72 @@ async function saveCatalogOption(type, code, input, user) {
 }
 
 async function clientDetails(identifier) {
-	const row = await documents.getDocument(SNAPSHOT_PATH);
-	const values = await loadValues();
-	const items = (row?.data?.groups || []).flatMap((group) => group.items || [])
-		.map(normalizeNetworkItem).map((item) => effectiveItem(item, values))
-		.filter((item) => [item.clientId, item.clientCode].map(String).includes(String(identifier)));
-	if (!items.length) { const error = new Error("Cliente patrimonial nao encontrado."); error.statusCode = 404; throw error; }
-	const enriched = items.map((item) => {
-		const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
-		return { ...item, ...config, currentValue: depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent) };
-	});
+	const result = await db.query(`select asset_identity,client_id,client_code,client_name,contract_id,service_id,service_order_id,
+		model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,latitude,longitude,
+		entry_date,entry_date_source,status,physical_status,reference_value,current_value,first_seen_at,last_seen_at,recovered_at
+		from patrimonial_assets where eligible=true and status<>'STALE' and (client_id=$1 or client_code=$1)
+		order by current_value desc nulls last,model_name`, [String(identifier)]);
+	if (!result.rows.length) { const error = new Error("Cliente patrimonial nao encontrado."); error.statusCode = 404; throw error; }
+	const identities = result.rows.map((item) => item.asset_identity);
+	const events = await db.query(`select event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,payload
+		from patrimonial_asset_events where asset_identity=any($1::text[]) order by occurred_at desc limit 100`, [identities]);
+	const enriched = result.rows.map((item) => ({
+		id: item.asset_identity, assetIdentity: item.asset_identity, clientId: item.client_id, clientCode: item.client_code,
+		clientName: item.client_name, contractId: item.contract_id, serviceId: item.service_id, serviceOrderId: item.service_order_id,
+		model: item.model_name, normalizedModel: item.model_name, manufacturer: item.manufacturer, type: item.category,
+		technology: item.technology, mac: item.mac_masked, serial: item.serial_masked, regional: item.regional, city: item.city,
+		neighborhood: item.neighborhood, latitude: item.latitude, longitude: item.longitude, entryDate: item.entry_date,
+		entryDateSource: item.entry_date_source, status: item.status, physicalStatus: item.physical_status,
+		unitValue: number(item.reference_value), currentValue: item.current_value == null ? null : number(item.current_value),
+		firstSeenAt: item.first_seen_at, lastSeenAt: item.last_seen_at, recoveredAt: item.recovered_at,
+	}));
 	const first = enriched[0];
 	return {
 		client: { id: first.clientId, code: first.clientCode, name: first.clientName, company: first.company,
-			regional: first.regional, city: first.city, neighborhood: first.neighborhood || "", serviceId: first.serviceId },
+			regional: first.regional, city: first.city, neighborhood: first.neighborhood || "", serviceId: first.serviceId,
+			contractIds: [...new Set(enriched.map((item) => item.contractId).filter(Boolean))],
+			serviceOrderIds: [...new Set(enriched.map((item) => item.serviceOrderId).filter(Boolean))],
+			latitude: first.latitude, longitude: first.longitude },
 		summary: { equipment: enriched.length, referenceValue: enriched.reduce((sum, item) => sum + number(item.unitValue), 0),
-			currentValue: enriched.reduce((sum, item) => sum + number(item.currentValue), 0), unknownAge: enriched.filter((item) => !item.entryDate).length },
+			currentValue: enriched.reduce((sum, item) => sum + number(item.currentValue), 0), unknownAge: enriched.filter((item) => !item.entryDate).length,
+			pending: enriched.filter((item) => item.status === "PENDING").length, scheduled: enriched.filter((item) => item.status === "SCHEDULED").length,
+			recovered: enriched.filter((item) => String(item.status).startsWith("RECOVERED")).length },
 		items: enriched,
+		timeline: events.rows.map((event) => ({ type: event.event_type, sourceType: event.source_type, sourceId: event.source_id,
+			occurredAt: event.occurred_at, referenceValue: number(event.reference_value), currentValue: number(event.depreciated_value), payload: event.payload })),
 	};
 }
 
 async function listClients(query = {}) {
-	const row = await documents.getDocument(SNAPSHOT_PATH);
-	const values = await loadValues();
-	const search = text(query.search).toLowerCase();
 	const page = Math.max(parseInt(query.page, 10) || 1, 1);
 	const pageSize = Math.min(Math.max(parseInt(query.pageSize, 10) || 25, 10), 100);
-	const grouped = new Map();
-	for (const original of (row?.data?.groups || []).flatMap((group) => group.items || [])) {
-		const item = effectiveItem(normalizeNetworkItem(original), values);
-		if (!item.eligible) continue;
-		const key = text(item.clientId, item.clientCode);
-		if (!grouped.has(key)) grouped.set(key, { id: item.clientId, code: item.clientCode, name: item.clientName, regional: item.regional, city: item.city, neighborhood: item.neighborhood || "", equipment: 0, ax: 0, ac: 0, fast: 0, referenceValue: 0, currentValue: 0 });
-		const target = grouped.get(key); const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
-		target.equipment += 1; target[item.technology.toLowerCase()] = (target[item.technology.toLowerCase()] || 0) + 1;
-		target.referenceValue += number(config.unitValue); target.currentValue += number(depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent));
-	}
-	const items = [...grouped.values()].filter((item) => !search || `${item.name} ${item.code} ${item.city} ${item.regional}`.toLowerCase().includes(search)).sort((a,b) => b.currentValue-a.currentValue);
-	return { items: items.slice((page-1)*pageSize,page*pageSize), pagination: { page, pageSize, total: items.length, totalPages: Math.max(Math.ceil(items.length/pageSize),1) } };
+	const where = ["eligible=true", "status<>'STALE'"]; const params = [];
+	const exact = { regional: "regional", city: "city", neighborhood: "neighborhood", technology: "technology", category: "category", status: "status" };
+	for (const [field, column] of Object.entries(exact)) if (query[field]) { params.push(query[field]); where.push(`${column}=$${params.length}`); }
+	if (query.search) { params.push(`%${String(query.search).trim()}%`); where.push(`concat_ws(' ',client_name,client_code,client_id,contract_id,service_order_id,city,regional,neighborhood) ilike $${params.length}`); }
+	if (query.model) { params.push(`%${String(query.model).trim()}%`); where.push(`model_name ilike $${params.length}`); }
+	if (query.manufacturer) { params.push(`%${String(query.manufacturer).trim()}%`); where.push(`manufacturer ilike $${params.length}`); }
+	if (query.contract) { params.push(String(query.contract)); where.push(`contract_id=$${params.length}`); }
+	if (query.serviceOrder) { params.push(String(query.serviceOrder)); where.push(`service_order_id=$${params.length}`); }
+	if (String(query.onlyUnknown) === "true") where.push("technology='NAO_IDENTIFICADO'");
+	const having = []; if (query.minValue !== undefined && query.minValue !== "") { params.push(number(query.minValue)); having.push(`sum(current_value) >= $${params.length}`); }
+	if (query.maxValue !== undefined && query.maxValue !== "") { params.push(number(query.maxValue)); having.push(`sum(current_value) <= $${params.length}`); }
+	const clause = `where ${where.join(" and ")}`; const havingClause = having.length ? `having ${having.join(" and ")}` : "";
+	const grouped = `select coalesce(nullif(client_id,''),client_code) id,client_code code,max(client_name) name,max(regional) regional,max(city) city,
+		max(neighborhood) neighborhood,count(*)::int equipment,count(*) filter(where technology='AX')::int ax,
+		count(*) filter(where technology='AC')::int ac,count(*) filter(where technology='FAST')::int fast,
+		count(*) filter(where technology not in ('AX','AC','FAST'))::int other,coalesce(sum(reference_value),0)::numeric reference_value,
+		coalesce(sum(current_value),0)::numeric current_value,min(first_seen_at) first_seen_at,max(last_seen_at) last_movement,
+		array_remove(array_agg(distinct nullif(contract_id,'')),null) contracts,array_remove(array_agg(distinct nullif(service_order_id,'')),null) service_orders,
+		array_agg(distinct status) statuses from patrimonial_assets ${clause}
+		group by coalesce(nullif(client_id,''),client_code),client_code ${havingClause}`;
+	const sort = { value: "current_value desc", quantity: "equipment desc", age: "first_seen_at", recent: "last_movement desc", name: "name" }[query.sort] || "current_value desc";
+	const count = await db.query(`select count(*)::int total from (${grouped}) grouped`, params);
+	const result = await db.query(`select * from (${grouped}) grouped order by ${sort},name limit $${params.length+1} offset $${params.length+2}`, [...params,pageSize,(page-1)*pageSize]);
+	const total = number(count.rows[0]?.total);
+	return { items: result.rows.map((item) => ({ ...item, referenceValue:number(item.reference_value), currentValue:number(item.current_value),
+		firstSeenAt:item.first_seen_at,lastMovement:item.last_movement,serviceOrders:item.service_orders,contracts:item.contracts })),
+		pagination: { page, pageSize, total, totalPages: Math.max(Math.ceil(total/pageSize),1) } };
 }
 
 async function listAliases() {
