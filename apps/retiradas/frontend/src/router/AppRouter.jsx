@@ -95,6 +95,18 @@ const Ferias = lazy(() => import("../modules/ferias/components/FeriasPage"));
 const Equipamentos = lazy(
 	() => import("../modules/equipamentos/components/EquipamentosPage"),
 );
+const ClientePatrimonial = lazy(
+	() => import("../modules/equipamentos/components/ClientePatrimonialPage"),
+);
+const ClientesPatrimoniais = lazy(
+	() => import("../modules/equipamentos/components/ClientesPatrimoniaisPage"),
+);
+const PatrimonioAnalytics = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioAnalyticsPage"),
+);
+const PatrimonioMovements = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioMovementsPage"),
+);
 const Ferramentas = lazy(
 	() => import("../modules/ferramentas/components/FerramentasPage"),
 );
@@ -658,6 +670,32 @@ const AppRouter = () => (
 									<Equipamentos />
 								</ProtectedRoute>
 							}
+						/>
+						<Route
+							path="/estoque/equipamentos/cliente/:identifier"
+							element={
+								<ProtectedRoute
+									requiredPermission={[
+										"view_estoque_integrado",
+										"estoque.equipamentos.view",
+										"estoque.equipamentos.manage",
+									]}
+								>
+									<ClientePatrimonial />
+								</ProtectedRoute>
+							}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_CLIENTES}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><ClientesPatrimoniais /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_VISAO_GERAL}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioAnalytics /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_MOVIMENTACOES}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioMovements /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.ESTOQUE_ONNET}

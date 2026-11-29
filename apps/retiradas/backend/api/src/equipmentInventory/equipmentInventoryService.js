@@ -34,6 +34,7 @@ const text = (...values) => values.find((value) => String(value || "").trim()) |
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
 const keyFor = (value) => crypto.createHash("sha1").update(String(value)).digest("hex").slice(0, 20);
 const normalizedAsset = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const normalizedAlias = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\([^)]*\)|\bS\d+[.]\d+[.]\d+(?:[.]\d+)?\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
 const assetIdentity = (item) => {
 	const identifier = normalizedAsset(item?.mac || item?.serial);
 	return identifier ? `asset:${identifier}:${text(item?.serviceId, item?.contractId, "unknown")}` : "";
@@ -85,29 +86,88 @@ function classifyTechnology(value) {
 	return "NAO_IDENTIFICADO";
 }
 
-function normalizeNetworkItem(item) {
-	const category = classifyCategory(`${item?.type || ""} ${item?.model || ""}`);
-	const technology = classifyTechnology(`${item?.type || ""} ${item?.model || ""}`);
+const TECHNICAL_MODEL_RULES = [
+	{ pattern: /\b(EG8145X6|EG8041X6|XX530V|H3601|F6600P|F6201B)\b/i, technology: "AX", wifi: "WI_FI_6", ethernet: "GIGABIT" },
+	{ pattern: /\b(EG8145V5|HG8245Q2|HS8546V5|RF1200|RG1200|GF1200|W5[- ]1200G|TWIBI GIGA|ARCHER C20|ARCHER C5|EC220[- ]G5|EC225[- ]G5|XX230V|H198A|H199A|F670|F680|HG6145D2|HG6145F3|HG6145F|HG6245D|FD604GWD)\b/i, technology: "AC", wifi: "WI_FI_5", ethernet: "GIGABIT" },
+	{ pattern: /\b(HG8546M|EG8141A5|IWR ?3000N|IWR ?1000N|RF301K|W5[- ]1200F|TL[- ]WR840N|TL[- ]WR849N|HG6143D|AN5506)\b/i, technology: "FAST", wifi: "WI_FI_4", ethernet: "FAST_ETHERNET" },
+];
+const MANUFACTURER_RULES = [
+	[/\b(HUAWEI|EG\d|HG8\d|HS8\d)\b/i, "HUAWEI"], [/\b(INTELBRAS|IWR|RF301|RF1200|RG1200|GF1200|W5[- ])\b/i, "INTELBRAS"],
+	[/\b(TP[- ]?LINK|TL[- ]WR|ARCHER|EC220|EC225|XX230|XX530)\b/i, "TP-LINK"], [/\b(ZTE|H198A|H199A|H3601|F6600P|F6201B|F670|F680)\b/i, "ZTE"],
+	[/\b(FIBERHOME|HG614|HG624|AN5506)\b/i, "FIBERHOME"], [/\b(THINK|FD604)\b/i, "THINK"], [/\b(UBIQUITI|UNIFI|UAP[- ])\b/i, "UBIQUITI"],
+];
+
+function technicalProfile(value) {
+	const source = String(value || "");
+	const rule = TECHNICAL_MODEL_RULES.find((candidate) => candidate.pattern.test(source));
+	const manufacturer = MANUFACTURER_RULES.find(([pattern]) => pattern.test(source))?.[1] || "";
+	const optical = /\b(XPON)\b/i.test(source) ? "XPON" : /\b(EPON)\b/i.test(source) ? "EPON" : /\b(GPON|ONT|ONU|EG\d|HG\d|HS\d|F6\d|AN5506|FD604)\b/i.test(source) ? "GPON" : "";
 	return {
-		...item,
-		type: category,
-		technology,
-		eligible: PRIMARY_CATEGORIES.has(category),
-		classificationConfidence: category === "NAO_IDENTIFICADO" || technology === "NAO_IDENTIFICADO" ? "LOW" : "RULE",
+		manufacturer,
+		...(rule ? { technology: rule.technology, wifiStandard: rule.wifi, ethernetCapacity: rule.ethernet,
+			classificationConfidence: "CATALOG", classificationEvidence: `Catalogo tecnico homologado: ${source.match(rule.pattern)?.[0] || "modelo identificado"}` } : {}),
+		opticalTechnology: optical,
 	};
 }
 
-function defaultConfigFor(item, stored = {}) {
+function normalizeNetworkItem(item) {
+	const category = classifyCategory(`${item?.type || ""} ${item?.model || ""}`);
+	const profile = technicalProfile(`${item?.type || ""} ${item?.model || ""}`);
+	const technology = profile.technology || classifyTechnology(`${item?.type || ""} ${item?.model || ""}`);
+	const opticalCategory = profile.opticalTechnology && category === "NAO_IDENTIFICADO" ? "ONT" : category;
+	return {
+		...item,
+		type: opticalCategory,
+		technology,
+		eligible: PRIMARY_CATEGORIES.has(opticalCategory),
+		manufacturer: profile.manufacturer || item?.manufacturer || "",
+		wifiStandard: profile.wifiStandard || item?.wifiStandard || "",
+		ethernetCapacity: profile.ethernetCapacity || item?.ethernetCapacity || "",
+		opticalTechnology: profile.opticalTechnology || item?.opticalTechnology || "",
+		classificationConfidence: profile.classificationConfidence || (opticalCategory === "NAO_IDENTIFICADO" || technology === "NAO_IDENTIFICADO" ? "LOW" : "RULE"),
+		classificationEvidence: profile.classificationEvidence || item?.classificationEvidence || "",
+	};
+}
+
+function defaultConfigFor(item, stored = {}, values = {}) {
+	const categoryPolicy = values[`category:${item.type}`] || {};
+	const technologyPolicy = values[`technology:${item.technology}`] || {};
+	const effective = { ...categoryPolicy, ...technologyPolicy, ...stored };
 	const defaultValue = DEFAULT_VALUES[item.technology] || 0;
 	const policy = DEFAULT_POLICIES[item.technology] || DEFAULT_POLICIES[item.type] || {};
 	return {
-		unitValue: number(stored.unitValue) > 0 ? number(stored.unitValue) : defaultValue,
-		annualDepreciationPercent: stored.annualDepreciationPercent === undefined ? number(policy.annualPercent) : number(stored.annualDepreciationPercent),
-		residualPercent: stored.residualPercent === undefined ? number(policy.residualPercent) : number(stored.residualPercent),
-		marketValue: number(stored.marketValue),
-		marketSourceUrl: text(stored.marketSourceUrl),
-		marketLabel: text(stored.marketLabel),
-		...(stored.updatedAt ? { updatedAt: stored.updatedAt, updatedBy: stored.updatedBy } : {}),
+		unitValue: number(effective.unitValue) > 0 ? number(effective.unitValue) : defaultValue,
+		annualDepreciationPercent: effective.annualDepreciationPercent === undefined ? number(policy.annualPercent) : number(effective.annualDepreciationPercent),
+		residualPercent: effective.residualPercent === undefined ? number(policy.residualPercent) : number(effective.residualPercent),
+		marketValue: number(effective.marketValue),
+		marketSourceUrl: text(effective.marketSourceUrl),
+		marketLabel: text(effective.marketLabel),
+		...(effective.updatedAt ? { updatedAt: effective.updatedAt, updatedBy: effective.updatedBy } : {}),
+	};
+}
+
+function effectiveItem(item, values = {}) {
+	const alias = values[`alias:${normalizedAlias(item.model)}`];
+	const catalogKey = alias?.modelKey || keyFor(item.model);
+	const stored = values[catalogKey] || {};
+	const category = text(stored.manualCategory, item.type).toUpperCase();
+	const technology = text(stored.manualTechnology, item.technology).toUpperCase();
+	const categoryOption = values[`category:${category}`] || {};
+	return {
+		...item,
+		catalogKey,
+		type: category,
+		technology,
+		eligible: stored.eligibility === undefined
+			? (categoryOption.eligibility === undefined ? PRIMARY_CATEGORIES.has(category) : Boolean(categoryOption.eligibility))
+			: Boolean(stored.eligibility),
+		manufacturer: text(stored.manufacturer, item.manufacturer),
+		normalizedModel: text(stored.normalizedModel, item.normalizedModel, item.model),
+		wifiStandard: text(stored.wifiStandard),
+		ethernetCapacity: text(stored.ethernetCapacity),
+		opticalTechnology: text(stored.opticalTechnology),
+		classificationConfidence: text(stored.classificationConfidence, item.classificationConfidence),
+		classificationEvidence: text(stored.classificationEvidence),
 	};
 }
 
@@ -132,6 +192,7 @@ function normalizeProduct(raw, context) {
 		regional: context.regional && context.regional !== "Sem Regional" ? context.regional : regionForCity(context.city || context.cidade),
 		serviceId: context.serviceId,
 		service: context.service,
+		orderOpenedAt: context.orderOpenedAt || null,
 	};
 }
 
@@ -140,7 +201,10 @@ async function loadValues() {
 	const legacy = Object.fromEntries(rows.map((row) => [row.documentId, row.data || {}]));
 	const result = await db.query(`
 		select source_key, unit_value, annual_depreciation_percent, residual_percent,
-		       market_value, market_source_url, market_label, effective_from, updated_at, updated_by
+		       market_value, market_source_url, market_label, effective_from, updated_at, updated_by,
+		       manual_category, manual_technology, manufacturer, normalized_model, wifi_standard,
+		       ethernet_capacity, optical_technology, classification_confidence,
+		       classification_evidence, eligibility, status
 		from patrimonial_model_values
 	`);
 	for (const row of result.rows) {
@@ -154,8 +218,48 @@ async function loadValues() {
 			effectiveFrom: row.effective_from,
 			updatedAt: row.updated_at,
 			updatedBy: row.updated_by,
+			manualCategory: row.manual_category,
+			manualTechnology: row.manual_technology,
+			manufacturer: row.manufacturer,
+			normalizedModel: row.normalized_model,
+			wifiStandard: row.wifi_standard,
+			ethernetCapacity: row.ethernet_capacity,
+			opticalTechnology: row.optical_technology,
+			classificationConfidence: row.classification_confidence,
+			classificationEvidence: row.classification_evidence,
+			eligibility: row.eligibility,
+			status: row.status,
 		};
 	}
+	const policies = await db.query(`
+		select scope_type, scope_value, unit_value, annual_depreciation_percent,
+		       residual_percent, active, updated_at, updated_by
+		from patrimonial_policies where active=true
+	`);
+	for (const row of policies.rows) {
+		legacy[`${String(row.scope_type).toLowerCase()}:${row.scope_value}`] = {
+			unitValue: number(row.unit_value),
+			annualDepreciationPercent: number(row.annual_depreciation_percent),
+			residualPercent: number(row.residual_percent),
+			updatedAt: row.updated_at,
+			updatedBy: row.updated_by,
+		};
+	}
+	const catalog = await db.query(`select option_type, code, label, eligible, unit_value,
+		annual_depreciation_percent, residual_percent, active, updated_at, updated_by
+		from patrimonial_catalog_options order by option_type, label`);
+	for (const row of catalog.rows) {
+		const key = `${String(row.option_type).toLowerCase()}:${row.code}`;
+		legacy[key] = {
+			...(legacy[key] || {}), label: row.label, eligibility: row.eligible,
+			unitValue: number(row.unit_value) || number(legacy[key]?.unitValue),
+			annualDepreciationPercent: number(row.annual_depreciation_percent),
+			residualPercent: number(row.residual_percent), active: row.active,
+			updatedAt: row.updated_at, updatedBy: row.updated_by,
+		};
+	}
+	const aliases = await db.query("select alias_normalized, alias_display, model_key from patrimonial_model_aliases");
+	for (const row of aliases.rows) legacy[`alias:${row.alias_normalized}`] = { modelKey: row.model_key, display: row.alias_display };
 	return legacy;
 }
 
@@ -278,13 +382,14 @@ async function fetchClientProducts(client) {
 	return products;
 }
 
-function aggregate(items, values) {
+function aggregate(sourceItems, values) {
+	const items = sourceItems.map((item) => effectiveItem(item, values));
 	const groups = new Map();
 	for (const item of items) {
-		const key = keyFor(item.model);
+		const key = item.catalogKey || keyFor(item.model);
 		const market = marketSuggestion(item.model);
 		const suggested = market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {};
-		const config = defaultConfigFor(item, { ...suggested, ...(values[key] || {}) });
+		const config = defaultConfigFor(item, { ...suggested, ...(values[key] || {}) }, values);
 		const unitValue = number(config.unitValue);
 		const currentValue = depreciationValue(unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent);
 		if (!groups.has(key)) groups.set(key, { key, model: item.model, type: item.type, technology: item.technology, quantity: 0, configuredValue: 0, currentValue: 0, items: [], config: { ...config } });
@@ -298,7 +403,7 @@ function aggregate(items, values) {
 		const name = item[field] || "Nao informada";
 		const market = marketSuggestion(item.model);
 		const suggested = market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {};
-		const config = defaultConfigFor(item, { ...suggested, ...(values[keyFor(item.model)] || {}) });
+		const config = defaultConfigFor(item, { ...suggested, ...(values[item.catalogKey || keyFor(item.model)] || {}) }, values);
 		acc[name] ||= { name, quantity: 0, configuredValue: 0, currentValue: 0 };
 		acc[name].quantity += 1;
 		acc[name].configuredValue += number(config.unitValue);
@@ -308,7 +413,7 @@ function aggregate(items, values) {
 	}, {})).sort((a, b) => b.currentValue - a.currentValue || b.quantity - a.quantity);
 	const summarize = (field) => Object.values(items.reduce((acc, item) => {
 		const name = item[field] || "Nao informado";
-		const config = defaultConfigFor(item, values[keyFor(item.model)] || {});
+		const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
 		acc[name] ||= { name, quantity: 0, configuredValue: 0, currentValue: 0 };
 		acc[name].quantity += 1;
 		acc[name].configuredValue += number(config.unitValue);
@@ -327,7 +432,7 @@ function aggregate(items, values) {
 
 function rebuildSnapshot(snapshot, values) {
 	const rawItems = (snapshot?.groups || []).flatMap((group) => group.items || []);
-	const items = rawItems.map(normalizeNetworkItem).filter(Boolean);
+	const items = rawItems.map(normalizeNetworkItem).filter(Boolean).map((item) => effectiveItem(item, values));
 	return {
 		...snapshot,
 		...aggregate(items, values),
@@ -352,7 +457,7 @@ async function runSync() {
 		finally { status.processed += 1; status.totalClients = clients.length; }
 	});
 	const values = await loadValues();
-	const items = itemLists.map(normalizeNetworkItem);
+	const items = itemLists.map(normalizeNetworkItem).map((item) => effectiveItem(item, values));
 	const sourceTotalItems = items.length;
 	const aggregated = aggregate(items, values);
 	const snapshot = { ...aggregated, schemaVersion: SNAPSHOT_SCHEMA_VERSION, totalItems: items.filter((item) => item.eligible).length, totalSourceItems: sourceTotalItems, excludedItems: items.filter((item) => item.type === "INSUMO").length, totalClients: clients.length, failures: failures.slice(0, 100), updatedAt: new Date().toISOString() };
@@ -362,6 +467,56 @@ async function runSync() {
 }
 
 const clientServiceKey = (item) => `${text(item?.clientId, item?.clientCode)}:${text(item?.serviceId, "client")}`;
+
+async function enqueuePendingClients(clients) {
+	if (!clients.length) return;
+	for (let offset = 0; offset < clients.length; offset += 500) {
+		const batch = clients.slice(offset, offset + 500);
+		await db.query(`insert into patrimonial_sync_queue(queue_key,client_id,service_id,priority,status,next_attempt_at)
+			select item->>'queueKey', item->>'clientId', coalesce(item->>'serviceId',''),
+			       coalesce((item->>'priority')::int,100), 'PENDING', now()
+			from jsonb_array_elements($1::jsonb) item
+			on conflict(queue_key) do update set
+				client_id=excluded.client_id,service_id=excluded.service_id,
+				status=case when patrimonial_sync_queue.status in ('COMPLETE','EMPTY','RUNNING') then patrimonial_sync_queue.status else 'PENDING' end,
+				updated_at=now()`, [JSON.stringify(batch.map((client) => ({ queueKey: clientServiceKey(client), clientId: text(client.clientId, client.clientCode), serviceId: text(client.serviceId), priority: client.orderOpenedAt ? 50 : 100 })))]);
+	}
+}
+
+async function queueSummary() {
+	const result = await db.query(`select count(*)::int total,
+		count(*) filter(where status='PENDING')::int pending,
+		count(*) filter(where status='RUNNING')::int running,
+		count(*) filter(where status='COMPLETE')::int complete,
+		count(*) filter(where status='EMPTY')::int empty,
+		count(*) filter(where status='FAILED')::int failed,
+		min(next_attempt_at) filter(where status in ('PENDING','FAILED')) next_run_at,
+		max(finished_at) last_finished_at from patrimonial_sync_queue`);
+	return result.rows[0] || {};
+}
+
+async function processQueuedClients(clients, limit = 50) {
+	const byKey = new Map(clients.map((client) => [clientServiceKey(client), client]));
+	const claimed = await db.query(`update patrimonial_sync_queue q set status='RUNNING',started_at=now(),updated_at=now()
+		where q.id in (select id from patrimonial_sync_queue where status in ('PENDING','FAILED') and next_attempt_at<=now()
+			order by priority,id for update skip locked limit $1)
+		returning *`, [limit]);
+	return mapLimit(claimed.rows, 4, async (queueItem) => {
+		const client = byKey.get(queueItem.queue_key) || { clientId: queueItem.client_id, serviceId: queueItem.service_id };
+		try {
+			const products = await fetchClientProducts(client);
+			await db.query(`update patrimonial_sync_queue set status=$2,attempts=attempts+1,checkpoint=$3::jsonb,
+				last_error='',finished_at=now(),updated_at=now() where id=$1`, [queueItem.id, products.length ? "COMPLETE" : "EMPTY", JSON.stringify({ items: products.length })]);
+			return products;
+		} catch (error) {
+			const attempts = number(queueItem.attempts) + 1;
+			const delayMinutes = Math.min(2 ** Math.min(attempts, 8), 360);
+			await db.query(`update patrimonial_sync_queue set status='FAILED',attempts=attempts+1,last_error=$2,
+				next_attempt_at=now()+$3*interval '1 minute',finished_at=now(),updated_at=now() where id=$1`, [queueItem.id, String(error?.message || error).slice(0, 500), delayMinutes]);
+			return [];
+		}
+	});
+}
 
 async function runIncrementalSync() {
 	const row = await documents.getDocument(SNAPSHOT_PATH);
@@ -375,13 +530,11 @@ async function runIncrementalSync() {
 	}
 	const existingKeys = new Set(retainedItems.map(clientServiceKey));
 	const pendingClients = clients.filter((client) => !existingKeys.has(clientServiceKey(client)));
-	const newClients = process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true" ? pendingClients.slice(0, 50) : [];
-	const additions = newClients.length ? await mapLimit(newClients, 4, async (client) => {
-		try { return await fetchClientProducts(client); }
-		catch (_error) { return []; }
-	}) : [];
-	const items = [...retainedItems, ...additions].map(normalizeNetworkItem);
+	await enqueuePendingClients(pendingClients);
+	const additions = process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true" ? await processQueuedClients(clients, 50) : [];
+	const newClients = additions.length;
 	const values = await loadValues();
+	const items = [...retainedItems, ...additions].map(normalizeNetworkItem).map((item) => effectiveItem(item, values));
 	const snapshot = {
 		...row.data,
 		...aggregate(items, values),
@@ -391,7 +544,7 @@ async function runIncrementalSync() {
 		excludedItems: items.filter((item) => item.type === "INSUMO").length,
 		totalClients: clients.length,
 		updatedAt: new Date().toISOString(),
-		incremental: { addedClients: newClients.length, pendingClients: Math.max(pendingClients.length - newClients.length, 0), removedItems: existingItems.length - retainedItems.length, externalFetchEnabled: process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true", finishedAt: new Date().toISOString() },
+		incremental: { addedClients: newClients, pendingClients: (await queueSummary()).pending, removedItems: existingItems.length - retainedItems.length, externalFetchEnabled: process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true", finishedAt: new Date().toISOString() },
 	};
 	await saveSnapshot(snapshot);
 	return snapshot;
@@ -471,7 +624,7 @@ async function dashboard(query = {}) {
 	}
 	await reconcilePatrimonialEvents(values);
 	const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
-	return { ...filterDashboard(pendingSnapshot, query), recovered: await recoveredSummary(), sync: status };
+	return { ...filterDashboard(pendingSnapshot, query), recovered: await recoveredSummary(), queue: await queueSummary(), sync: status };
 }
 
 async function saveValue(key, input, user) {
@@ -484,6 +637,17 @@ async function saveValue(key, input, user) {
 		marketLabel: text(input.marketLabel),
 		effectiveFrom: input.effectiveFrom || new Date().toISOString(),
 		updatedAt: new Date().toISOString(), updatedBy: user?.email || user?.uid || "sistema",
+		manualCategory: text(input.manualCategory).toUpperCase() || null,
+		manualTechnology: text(input.manualTechnology).toUpperCase() || null,
+		manufacturer: text(input.manufacturer),
+		normalizedModel: text(input.normalizedModel),
+		wifiStandard: text(input.wifiStandard),
+		ethernetCapacity: text(input.ethernetCapacity),
+		opticalTechnology: text(input.opticalTechnology),
+		classificationConfidence: text(input.classificationConfidence),
+		classificationEvidence: text(input.classificationEvidence),
+		eligibility: input.eligibility === undefined || input.eligibility === null ? null : Boolean(input.eligibility),
+		status: text(input.status, "ACTIVE").toUpperCase(),
 	};
 	const client = await db.connect();
 	try {
@@ -492,8 +656,10 @@ async function saveValue(key, input, user) {
 		await client.query(`
 			insert into patrimonial_model_values
 				(source_key, unit_value, annual_depreciation_percent, residual_percent, market_value,
-				 market_source_url, market_label, effective_from, updated_at, updated_by)
-			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+				 market_source_url, market_label, effective_from, updated_at, updated_by, manual_category,
+				 manual_technology, manufacturer, normalized_model, wifi_standard, ethernet_capacity,
+				 optical_technology, classification_confidence, classification_evidence, eligibility, status)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 			on conflict (source_key) do update set
 				unit_value=excluded.unit_value,
 				annual_depreciation_percent=excluded.annual_depreciation_percent,
@@ -503,8 +669,19 @@ async function saveValue(key, input, user) {
 				market_label=excluded.market_label,
 				effective_from=excluded.effective_from,
 				updated_at=excluded.updated_at,
-				updated_by=excluded.updated_by
-		`, [key, data.unitValue, data.annualDepreciationPercent, data.residualPercent, data.marketValue, data.marketSourceUrl, data.marketLabel, data.effectiveFrom, data.updatedAt, data.updatedBy]);
+				updated_by=excluded.updated_by,
+				manual_category=excluded.manual_category,
+				manual_technology=excluded.manual_technology,
+				manufacturer=excluded.manufacturer,
+				normalized_model=excluded.normalized_model,
+				wifi_standard=excluded.wifi_standard,
+				ethernet_capacity=excluded.ethernet_capacity,
+				optical_technology=excluded.optical_technology,
+				classification_confidence=excluded.classification_confidence,
+				classification_evidence=excluded.classification_evidence,
+				eligibility=excluded.eligibility,
+				status=excluded.status
+		`, [key, data.unitValue, data.annualDepreciationPercent, data.residualPercent, data.marketValue, data.marketSourceUrl, data.marketLabel, data.effectiveFrom, data.updatedAt, data.updatedBy, data.manualCategory, data.manualTechnology, data.manufacturer, data.normalizedModel, data.wifiStandard, data.ethernetCapacity, data.opticalTechnology, data.classificationConfidence, data.classificationEvidence, data.eligibility, data.status]);
 		await client.query(`
 			insert into patrimonial_value_history
 				(source_key, previous_value, current_value, effective_from, changed_by, reason)
@@ -523,8 +700,197 @@ async function saveValue(key, input, user) {
 	return data;
 }
 
+async function listCatalogOptions() {
+	const result = await db.query(`select option_type, code, label, eligible, unit_value,
+		annual_depreciation_percent, residual_percent, active, updated_at, updated_by
+		from patrimonial_catalog_options order by option_type, label`);
+	return result.rows.map((row) => ({
+		type: row.option_type, code: row.code, label: row.label, eligible: row.eligible,
+		unitValue: number(row.unit_value), annualDepreciationPercent: number(row.annual_depreciation_percent),
+		residualPercent: number(row.residual_percent), active: row.active, updatedAt: row.updated_at,
+		updatedBy: row.updated_by,
+	}));
+}
+
+async function saveCatalogOption(type, code, input, user) {
+	const optionType = text(type).toUpperCase();
+	const optionCode = text(code, input.code).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+	if (!['CATEGORY', 'TECHNOLOGY'].includes(optionType) || !optionCode) {
+		const error = new Error("Tipo ou codigo de catalogo invalido."); error.statusCode = 400; throw error;
+	}
+	const actor = user?.email || user?.uid || "sistema";
+	const previous = await db.query("select to_jsonb(o) data from patrimonial_catalog_options o where option_type=$1 and code=$2", [optionType, optionCode]);
+	const values = [optionType, optionCode, text(input.label, optionCode), Boolean(input.eligible), Math.max(number(input.unitValue), 0), Math.min(Math.max(number(input.annualDepreciationPercent), 0), 100), Math.min(Math.max(number(input.residualPercent), 0), 100), input.active !== false, actor];
+	await db.query(`insert into patrimonial_catalog_options(option_type,code,label,eligible,unit_value,annual_depreciation_percent,residual_percent,active,updated_by)
+		values($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		on conflict(option_type,code) do update set label=excluded.label,eligible=excluded.eligible,
+		unit_value=excluded.unit_value,annual_depreciation_percent=excluded.annual_depreciation_percent,
+		residual_percent=excluded.residual_percent,active=excluded.active,updated_at=now(),updated_by=excluded.updated_by`, values);
+	await db.query(`insert into patrimonial_admin_audit(action,entity_type,entity_id,previous_value,current_value,reason,created_by)
+		values('UPSERT','CATALOG_OPTION',$1,$2::jsonb,$3::jsonb,$4,$5)`, [`${optionType}:${optionCode}`, JSON.stringify(previous.rows[0]?.data || {}), JSON.stringify(input), text(input.reason), actor]);
+	const row = await documents.getDocument(SNAPSHOT_PATH);
+	if (row?.data) await saveSnapshot(rebuildSnapshot(row.data, await loadValues()));
+	return { ok: true, type: optionType, code: optionCode };
+}
+
+async function clientDetails(identifier) {
+	const row = await documents.getDocument(SNAPSHOT_PATH);
+	const values = await loadValues();
+	const items = (row?.data?.groups || []).flatMap((group) => group.items || [])
+		.map(normalizeNetworkItem).map((item) => effectiveItem(item, values))
+		.filter((item) => [item.clientId, item.clientCode].map(String).includes(String(identifier)));
+	if (!items.length) { const error = new Error("Cliente patrimonial nao encontrado."); error.statusCode = 404; throw error; }
+	const enriched = items.map((item) => {
+		const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
+		return { ...item, ...config, currentValue: depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent) };
+	});
+	const first = enriched[0];
+	return {
+		client: { id: first.clientId, code: first.clientCode, name: first.clientName, company: first.company,
+			regional: first.regional, city: first.city, neighborhood: first.neighborhood || "", serviceId: first.serviceId },
+		summary: { equipment: enriched.length, referenceValue: enriched.reduce((sum, item) => sum + number(item.unitValue), 0),
+			currentValue: enriched.reduce((sum, item) => sum + number(item.currentValue), 0), unknownAge: enriched.filter((item) => !item.entryDate).length },
+		items: enriched,
+	};
+}
+
+async function listClients(query = {}) {
+	const row = await documents.getDocument(SNAPSHOT_PATH);
+	const values = await loadValues();
+	const search = text(query.search).toLowerCase();
+	const page = Math.max(parseInt(query.page, 10) || 1, 1);
+	const pageSize = Math.min(Math.max(parseInt(query.pageSize, 10) || 25, 10), 100);
+	const grouped = new Map();
+	for (const original of (row?.data?.groups || []).flatMap((group) => group.items || [])) {
+		const item = effectiveItem(normalizeNetworkItem(original), values);
+		if (!item.eligible) continue;
+		const key = text(item.clientId, item.clientCode);
+		if (!grouped.has(key)) grouped.set(key, { id: item.clientId, code: item.clientCode, name: item.clientName, regional: item.regional, city: item.city, neighborhood: item.neighborhood || "", equipment: 0, ax: 0, ac: 0, fast: 0, referenceValue: 0, currentValue: 0 });
+		const target = grouped.get(key); const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
+		target.equipment += 1; target[item.technology.toLowerCase()] = (target[item.technology.toLowerCase()] || 0) + 1;
+		target.referenceValue += number(config.unitValue); target.currentValue += number(depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent));
+	}
+	const items = [...grouped.values()].filter((item) => !search || `${item.name} ${item.code} ${item.city} ${item.regional}`.toLowerCase().includes(search)).sort((a,b) => b.currentValue-a.currentValue);
+	return { items: items.slice((page-1)*pageSize,page*pageSize), pagination: { page, pageSize, total: items.length, totalPages: Math.max(Math.ceil(items.length/pageSize),1) } };
+}
+
+async function listAliases() {
+	const result = await db.query("select id,alias_normalized,alias_display,model_key,updated_at,updated_by from patrimonial_model_aliases order by alias_display");
+	return result.rows.map((row) => ({ id: row.id, normalized: row.alias_normalized, alias: row.alias_display, modelKey: row.model_key, updatedAt: row.updated_at, updatedBy: row.updated_by }));
+}
+
+async function saveAlias(input, user) {
+	const alias = text(input.alias); const modelKey = text(input.modelKey);
+	if (!alias || !modelKey) { const error = new Error("Alias e modelo de destino sao obrigatorios."); error.statusCode = 400; throw error; }
+	const actor = user?.email || user?.uid || "sistema";
+	await db.query(`insert into patrimonial_model_aliases(alias_normalized,alias_display,model_key,updated_by)
+		values($1,$2,$3,$4) on conflict(alias_normalized) do update set alias_display=excluded.alias_display,
+		model_key=excluded.model_key,updated_at=now(),updated_by=excluded.updated_by`, [normalizedAlias(alias), alias, modelKey, actor]);
+	const snapshot = await documents.getDocument(SNAPSHOT_PATH); if (snapshot?.data) await saveSnapshot(rebuildSnapshot(snapshot.data, await loadValues()));
+	return { ok: true };
+}
+
+async function valueHistory(query = {}) {
+	const page = Math.max(parseInt(query.page, 10) || 1, 1); const pageSize = Math.min(Math.max(parseInt(query.pageSize, 10) || 25, 10), 100);
+	const count = await db.query("select count(*)::int total from patrimonial_value_history");
+	const result = await db.query(`select id,source_key,previous_value,current_value,effective_from,changed_at,changed_by,reason
+		from patrimonial_value_history order by changed_at desc limit $1 offset $2`, [pageSize, (page-1)*pageSize]);
+	return { items: result.rows, pagination: { page, pageSize, total: number(count.rows[0]?.total), totalPages: Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1) } };
+}
+
+async function bulkUpdate(input, user) {
+	const snapshot = (await documents.getDocument(SNAPSHOT_PATH))?.data || { groups: [] };
+	const values = await loadValues(); const keys = new Set((input.keys || []).map(String));
+	const groups = (snapshot.groups || []).map((group) => {
+		const item = effectiveItem(normalizeNetworkItem(group.items?.[0] || { model: group.model, type: group.type }), values);
+		return { ...group, key: item.catalogKey || group.key || keyFor(group.model), type: item.type, technology: item.technology };
+	}).filter((group) => (!keys.size || keys.has(group.key)) && (!input.category || group.type === input.category) && (!input.technology || group.technology === input.technology) && (!input.onlyUnknown || group.technology === "NAO_IDENTIFICADO") && (!input.onlyWithoutValue || !number(values[group.key]?.unitValue)));
+	const before = groups.reduce((sum, group) => sum + number(defaultConfigFor(group, values[group.key] || {}, values).unitValue) * number(group.quantity), 0);
+	const projected = groups.reduce((sum, group) => {
+		const current = defaultConfigFor(group, values[group.key] || {}, values);
+		const unit = input.unitValue !== undefined ? Math.max(number(input.unitValue),0) : input.adjustPercent !== undefined ? current.unitValue * (1 + number(input.adjustPercent)/100) : current.unitValue;
+		return sum + unit * number(group.quantity);
+	}, 0);
+	const preview = { models: groups.length, equipment: groups.reduce((sum, group) => sum + number(group.quantity),0), previousValue: before, projectedValue: projected, difference: projected-before };
+	if (input.preview !== false) return preview;
+	const actor = user?.email || user?.uid || "sistema"; const client = await db.connect();
+	try { await client.query("begin"); for (const group of groups) {
+		const current = { ...defaultConfigFor(group, values[group.key] || {}, values), ...(values[group.key] || {}) };
+		const next = { ...current,
+			...(input.unitValue !== undefined ? { unitValue: Math.max(number(input.unitValue),0) } : {}),
+			...(input.adjustPercent !== undefined ? { unitValue: current.unitValue * (1 + number(input.adjustPercent)/100) } : {}),
+			...(input.category ? { manualCategory: input.category } : {}), ...(input.technology ? { manualTechnology: input.technology } : {}),
+			...(input.annualDepreciationPercent !== undefined ? { annualDepreciationPercent: number(input.annualDepreciationPercent) } : {}),
+			...(input.residualPercent !== undefined ? { residualPercent: number(input.residualPercent) } : {}), updatedBy: actor, updatedAt: new Date().toISOString() };
+		await client.query(`insert into patrimonial_model_values(source_key,unit_value,annual_depreciation_percent,residual_percent,manual_category,manual_technology,updated_at,updated_by)
+			values($1,$2,$3,$4,$5,$6,now(),$7) on conflict(source_key) do update set unit_value=excluded.unit_value,
+			annual_depreciation_percent=excluded.annual_depreciation_percent,residual_percent=excluded.residual_percent,
+			manual_category=coalesce(excluded.manual_category,patrimonial_model_values.manual_category),manual_technology=coalesce(excluded.manual_technology,patrimonial_model_values.manual_technology),updated_at=now(),updated_by=excluded.updated_by`, [group.key,next.unitValue,next.annualDepreciationPercent,next.residualPercent,next.manualCategory || null,next.manualTechnology || null,actor]);
+		await client.query(`insert into patrimonial_value_history(source_key,previous_value,current_value,effective_from,changed_by,reason) values($1,$2::jsonb,$3::jsonb,now(),$4,$5)`, [group.key,JSON.stringify(current),JSON.stringify(next),actor,text(input.reason,"Edicao em massa")]);
+	} await client.query(`insert into patrimonial_admin_audit(action,entity_type,entity_id,current_value,reason,created_by) values('BULK_UPDATE','MODEL','MULTIPLE',$1::jsonb,$2,$3)`, [JSON.stringify(preview),text(input.reason),actor]); await client.query("commit"); }
+	catch(error){ await client.query("rollback").catch(()=>{}); throw error; } finally { client.release(); }
+	const row=await documents.getDocument(SNAPSHOT_PATH); if(row?.data) await saveSnapshot(rebuildSnapshot(row.data,await loadValues()));
+	return { ...preview, applied: true };
+}
+
+function agingBucket(date, now = new Date()) {
+	if (!date || Number.isNaN(new Date(date).getTime())) return "SEM_DATA";
+	const days = Math.max(Math.floor((now - new Date(date)) / 86400000), 0);
+	if (days <= 7) return "ATE_7"; if (days <= 15) return "8_A_15"; if (days <= 30) return "16_A_30";
+	if (days <= 60) return "31_A_60"; if (days <= 90) return "61_A_90"; if (days <= 180) return "91_A_180"; return "ACIMA_180";
+}
+
+async function analytics() {
+	const snapshot = (await documents.getDocument(SNAPSHOT_PATH))?.data || { groups: [] }; const values = await loadValues();
+	const items = (snapshot.groups || []).flatMap((group) => group.items || []).map(normalizeNetworkItem).map((item) => effectiveItem(item, values)).filter((item) => item.eligible).map((item) => {
+		const config = defaultConfigFor(item, values[item.catalogKey || keyFor(item.model)] || {}, values);
+		return { ...item, unitValue: config.unitValue, currentValue: depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent), aging: agingBucket(item.orderOpenedAt) };
+	});
+	const summarize = (field) => Object.values(items.reduce((acc,item) => { const name=item[field] || "Nao informado"; acc[name] ||= { name,clients:new Set(),equipment:0,referenceValue:0,currentValue:0,ax:0,ac:0,fast:0,unknown:0 }; const row=acc[name]; row.clients.add(text(item.clientId,item.clientCode)); row.equipment++; row.referenceValue+=number(item.unitValue); row.currentValue+=number(item.currentValue); const tech=String(item.technology||"unknown").toLowerCase(); row[tech]=(row[tech]||0)+1; return acc; },{})).map((row)=>({...row,clients:row.clients.size})).sort((a,b)=>b.currentValue-a.currentValue);
+	const recovery = await recoveredSummary(); const queue = await queueSummary();
+	const payload={ generatedAt:new Date().toISOString(), summary:{ equipment:items.length,clients:new Set(items.map((item)=>text(item.clientId,item.clientCode))).size,referenceValue:items.reduce((s,i)=>s+number(i.unitValue),0),currentValue:items.reduce((s,i)=>s+number(i.currentValue),0),withoutValue:items.filter((i)=>!number(i.unitValue)).length,withoutAge:items.filter((i)=>!i.entryDate).length,withoutRegional:items.filter((i)=>!i.regional||i.regional==="Sem Regional").length,unknown:items.filter((i)=>i.technology==="NAO_IDENTIFICADO").length}, technologies:summarize("technology"),categories:summarize("type"),regionals:summarize("regional"),cities:summarize("city"),neighborhoods:summarize("neighborhood"),aging:summarize("aging"),recovery,queue };
+	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
+	return payload;
+}
+
+async function listMovements(query={}) {
+	const page=Math.max(parseInt(query.page,10)||1,1); const pageSize=Math.min(Math.max(parseInt(query.pageSize,10)||25,10),100);
+	const where=[]; const params=[]; if(query.type){params.push(query.type);where.push(`event_type=$${params.length}`);} if(query.start){params.push(query.start);where.push(`occurred_at>=$${params.length}::date`);} if(query.end){params.push(query.end);where.push(`occurred_at<$${params.length}::date+interval '1 day'`);} const clause=where.length?`where ${where.join(" and ")}`:"";
+	const count=await db.query(`select count(*)::int total from patrimonial_asset_events ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
+	const result=await db.query(`select id,event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by from patrimonial_asset_events ${clause} order by occurred_at desc limit $${params.length+1} offset $${params.length+2}`,values);
+	return {items:result.rows,pagination:{page,pageSize,total:number(count.rows[0]?.total),totalPages:Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1)}};
+}
+
+async function reconciliationSummary() {
+	const snapshot=(await documents.getDocument(SNAPSHOT_PATH))?.data||{groups:[]}; const values=await loadValues(); const items=(snapshot.groups||[]).flatMap((group)=>group.items||[]).map(normalizeNetworkItem).map((item)=>effectiveItem(item,values));
+	const identities=new Map(); for(const item of items){const identity=assetIdentity(item);if(identity) identities.set(identity,(identities.get(identity)||0)+1);}
+	const duplicateIdentities=[...identities.entries()].filter(([,count])=>count>1);
+	return {generatedAt:new Date().toISOString(),total:items.length,eligible:items.filter((item)=>item.eligible).length,duplicateIdentities:duplicateIdentities.length,withoutIdentity:items.filter((item)=>!assetIdentity(item)).length,withoutClient:items.filter((item)=>!text(item.clientId,item.clientCode)).length,withoutService:items.filter((item)=>!item.serviceId).length,withoutClassification:items.filter((item)=>item.technology==="NAO_IDENTIFICADO"||item.type==="NAO_IDENTIFICADO").length,withoutValue:items.filter((item)=>!number(defaultConfigFor(item,values[item.catalogKey||keyFor(item.model)]||{},values).unitValue)).length,queue:await queueSummary()};
+}
+
+async function historicalSnapshots(query={}) {
+	const limit=Math.min(Math.max(parseInt(query.limit,10)||90,1),366);
+	const result=await db.query("select snapshot_date,payload,created_at from patrimonial_daily_snapshots order by snapshot_date desc limit $1",[limit]);
+	return result.rows.map((row)=>({date:row.snapshot_date,createdAt:row.created_at,summary:row.payload?.summary||{},recovery:row.payload?.recovery||{}}));
+}
+
+async function patrimonialBalance(query={}) {
+	const start=text(query.start)||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10); const end=text(query.end)||new Date().toISOString().slice(0,10);
+	const events=await db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from patrimonial_asset_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]);
+	const current=await analytics(); const recovered=events.rows.filter((row)=>String(row.event_type).startsWith("RECOVERED")).reduce((sum,row)=>sum+number(row.depreciated_value||row.reference_value),0);
+	return {start,end,openingBalance:null,newEntries:null,reactivations:null,recoveries:recovered,writeOffs:null,depreciation:null,revaluations:null,closingBalance:current.summary.currentValue,events:events.rows,costs:{status:"UNAVAILABLE",value:null},economicBenefit:{status:recovered>0?"PARTIAL":"UNAVAILABLE",value:recovered},roi:{status:"UNAVAILABLE",value:null,reason:"Custo operacional confiavel nao informado."}};
+}
+
+function csvCell(value){const content=String(value??"");return /[";,\n]/.test(content)?`"${content.replaceAll('"','""')}"`:content;}
+async function clientsCsv(query={}) {
+	const result=await listClients({...query,page:1,pageSize:100});
+	const all=[...result.items]; let page=2; while(page<=result.pagination.totalPages){const next=await listClients({...query,page,pageSize:100});all.push(...next.items);page++;}
+	const header=["Cliente","Codigo","Regional","Cidade","Equipamentos","AX","AC","FAST","Valor de referencia","Valor depreciado"];
+	return [header,...all.map((item)=>[item.name,item.code,item.regional,item.city,item.equipment,item.ax||0,item.ac||0,item.fast||0,number(item.referenceValue).toFixed(2),number(item.currentValue).toFixed(2)])].map((row)=>row.map(csvCell).join(";")).join("\n");
+}
+
 function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { dashboard, marketSuggestion, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, status: () => status, __testables: { aggregate, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };
+module.exports = { analytics, bulkUpdate, clientDetails, clientsCsv, dashboard, historicalSnapshots, listAliases, listCatalogOptions, listClients, listMovements, marketSuggestion, patrimonialBalance, queueSummary, reconciliationSummary, saveAlias, saveCatalogOption, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot, technicalProfile } };

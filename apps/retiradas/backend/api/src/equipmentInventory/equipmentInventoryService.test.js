@@ -43,6 +43,17 @@ test("normalizes HubSoft product string and category", () => {
 	assert.equal(item.regional, "NOROESTE DE MINAS");
 });
 
+test("classifica modelos prioritarios sem confundir Wi-Fi 4, 5 e 6", () => {
+	assert.deepEqual(__testables.technicalProfile("ONT HUAWEI EG8145X6"), {
+		manufacturer: "HUAWEI", technology: "AX", wifiStandard: "WI_FI_6",
+		ethernetCapacity: "GIGABIT", classificationConfidence: "CATALOG",
+		classificationEvidence: "Catalogo tecnico homologado: EG8145X6", opticalTechnology: "GPON",
+	});
+	assert.equal(__testables.technicalProfile("ONU HUAWEI EG8145V5").technology, "AC");
+	assert.equal(__testables.technicalProfile("TP-Link TL-WR840N").technology, "FAST");
+	assert.equal(__testables.technicalProfile("conector fast azul").technology, undefined);
+});
+
 test("filters primary equipment and paginates model groups", () => {
 	const items = [
 		{ id: "1", model: "ONT AX", type: "ONT", technology: "AX", eligible: true, city: "Lavras", regional: "SUL", unitValue: 210, currentValue: 210 },

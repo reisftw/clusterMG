@@ -4,6 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const sql = fs.readFileSync(path.resolve(__dirname, "../../../sql/131_patrimonial_management.sql"), "utf8");
+const phase2 = fs.readFileSync(path.resolve(__dirname, "../../../sql/132_patrimonial_phase2.sql"), "utf8");
 
 test("patrimonial migration is additive and idempotent", () => {
 	assert.doesNotMatch(sql, /\bdrop\s+(table|schema|column)\b/i);
@@ -11,6 +12,15 @@ test("patrimonial migration is additive and idempotent", () => {
 	assert.match(sql, /create table if not exists patrimonial_asset_events/i);
 	assert.match(sql, /event_key text not null unique/i);
 	assert.match(sql, /on conflict \(policy_key\) do nothing/i);
+});
+
+test("phase 2 migration remains additive and creates operational foundations", () => {
+	assert.doesNotMatch(phase2, /\bdrop\s+(table|schema|column)\b/i);
+	assert.match(phase2, /create table if not exists patrimonial_catalog_options/i);
+	assert.match(phase2, /create table if not exists patrimonial_model_aliases/i);
+	assert.match(phase2, /create table if not exists patrimonial_sync_queue/i);
+	assert.match(phase2, /create table if not exists patrimonial_assets/i);
+	assert.match(phase2, /create table if not exists patrimonial_admin_audit/i);
 });
 
 test("patrimonial history freezes financial event values", () => {

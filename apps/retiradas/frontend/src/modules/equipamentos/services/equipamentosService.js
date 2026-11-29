@@ -15,6 +15,18 @@ export const buscarInventarioEquipamentos = (filters = {}) => {
 };
 export const sincronizarInventarioEquipamentos = () => requestVpsApi("/equipment-inventory/sync", { method: "POST" });
 export const salvarValorEquipamento = (key, data) => requestVpsApi(`/equipment-inventory/valuations/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(data) });
+export const buscarCatalogoPatrimonial = () => requestVpsApi("/equipment-inventory/catalog-options");
+export const salvarOpcaoCatalogoPatrimonial = (type, code, data) => requestVpsApi(`/equipment-inventory/catalog-options/${encodeURIComponent(type)}/${encodeURIComponent(code || data.code)}`, { method: "PUT", body: JSON.stringify(data) });
+export const buscarClientesPatrimoniais = (filters = {}) => requestVpsApi(`/equipment-inventory/clients?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "" && value !== undefined)).toString()}`);
+export const buscarClientePatrimonial = (identifier) => requestVpsApi(`/equipment-inventory/clients/${encodeURIComponent(identifier)}`);
+export const buscarAnalyticsPatrimonial = () => requestVpsApi("/equipment-inventory/analytics");
+export const buscarMovimentacoesPatrimoniais = (filters = {}) => requestVpsApi(`/equipment-inventory/movements?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "" && value !== undefined)).toString()}`);
+export const buscarConciliacaoPatrimonial = () => requestVpsApi("/equipment-inventory/reconciliation");
+export const aplicarEdicaoMassaPatrimonial = (data) => requestVpsApi("/equipment-inventory/bulk", { method: "POST", body: JSON.stringify(data) });
+export const buscarAliasesPatrimoniais = () => requestVpsApi("/equipment-inventory/aliases");
+export const salvarAliasPatrimonial = (data) => requestVpsApi("/equipment-inventory/aliases", { method: "PUT", body: JSON.stringify(data) });
+export const buscarBalancoPatrimonial = (filters = {}) => requestVpsApi(`/equipment-inventory/balance?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()}`);
+export const buscarHistoricoPatrimonial = (limit = 90) => requestVpsApi(`/equipment-inventory/history/snapshots?limit=${encodeURIComponent(limit)}`);
 
 export const buscarEquipamentos = async () =>
 	listVpsDocuments(COLLECTIONS.EQUIPAMENTOS, { limit: 500 });
