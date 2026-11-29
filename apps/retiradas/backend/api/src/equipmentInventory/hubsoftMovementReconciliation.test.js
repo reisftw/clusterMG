@@ -22,8 +22,14 @@ test("normalizes HubSoft withdrawal as technician custody and ignores consumable
 	assert.equal(movement.eventType, "RECOVERED_TECHNICIAN");
 	assert.equal(movement.serviceOrderId, "3404739");
 	assert.equal(movement.technicianName, "Ak Engenharia 12");
+	assert.equal(movement.occurredAt, "2026-11-28T12:55:11-03:00");
 	assert.equal(movement.products[0].networkAsset, true);
 	assert.equal(movement.products[1].networkAsset, false);
+});
+
+test("preserves HubSoft local time when the source omits its timezone", () => {
+	assert.equal(__testables.hubsoftDateTime("28/11/2026 12:55:11"), "2026-11-28T12:55:11-03:00");
+	assert.equal(__testables.hubsoftDateTime("2026-11-28T15:55:11Z"), "2026-11-28T15:55:11Z");
 });
 
 test("classifies return to company stock as warehouse custody", () => {

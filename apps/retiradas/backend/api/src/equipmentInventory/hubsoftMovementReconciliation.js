@@ -29,6 +29,14 @@ function dateOnly(value = new Date()) {
 	return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 }
 
+function hubsoftDateTime(value) {
+	const source = text(value);
+	if (!source || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(source)) return source;
+	const br = source.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?$/);
+	if (br) return `${br[3]}-${br[2]}-${br[1]}T${br[4] || "00:00:00"}-03:00`;
+	return source.replace(" ", "T") + "-03:00";
+}
+
 function normalizeMovement(payload = {}) {
 	const movement = payload.movimento_estoque || {};
 	const origin = movement.origem || {};
@@ -51,7 +59,7 @@ function normalizeMovement(payload = {}) {
 		destinationType: text(movement.tipo_vinculo_destino_display, movement.vinculo_destino),
 		destinationLabel: text(movement.vinculo_destino_display, destination.name, typeof destination === "string" ? destination : ""),
 		technicianName: text(movement.usuario_cadastro?.name, movement.vinculo_destino_display),
-		occurredAt: text(movement.data_movimento, movement.data_cadastro),
+		occurredAt: hubsoftDateTime(text(movement.data_movimento, movement.data_cadastro)),
 		platform: text(movement.plataforma),
 		eventType: movementEventType(payload),
 		serviceLabel: text(service.descricao, service.display, typeof service === "string" ? service : ""),
@@ -187,4 +195,4 @@ async function listClientMovements(identifier) {
 	return result.rows;
 }
 
-module.exports = { listClientMovements, normalizeMovement, syncClientMovementHistory, __testables: { fetchPages, movementEventType, networkCategory, normalizeMovement, parseQuantity } };
+module.exports = { listClientMovements, normalizeMovement, syncClientMovementHistory, __testables: { fetchPages, hubsoftDateTime, movementEventType, networkCategory, normalizeMovement, parseQuantity } };
