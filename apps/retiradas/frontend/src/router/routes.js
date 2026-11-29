@@ -19,6 +19,7 @@ export const ROUTES = {
 	PATRIMONIO_INTELIGENCIA: "/estoque/patrimonio/inteligencia",
 	PATRIMONIO_ADMINISTRACAO: "/estoque/patrimonio/administracao",
 	PATRIMONIO_RELATORIOS: "/estoque/patrimonio/relatorios",
+	PATRIMONIO_RECUPERADOS: "/estoque/patrimonio/recuperados",
 	ESTOQUE_ONNET: "/estoque/onnet",
 	ESTOQUE_BOLSA_TECNICO: "/estoque/bolsa-tecnico",
 	TECNICOS_AUDITORIA_BOLSA: "/tecnicos/auditoria/bolsa-tecnico",

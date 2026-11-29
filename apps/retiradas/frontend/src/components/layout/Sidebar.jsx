@@ -128,6 +128,12 @@ const NAV_ITEMS = [
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
+		label: "Equipamentos recuperados",
+		path: ROUTES.PATRIMONIO_RECUPERADOS,
+		icon: PackageCheck,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
 		label: "Onnet",
 		path: ROUTES.ESTOQUE_ONNET,
 		icon: PackagePlus,
@@ -831,6 +837,7 @@ const MODERN_MENU_ORDER = [
 	ROUTES.PATRIMONIO_INTELIGENCIA,
 	ROUTES.PATRIMONIO_ADMINISTRACAO,
 	ROUTES.PATRIMONIO_RELATORIOS,
+	ROUTES.PATRIMONIO_RECUPERADOS,
 	ROUTES.ESTOQUE_CONSULTA,
 	ROUTES.ESTOQUE_ONNET,
 	ROUTES.ACERTO_ESTOQUE,
@@ -911,6 +918,7 @@ const LOGISTICA_EQUIPAMENTOS_PATHS = [
 	ROUTES.PATRIMONIO_INTELIGENCIA,
 	ROUTES.PATRIMONIO_ADMINISTRACAO,
 	ROUTES.PATRIMONIO_RELATORIOS,
+	ROUTES.PATRIMONIO_RECUPERADOS,
 ];
 
 const LOGISTICA_ESTOQUE_PATHS = [
@@ -964,6 +972,22 @@ const ATENDIMENTO_PATHS = [
 	ROUTES.ATENDIMENTO_MENSAGENS,
 ];
 
+const LOJA_PATHS = [
+	ROUTES.ENTREGA_LOJA,
+	ROUTES.LOJA_NOVA_ENTREGA,
+	ROUTES.LOJA_MINHAS_ENTREGAS,
+	ROUTES.LOJA_ENTREGAS,
+	ROUTES.LOJA_HISTORICO,
+	ROUTES.LOJA_PROTOCOLOS,
+	ROUTES.LOJA_LOJAS,
+];
+
+const DEVELOPMENT_PATHS = [
+	ROUTES.RETORNINHO,
+	...LOJA_PATHS,
+	...ATENDIMENTO_PATHS,
+];
+
 const MENU_GROUPS = [
 	{
 		id: "mapas",
@@ -978,12 +1002,6 @@ const MENU_GROUPS = [
 		paths: [ROUTES.AGENDAMENTOS],
 	},
 	{
-		id: "atendimento",
-		label: "Atendimento",
-		icon: MessagesSquare,
-		paths: ATENDIMENTO_PATHS,
-	},
-	{
 		id: "mensageria",
 		label: "Mensageria",
 		icon: MessageCircle,
@@ -994,18 +1012,6 @@ const MENU_GROUPS = [
 		label: "Tentativas",
 		icon: Phone,
 		paths: [ROUTES.TENTATIVAS],
-	},
-	{
-		id: "retorninho",
-		label: "Retorninho",
-		icon: Bot,
-		paths: [ROUTES.RETORNINHO],
-	},
-	{
-		id: "loja",
-		label: "Loja",
-		icon: Building2,
-		paths: [ROUTES.ENTREGA_LOJA, ROUTES.LOJA_NOVA_ENTREGA, ROUTES.LOJA_MINHAS_ENTREGAS, ROUTES.LOJA_ENTREGAS, ROUTES.LOJA_HISTORICO, ROUTES.LOJA_PROTOCOLOS, ROUTES.LOJA_LOJAS],
 	},
 	{
 		id: "ordens_servico",
@@ -1047,6 +1053,7 @@ const MENU_GROUPS = [
 			ROUTES.PATRIMONIO_INTELIGENCIA,
 			ROUTES.PATRIMONIO_ADMINISTRACAO,
 			ROUTES.PATRIMONIO_RELATORIOS,
+			ROUTES.PATRIMONIO_RECUPERADOS,
 			ROUTES.ESTOQUE_CONSULTA,
 			ROUTES.ESTOQUE_ONNET,
 			ROUTES.ACERTO_ESTOQUE,
@@ -1087,6 +1094,7 @@ const MENU_GROUPS = [
 		label: "Configuração",
 		icon: Settings,
 		paths: [
+			...DEVELOPMENT_PATHS,
 			ROUTES.CONFIGURACOES_GERAIS,
 			ROUTES.NOTIFICACOES,
 			ROUTES.PUSH_SETTINGS,
@@ -1637,6 +1645,40 @@ function ClienteGroupItems({
 	);
 }
 
+function ConfigurationGroupItems({
+	group,
+	pathname,
+	clickedGroups,
+	setClickedGroups,
+	isModernLayout,
+	nestedButtonClass,
+	submenuClass,
+	onNavigate,
+	displayLabel,
+}) {
+	const submenuWrapClass = getSubmenuWrapClass(isModernLayout);
+	const developmentItems = group.items.filter((item) => DEVELOPMENT_PATHS.includes(item.path));
+	const directItems = group.items.filter((item) => !DEVELOPMENT_PATHS.includes(item.path));
+	return <>
+		{directItems.map((item) => { const ChildIcon = item.icon; return <NavLink key={item.path} to={item.path} onClick={onNavigate} className={submenuClass}><ChildIcon size={15} className="shrink-0" /><span className="truncate">{displayLabel(item.label, item.path)}</span></NavLink>; })}
+		<AdminNestedSection
+			title="Desenvolvimento"
+			icon={Bot}
+			items={developmentItems}
+			open={Boolean(clickedGroups.configuracao_desenvolvimento)}
+			active={developmentItems.some((item) => isMenuPathActive(pathname, item))}
+			toggleKey="configuracao_desenvolvimento"
+			labelFormatter={(label) => label}
+			setClickedGroups={setClickedGroups}
+			nestedButtonClass={nestedButtonClass}
+			submenuClass={submenuClass}
+			submenuWrapClass={submenuWrapClass}
+			onNavigate={onNavigate}
+			displayLabel={displayLabel}
+		/>
+	</>;
+}
+
 // Extraido de MenuGroup (achado javascript:S3776, docs/SONARQUBE-MAP.md)
 // — substitui a cadeia de ternarios encadeados (administrativo/tecnicos/
 // fallback) por uma tabela de despacho; os 2 componentes ja recebem
@@ -1646,6 +1688,7 @@ const GROUP_ITEMS_COMPONENTS = {
 	tecnicos: TecnicosGroupItems,
 	logistica: LogisticaGroupItems,
 	cliente: ClienteGroupItems,
+	configuracao: ConfigurationGroupItems,
 };
 
 function MenuGroup({

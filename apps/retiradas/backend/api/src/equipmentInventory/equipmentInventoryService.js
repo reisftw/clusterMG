@@ -4,6 +4,7 @@ const documents = require("../documents");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
 const { broadcastRealtime } = require("../realtime");
 const { regionForCity } = require("./equipmentInventoryRegions");
+const hubsoftMovements = require("./hubsoftMovementReconciliation");
 
 const SNAPSHOT_PATH = "equipment_inventory/snapshot";
 const VALUES_COLLECTION = "equipment_inventory_values";
@@ -621,8 +622,12 @@ async function processQueuedClients(clients, limit = 50) {
 		const client = byKey.get(queueItem.queue_key) || { clientId: queueItem.client_id, serviceId: queueItem.service_id };
 		try {
 			const products = await fetchClientProducts(client);
+			const movements = await hubsoftMovements.syncClientMovementHistory({
+				clientId: client.clientId,
+				startDate: new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: undefined }).slice(0, 7) + "-01",
+			});
 			await db.query(`update patrimonial_sync_queue set status=$2,attempts=attempts+1,checkpoint=$3::jsonb,
-				last_error='',finished_at=now(),updated_at=now() where id=$1`, [queueItem.id, products.length ? "COMPLETE" : "EMPTY", JSON.stringify({ items: products.length })]);
+				last_error='',finished_at=now(),updated_at=now() where id=$1`, [queueItem.id, products.length ? "COMPLETE" : "EMPTY", JSON.stringify({ items: products.length, movements })]);
 			return products;
 		} catch (error) {
 			const attempts = number(queueItem.attempts) + 1;
@@ -884,7 +889,17 @@ async function clientDetails(identifier) {
 		items: enriched,
 		timeline: events.rows.map((event) => ({ type: event.event_type, sourceType: event.source_type, sourceId: event.source_id,
 			occurredAt: event.occurred_at, referenceValue: number(event.reference_value), currentValue: number(event.depreciated_value), payload: event.payload })),
+		hubsoftMovements: await hubsoftMovements.listClientMovements(first.clientId || first.clientCode),
 	};
+}
+
+async function syncClientMovements(identifier) {
+	const result = await db.query(`select client_id,client_code from patrimonial_assets where client_id=$1 or client_code=$1
+		order by last_seen_at desc limit 1`, [String(identifier)]);
+	const clientId = text(result.rows[0]?.client_id, identifier);
+	const synced = await hubsoftMovements.syncClientMovementHistory({ clientId });
+	broadcastRealtime("patrimonio", { action: "HUBSOFT_MOVEMENTS_SYNCED", clientId, ...synced, updatedAt: new Date().toISOString() });
+	return { ok: true, clientId, ...synced };
 }
 
 async function listClients(query = {}) {
@@ -1035,6 +1050,7 @@ async function listAssets(query={}) {
 	}
 	if(query.search){params.push(`%${String(query.search).trim()}%`);where.push(`concat_ws(' ',client_code,client_name,model_name,mac_masked,serial_masked) ilike $${params.length}`);}
 	if(String(query.withCoordinates)==="true") where.push("latitude is not null and longitude is not null");
+	if(String(query.recovered)==="true") where.push("status in ('RECOVERED_STORE','RECOVERED_TECHNICIAN','RECOVERED')");
 	const clause=`where ${where.join(" and ")}`;
 	const count=await db.query(`select count(*)::int total from patrimonial_assets ${clause}`,params);
 	const result=await db.query(`select asset_identity,client_id,client_code,client_name,contract_id,service_id,service_order_id,
@@ -1043,6 +1059,30 @@ async function listAssets(query={}) {
 		from patrimonial_assets ${clause} order by current_value desc nulls last,client_name limit $${params.length+1} offset $${params.length+2}`,[...params,pageSize,(page-1)*pageSize]);
 	const total=number(count.rows[0]?.total);
 	return {items:result.rows,pagination:{page,pageSize,total,totalPages:Math.max(Math.ceil(total/pageSize),1)}};
+}
+
+async function updateAssetDisposition(identity,input,user) {
+	const allowed=new Set(["AWAITING_INSPECTION","REUSABLE","MAINTENANCE","IRRECOVERABLE","WRITTEN_OFF","UNKNOWN"]);
+	const physicalStatus=text(input.physicalStatus).toUpperCase();
+	const reason=text(input.reason);
+	if(!allowed.has(physicalStatus)){const error=new Error("Situacao fisica invalida.");error.statusCode=400;throw error;}
+	if(!reason){const error=new Error("Informe o motivo da alteracao.");error.statusCode=400;throw error;}
+	const actor=user?.email||user?.uid||"sistema";const client=await db.connect();
+	try{
+		await client.query("begin");
+		const current=await client.query("select * from patrimonial_assets where asset_identity=$1 for update",[identity]);
+		if(!current.rows[0]){const error=new Error("Equipamento patrimonial nao encontrado.");error.statusCode=404;throw error;}
+		const asset=current.rows[0];
+		if(!String(asset.status).startsWith("RECOVERED")){const error=new Error("A destinacao fisica so pode ser alterada apos recuperacao confirmada.");error.statusCode=409;throw error;}
+		await client.query("update patrimonial_assets set physical_status=$2,updated_at=now() where asset_identity=$1",[identity,physicalStatus]);
+		const occurredAt=new Date().toISOString(); const eventType=physicalStatus==="WRITTEN_OFF"?"WRITE_OFF":"DISPOSITION_CHANGED";
+		await client.query(`insert into patrimonial_asset_events(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
+			values($1,$2,$3,'PATRIMONIAL_ADMIN',$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)`,[`disposition:${identity}:${occurredAt}`,identity,eventType,physicalStatus,occurredAt,asset.reference_value,asset.current_value,JSON.stringify(asset.valuation_snapshot||{}),JSON.stringify({previousPhysicalStatus:asset.physical_status,currentPhysicalStatus:physicalStatus,reason}),actor]);
+		await client.query(`insert into patrimonial_admin_audit(action,entity_type,entity_id,previous_value,current_value,reason,created_by)
+			values('DISPOSITION','ASSET',$1,$2::jsonb,$3::jsonb,$4,$5)`,[identity,JSON.stringify({physicalStatus:asset.physical_status}),JSON.stringify({physicalStatus}),reason,actor]);
+		await client.query("commit"); broadcastRealtime("patrimonio",{action:"DISPOSITION_CHANGED",assetIdentity:identity,physicalStatus,updatedAt:occurredAt});
+		return{ok:true,assetIdentity:identity,physicalStatus};
+	}catch(error){await client.query("rollback").catch(()=>{});throw error;}finally{client.release();}
 }
 
 async function listGoals() {
@@ -1128,4 +1168,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
