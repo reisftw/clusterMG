@@ -39,12 +39,12 @@ function depreciationValue(unitValue, annualPercent, entryDate, now = new Date()
 function normalizeProduct(raw, context) {
 	const item = raw?.produto_item || raw?.item || raw;
 	const product = raw?.produto || raw?.product || raw;
-	const model = text(product?.display, product?.descricao, product?.nome, raw?.display, raw?.descricao, "Equipamento sem modelo");
+	const model = text(product?.display, product?.descricao, product?.nome, typeof raw?.produto === "string" ? raw.produto : "", raw?.display, raw?.descricao, "Equipamento sem modelo");
 	const entryDate = text(raw?.data_entrada, raw?.created_at, raw?.data_cadastro, item?.data_entrada, item?.created_at, context.orderOpenedAt) || null;
 	return {
 		id: keyFor(`${context.clientId}:${context.serviceId}:${text(item?.id, item?.id_produto_item, item?.mac, item?.serial, model)}`),
 		model,
-		type: text(product?.tipo?.nome, product?.categoria?.nome, raw?.tipo, model.split(" - ")[0]),
+		type: text(product?.tipo?.nome, product?.categoria?.nome, raw?.categoria, raw?.tipo, model.split(" - ")[0]),
 		mac: text(item?.mac, item?.mac_address, item?.endereco_mac),
 		serial: text(item?.serial, item?.numero_serie, item?.identificador_proprio),
 		entryDate,
@@ -68,7 +68,9 @@ async function openClients() {
 	const result = await db.query(`
 		select distinct on (coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente))
 			coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) as "clientId",
-			codigo_cliente as "clientCode", nome_cliente as "clientName", empresa, cidade, regional,
+			codigo_cliente as "clientCode", nome_cliente as "clientName", empresa,
+			coalesce(cidade, source_payload->>'cidade', source_payload#>>'{endereco,cidade}', source_payload#>>'{cliente,endereco,cidade}') as cidade,
+			coalesce(regional, source_payload->>'regional', source_payload#>>'{endereco,regional}', source_payload#>>'{cliente,endereco,regional}') as regional,
 			data_abertura as "orderOpenedAt"
 		from ordens_servico
 		where source_collection = 'ordens_abertas'
@@ -101,7 +103,7 @@ async function fetchClientProducts(client) {
 			method: "POST",
 			body: { perPage: 100, page: 1, tipo_vinculo: "produto_cliente_servico", id_vinculo: serviceId, busca: null, filtros: null },
 		});
-		for (const raw of arrayFrom(response)) {
+		for (const raw of arrayFrom(response).filter((item) => item?.controle_patrimonial !== false)) {
 			products.push(normalizeProduct(raw, { ...client, serviceId, service: text(service?.servico?.descricao, service?.servico?.nome, service?.descricao) }));
 		}
 	}

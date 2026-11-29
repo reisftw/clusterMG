@@ -16,3 +16,9 @@ test("does not depreciate below zero", () => {
 test("accepts HubSoft paginated product payload", () => {
 	assert.deepEqual(__testables.arrayFrom({ produtos: { data: [{ id: 1 }] } }), [{ id: 1 }]);
 });
+
+test("normalizes HubSoft product string and category", () => {
+	const item = __testables.normalizeProduct({ produto: "ONT COM WIFI - THINK", categoria: "ONU", controle_patrimonial: true }, { clientId: "1", serviceId: "2" });
+	assert.equal(item.model, "ONT COM WIFI - THINK");
+	assert.equal(item.type, "ONU");
+});
