@@ -1,4 +1,4 @@
-const SW_VERSION = "v35-cache-revo-isolado";
+const SW_VERSION = "v36-inventario-equipamentos";
 const CACHE_NAME = `retiradas-pwa-${SW_VERSION}`;
 const EXCLUDED_APP_PREFIXES = ["/adm", "/liliane"];
 const APP_SHELL = [
