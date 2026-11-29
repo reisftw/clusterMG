@@ -498,6 +498,7 @@ async function persistAssets(snapshot) {
 				manufacturer: item.manufacturer || "", category: item.type || "NAO_IDENTIFICADO", technology: item.technology || "NAO_IDENTIFICADO",
 				macMasked: item.mac || "", serialMasked: item.serial || "", regional: item.regional || "", city: item.city || "",
 				neighborhood: item.neighborhood || "", latitude: item.latitude || null, longitude: item.longitude || null,
+				orderOpenedAt: item.orderOpenedAt || null,
 				entryDate: item.entryDate || null, entryDateSource: item.entryDateSource || "UNKNOWN", status: "PENDING", eligible: Boolean(item.eligible),
 				referenceValue: number(item.unitValue), currentValue: item.currentValue == null ? null : number(item.currentValue),
 				valuationSnapshot: { unitValue: number(item.unitValue), currentValue: item.currentValue, technology: item.technology, category: item.type } });
@@ -506,18 +507,18 @@ async function persistAssets(snapshot) {
 		if (!rows.length) continue;
 		await db.query(`insert into patrimonial_assets(asset_identity,source_item_id,client_id,client_code,client_name,contract_id,service_id,
 			service_order_id,model_key,model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,
-			latitude,longitude,entry_date,entry_date_source,status,eligible,reference_value,current_value,valuation_snapshot,last_seen_at,updated_at)
+			latitude,longitude,order_opened_at,entry_date,entry_date_source,status,eligible,reference_value,current_value,valuation_snapshot,last_seen_at,updated_at)
 			select x.identity,x."sourceItemId",x."clientId",x."clientCode",x."clientName",x."contractId",x."serviceId",x."serviceOrderId",
 			x."modelKey",x."modelName",x.manufacturer,x.category,x.technology,x."macMasked",x."serialMasked",x.regional,x.city,x.neighborhood,
-			x.latitude,x.longitude,x."entryDate",x."entryDateSource",x.status,x.eligible,x."referenceValue",x."currentValue",x."valuationSnapshot",now(),now()
+			x.latitude,x.longitude,x."orderOpenedAt",x."entryDate",x."entryDateSource",x.status,x.eligible,x."referenceValue",x."currentValue",x."valuationSnapshot",now(),now()
 			from jsonb_to_recordset($1::jsonb) as x(identity text,"sourceItemId" text,"clientId" text,"clientCode" text,"clientName" text,
 			"contractId" text,"serviceId" text,"serviceOrderId" text,"modelKey" text,"modelName" text,manufacturer text,category text,
 			technology text,"macMasked" text,"serialMasked" text,regional text,city text,neighborhood text,latitude numeric,longitude numeric,
-			"entryDate" timestamptz,"entryDateSource" text,status text,eligible boolean,"referenceValue" numeric,"currentValue" numeric,"valuationSnapshot" jsonb)
+			"orderOpenedAt" timestamptz,"entryDate" timestamptz,"entryDateSource" text,status text,eligible boolean,"referenceValue" numeric,"currentValue" numeric,"valuationSnapshot" jsonb)
 			on conflict(asset_identity) do update set client_id=excluded.client_id,client_code=excluded.client_code,client_name=excluded.client_name,
 			service_id=excluded.service_id,model_key=excluded.model_key,model_name=excluded.model_name,manufacturer=excluded.manufacturer,
 			category=excluded.category,technology=excluded.technology,regional=excluded.regional,city=excluded.city,neighborhood=excluded.neighborhood,
-			latitude=excluded.latitude,longitude=excluded.longitude,entry_date=excluded.entry_date,entry_date_source=excluded.entry_date_source,
+			latitude=excluded.latitude,longitude=excluded.longitude,order_opened_at=coalesce(excluded.order_opened_at,patrimonial_assets.order_opened_at),entry_date=excluded.entry_date,entry_date_source=excluded.entry_date_source,
 			eligible=excluded.eligible,reference_value=excluded.reference_value,current_value=excluded.current_value,valuation_snapshot=excluded.valuation_snapshot,last_seen_at=now(),updated_at=now()`, [JSON.stringify(rows)]);
 	}
 	if (seen.size) await db.query("update patrimonial_assets set status='STALE',updated_at=now() where status='PENDING' and not(asset_identity=any($1::text[]))", [[...seen]]);
@@ -919,11 +920,11 @@ async function listClients(query = {}) {
 			ATE_7: [0, 7], "8_A_15": [8, 15], "16_A_30": [16, 30], "31_A_60": [31, 60],
 			"61_A_90": [61, 90], "91_A_180": [91, 180], ACIMA_180: [181, null],
 		};
-		if (query.aging === "SEM_DATA") where.push("first_seen_at is null");
+		if (query.aging === "SEM_DATA") where.push("order_opened_at is null");
 		else if (agingRanges[query.aging]) {
 			const [minimum, maximum] = agingRanges[query.aging];
-			params.push(minimum); where.push(`current_date-first_seen_at::date >= $${params.length}`);
-			if (maximum !== null) { params.push(maximum); where.push(`current_date-first_seen_at::date <= $${params.length}`); }
+			params.push(minimum); where.push(`current_date-order_opened_at::date >= $${params.length}`);
+			if (maximum !== null) { params.push(maximum); where.push(`current_date-order_opened_at::date <= $${params.length}`); }
 		}
 	}
 	const having = []; if (query.minValue !== undefined && query.minValue !== "") { params.push(number(query.minValue)); having.push(`sum(current_value) >= $${params.length}`); }
@@ -1031,10 +1032,10 @@ function agingBucket(date, now = new Date()) {
 
 async function analytics() {
 	const base = "eligible=true and status<>'STALE'";
-	const aging = `case when first_seen_at is null then 'SEM_DATA' when current_date-first_seen_at::date<=7 then 'ATE_7'
-		when current_date-first_seen_at::date<=15 then '8_A_15' when current_date-first_seen_at::date<=30 then '16_A_30'
-		when current_date-first_seen_at::date<=60 then '31_A_60' when current_date-first_seen_at::date<=90 then '61_A_90'
-		when current_date-first_seen_at::date<=180 then '91_A_180' else 'ACIMA_180' end`;
+	const aging = `case when order_opened_at is null then 'SEM_DATA' when current_date-order_opened_at::date<=7 then 'ATE_7'
+		when current_date-order_opened_at::date<=15 then '8_A_15' when current_date-order_opened_at::date<=30 then '16_A_30'
+		when current_date-order_opened_at::date<=60 then '31_A_60' when current_date-order_opened_at::date<=90 then '61_A_90'
+		when current_date-order_opened_at::date<=180 then '91_A_180' else 'ACIMA_180' end`;
 	const groupQuery = (expression) => db.query(`select coalesce(nullif(${expression},''),'Nao informado') name,
 		count(distinct coalesce(nullif(client_id,''),client_code))::int clients,count(*)::int equipment,
 		coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
@@ -1044,7 +1045,7 @@ async function analytics() {
 	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, statusRows] = await Promise.all([
 		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
 			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
-			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where entry_date is null)::int without_age,
+			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where order_opened_at is null)::int without_age,
 			count(*) filter(where regional is null or regional='' or regional='Sem Regional')::int without_regional,
 			count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown from patrimonial_assets where ${base}`),
 		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
@@ -1081,7 +1082,7 @@ async function listAssets(query={}) {
 	const count=await db.query(`select count(*)::int total from patrimonial_assets ${clause}`,params);
 	const result=await db.query(`select asset_identity,client_id,client_code,client_name,contract_id,service_id,service_order_id,
 		model_key,model_name,manufacturer,category,technology,mac_masked,serial_masked,regional,city,neighborhood,latitude,longitude,
-		entry_date,entry_date_source,status,physical_status,reference_value,current_value,first_seen_at,last_seen_at,recovered_at
+		order_opened_at,entry_date,entry_date_source,status,physical_status,reference_value,current_value,first_seen_at,last_seen_at,recovered_at
 		from patrimonial_assets ${clause} order by current_value desc nulls last,client_name limit $${params.length+1} offset $${params.length+2}`,[...params,pageSize,(page-1)*pageSize]);
 	const total=number(count.rows[0]?.total);
 	return {items:result.rows,pagination:{page,pageSize,total,totalPages:Math.max(Math.ceil(total/pageSize),1)}};
