@@ -42,7 +42,7 @@ const assetIdentity = (item) => {
 
 function arrayFrom(payload) {
 	if (Array.isArray(payload)) return payload;
-	for (const candidate of [payload?.produtos, payload?.produtos?.data, payload?.data, payload?.items]) {
+	for (const candidate of [payload?.produtos?.data, payload?.produtos, payload?.data, payload?.items]) {
 		if (Array.isArray(candidate)) return candidate;
 	}
 	return [];

@@ -136,3 +136,20 @@ create table if not exists patrimonial_goals (
   unique(scope_type, scope_value, metric, period_start, period_end)
 );
 
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'retorninho') then
+    grant select, insert, update, delete on
+      patrimonial_catalog_options,
+      patrimonial_model_aliases,
+      patrimonial_sync_queue,
+      patrimonial_assets,
+      patrimonial_admin_audit,
+      patrimonial_goals
+    to retorninho;
+
+    grant usage, select on all sequences in schema public to retorninho;
+  end if;
+end
+$$;
+
