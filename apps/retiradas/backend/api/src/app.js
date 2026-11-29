@@ -45,6 +45,7 @@ const createCvortexAdminRouter = require("./cvortexAdmin/routes/cvortexAdminRout
 const createDatabaseBackupsAdminRouter = require("./databaseBackupsAdmin/routes/databaseBackupsAdminRoutes");
 const createEmailAdminRouter = require("./emailAdmin/routes/emailAdminRoutes");
 const createEquipmentRecoveryRouter = require("./equipmentRecovery/routes/equipmentRecoveryRoutes");
+const createEquipmentInventoryRouter = require("./equipmentInventory/routes/equipmentInventoryRoutes");
 const equipmentRecoveryService = require("./equipmentRecovery/equipmentRecoveryService");
 const createEvidenciasRouter = require("./evidencias/routes/evidenciasRoutes");
 const createHealthRealtimeRouter = require("./healthRealtime/routes/healthRealtimeRoutes");
@@ -2710,6 +2711,16 @@ function createApp() {
 			requireAnyPermission,
 			requireAuthenticated,
 			requireCsrfToken,
+		}),
+	);
+
+	app.use(
+		"/api/equipment-inventory",
+		createEquipmentInventoryRouter({
+			requireAnyPermission,
+			requireAuthenticated,
+			requireCsrfToken,
+			adminRoles: ADMIN_ROLES,
 		}),
 	);
 
