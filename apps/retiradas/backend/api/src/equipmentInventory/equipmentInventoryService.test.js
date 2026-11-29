@@ -13,6 +13,20 @@ test("does not depreciate below zero", () => {
 	assert.equal(__testables.depreciationValue(1000, 40, "2020-01-01", new Date("2026-01-01")), 0);
 });
 
+test("respects residual value and does not invent age", () => {
+	assert.equal(__testables.depreciationValue(1000, 40, "2020-01-01", new Date("2026-01-01"), 20), 200);
+	assert.equal(__testables.depreciationValue(1000, 20, null, new Date("2026-01-01"), 20), null);
+});
+
+test("classifies network assets, consumables and technologies", () => {
+	assert.equal(__testables.classifyCategory("ONT com Wi-Fi"), "ONT");
+	assert.equal(__testables.classifyCategory("Cabo drop 2FO"), "INSUMO");
+	assert.equal(__testables.classifyTechnology("Huawei WiFi 6 AX3000"), "AX");
+	assert.equal(__testables.classifyTechnology("Roteador dual band AC1200"), "AC");
+	assert.equal(__testables.classifyTechnology("ONU N300 WiFi 4"), "FAST");
+	assert.equal(__testables.classifyTechnology("Equipamento sem especificacao"), "NAO_IDENTIFICADO");
+});
+
 test("accepts HubSoft paginated product payload", () => {
 	assert.deepEqual(__testables.arrayFrom({ produtos: { data: [{ id: 1 }] } }), [{ id: 1 }]);
 });
@@ -22,4 +36,17 @@ test("normalizes HubSoft product string and category", () => {
 	assert.equal(item.model, "ONT COM WIFI - THINK");
 	assert.equal(item.type, "ONU");
 	assert.equal(item.regional, "NOROESTE DE MINAS");
+});
+
+test("filters primary equipment and paginates model groups", () => {
+	const items = [
+		{ id: "1", model: "ONT AX", type: "ONT", technology: "AX", eligible: true, city: "Lavras", regional: "SUL", unitValue: 210, currentValue: 210 },
+		{ id: "2", model: "Fonte 12V", type: "FONTE", technology: "NAO_IDENTIFICADO", eligible: false, city: "Lavras", regional: "SUL", unitValue: 0, currentValue: null },
+	];
+	const snapshot = { groups: __testables.aggregate(items, {}).groups };
+	const primary = __testables.filterDashboard(snapshot, { page: 1, pageSize: 6 });
+	assert.equal(primary.filteredItems, 1);
+	assert.equal(primary.pagination.totalGroups, 1);
+	const complete = __testables.filterDashboard(snapshot, { includeComplementary: "true", page: 1, pageSize: 6 });
+	assert.equal(complete.filteredItems, 2);
 });

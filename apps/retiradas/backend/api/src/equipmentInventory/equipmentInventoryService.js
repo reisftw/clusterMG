@@ -6,6 +6,17 @@ const { regionForCity } = require("./equipmentInventoryRegions");
 
 const SNAPSHOT_PATH = "equipment_inventory/snapshot";
 const VALUES_COLLECTION = "equipment_inventory_values";
+const SNAPSHOT_SCHEMA_VERSION = 3;
+const DEFAULT_VALUES = { FAST: 105, AC: 150, AX: 210 };
+const DEFAULT_POLICIES = {
+	AX: { annualPercent: 15, residualPercent: 20 },
+	AC: { annualPercent: 20, residualPercent: 20 },
+	FAST: { annualPercent: 25, residualPercent: 10 },
+	BRIDGE: { annualPercent: 20, residualPercent: 20 },
+	UNIFI: { annualPercent: 15, residualPercent: 20 },
+	FONTE: { annualPercent: 25, residualPercent: 10 },
+};
+const PRIMARY_CATEGORIES = new Set(["ONT", "ONU", "ROTEADOR"]);
 const MARKET_REFERENCE = {
 	pattern: /THINK.*AC.*2P|ONU THINK AC 2P/i,
 	value: 229.9,
@@ -28,20 +39,75 @@ function arrayFrom(payload) {
 	return [];
 }
 
-function depreciationValue(unitValue, annualPercent, entryDate, now = new Date()) {
+function depreciationValue(unitValue, annualPercent, entryDate, now = new Date(), residualPercent = 0) {
 	const value = Math.max(number(unitValue), 0);
 	const rate = Math.min(Math.max(number(annualPercent), 0), 100) / 100;
+	const residual = value * Math.min(Math.max(number(residualPercent), 0), 100) / 100;
 	const entered = entryDate ? new Date(entryDate) : null;
-	if (!entered || Number.isNaN(entered.getTime()) || !rate) return value;
-	const years = Math.max(now.getTime() - entered.getTime(), 0) / (365.25 * 86400000);
-	return Math.max(value * (1 - rate * years), 0);
+	if (!entered || Number.isNaN(entered.getTime())) return null;
+	if (!rate) return value;
+	const months = Math.max((now.getTime() - entered.getTime()) / (365.25 * 86400000 / 12), 0);
+	return Math.max(value * (1 - rate * months / 12), residual);
+}
+
+function classifyCategory(value) {
+	const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+	if (/\b(CABO|CONECTOR|CORDAO|PATCH CORD|DROP|PTO|ESTICADOR|ABRACADEIRA|PARAFUSO|BUCHA|FITA|CANALETA|SUPORTE|GRAMPO)\b/.test(normalized)) return "INSUMO";
+	if (/\b(UNIFI|UBIQUITI|UAP[- ])\b/.test(normalized)) return "UNIFI";
+	if (/\b(ACCESS POINT|AP WIFI)\b/.test(normalized)) return "ACCESS_POINT";
+	if (/\bONT\b/.test(normalized)) return "ONT";
+	if (/\bONU\b/.test(normalized)) return "ONU";
+	if (/\b(ROTEADOR|ROUTER)\b/.test(normalized)) return "ROTEADOR";
+	if (/\b(RADIO|CPE)\b/.test(normalized)) return "RADIO_CPE";
+	if (/\bSWITCH\b/.test(normalized)) return "SWITCH";
+	if (/\b(ROUTERBOARD|MIKROTIK|RB\d{3,})\b/.test(normalized)) return "ROUTERBOARD";
+	if (/\b(CONVERSOR DE MIDIA|MEDIA CONVERTER)\b/.test(normalized)) return "CONVERSOR_MIDIA";
+	if (/\b(FONTE|POWER SUPPLY|ADAPTADOR DE ENERGIA)\b/.test(normalized)) return "FONTE";
+	if (/\b(CAMERA|DVR|NVR|ALARME)\b/.test(normalized)) return "SEGURANCA";
+	if (/\b(TV BOX|DECODER|SET TOP BOX)\b/.test(normalized)) return "TV_BOX";
+	return "NAO_IDENTIFICADO";
+}
+
+function classifyTechnology(value) {
+	const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+	if (/\b(AX\d*|WIFI ?6|802[.]11AX|EG8041X6|EG8145X6|XX530V|F6600P|F6201B)\b/.test(normalized)) return "AX";
+	if (/\b(AC\d*|WIFI ?5|802[.]11AC|5 ?GHZ|DUAL ?BAND)\b/.test(normalized)) return "AC";
+	if (/\b(BRIDGE|SEM WIFI)\b/.test(normalized)) return "BRIDGE";
+	if (/\b(FAST|WIFI ?4|802[.]11N|N150|N300)\b/.test(normalized)) return "FAST";
+	return "NAO_IDENTIFICADO";
+}
+
+function normalizeNetworkItem(item) {
+	const category = classifyCategory(`${item?.type || ""} ${item?.model || ""}`);
+	const technology = classifyTechnology(`${item?.type || ""} ${item?.model || ""}`);
+	return {
+		...item,
+		type: category,
+		technology,
+		eligible: PRIMARY_CATEGORIES.has(category),
+		classificationConfidence: category === "NAO_IDENTIFICADO" || technology === "NAO_IDENTIFICADO" ? "LOW" : "RULE",
+	};
+}
+
+function defaultConfigFor(item, stored = {}) {
+	const defaultValue = DEFAULT_VALUES[item.technology] || 0;
+	const policy = DEFAULT_POLICIES[item.technology] || DEFAULT_POLICIES[item.type] || {};
+	return {
+		unitValue: number(stored.unitValue) > 0 ? number(stored.unitValue) : defaultValue,
+		annualDepreciationPercent: stored.annualDepreciationPercent === undefined ? number(policy.annualPercent) : number(stored.annualDepreciationPercent),
+		residualPercent: stored.residualPercent === undefined ? number(policy.residualPercent) : number(stored.residualPercent),
+		marketValue: number(stored.marketValue),
+		marketSourceUrl: text(stored.marketSourceUrl),
+		marketLabel: text(stored.marketLabel),
+		...(stored.updatedAt ? { updatedAt: stored.updatedAt, updatedBy: stored.updatedBy } : {}),
+	};
 }
 
 function normalizeProduct(raw, context) {
 	const item = raw?.produto_item || raw?.item || raw;
 	const product = raw?.produto || raw?.product || raw;
 	const model = text(product?.display, product?.descricao, product?.nome, typeof raw?.produto === "string" ? raw.produto : "", raw?.display, raw?.descricao, "Equipamento sem modelo");
-	const entryDate = text(raw?.data_entrada, raw?.created_at, raw?.data_cadastro, item?.data_entrada, item?.created_at, context.orderOpenedAt) || null;
+	const entryDate = text(raw?.data_aquisicao, item?.data_aquisicao, raw?.data_primeira_instalacao, item?.data_primeira_instalacao, raw?.data_entrada, item?.data_entrada, raw?.created_at, item?.created_at) || null;
 	return {
 		id: keyFor(`${context.clientId}:${context.serviceId}:${text(item?.id, item?.id_produto_item, item?.mac, item?.serial, model)}`),
 		model,
@@ -49,6 +115,7 @@ function normalizeProduct(raw, context) {
 		mac: text(item?.mac, item?.mac_address, item?.endereco_mac),
 		serial: text(item?.serial, item?.numero_serie, item?.identificador_proprio),
 		entryDate,
+		entryDateSource: entryDate ? "HUBSOFT" : "UNKNOWN",
 		clientId: context.clientId,
 		clientCode: context.clientCode,
 		clientName: context.clientName,
@@ -62,7 +129,26 @@ function normalizeProduct(raw, context) {
 
 async function loadValues() {
 	const rows = await documents.listDocuments({ collectionPath: VALUES_COLLECTION, limit: 1000, offset: 0 });
-	return Object.fromEntries(rows.map((row) => [row.documentId, row.data || {}]));
+	const legacy = Object.fromEntries(rows.map((row) => [row.documentId, row.data || {}]));
+	const result = await db.query(`
+		select source_key, unit_value, annual_depreciation_percent, residual_percent,
+		       market_value, market_source_url, market_label, effective_from, updated_at, updated_by
+		from patrimonial_model_values
+	`);
+	for (const row of result.rows) {
+		legacy[row.source_key] = {
+			unitValue: number(row.unit_value),
+			annualDepreciationPercent: number(row.annual_depreciation_percent),
+			residualPercent: number(row.residual_percent),
+			marketValue: number(row.market_value),
+			marketSourceUrl: row.market_source_url,
+			marketLabel: row.market_label,
+			effectiveFrom: row.effective_from,
+			updatedAt: row.updated_at,
+			updatedBy: row.updated_by,
+		};
+	}
+	return legacy;
 }
 
 async function openClients() {
@@ -127,27 +213,59 @@ function aggregate(items, values) {
 	for (const item of items) {
 		const key = keyFor(item.model);
 		const market = marketSuggestion(item.model);
-		const config = values[key] || (market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {});
+		const suggested = market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {};
+		const config = defaultConfigFor(item, { ...suggested, ...(values[key] || {}) });
 		const unitValue = number(config.unitValue);
-		const currentValue = depreciationValue(unitValue, config.annualDepreciationPercent, item.entryDate);
-		if (!groups.has(key)) groups.set(key, { key, model: item.model, type: item.type, quantity: 0, configuredValue: 0, currentValue: 0, items: [], config: { ...config } });
+		const currentValue = depreciationValue(unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent);
+		if (!groups.has(key)) groups.set(key, { key, model: item.model, type: item.type, technology: item.technology, quantity: 0, configuredValue: 0, currentValue: 0, items: [], config: { ...config } });
 		const group = groups.get(key);
 		group.quantity += 1;
 		group.configuredValue += unitValue;
-		group.currentValue += currentValue;
-		group.items.push({ ...item, unitValue, currentValue });
+		if (currentValue !== null) group.currentValue += currentValue;
+		group.items.push({ ...item, unitValue, currentValue, valueSource: values[key]?.unitValue ? "CUSTOM" : unitValue ? `DEFAULT_${item.technology}` : "UNCONFIGURED" });
 	}
 	const byLocation = (field) => Object.values(items.reduce((acc, item) => {
 		const name = item[field] || "Nao informada";
 		const market = marketSuggestion(item.model);
-		const config = values[keyFor(item.model)] || (market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {});
+		const suggested = market ? { marketValue: market.value, marketSourceUrl: market.url, marketLabel: market.label } : {};
+		const config = defaultConfigFor(item, { ...suggested, ...(values[keyFor(item.model)] || {}) });
 		acc[name] ||= { name, quantity: 0, configuredValue: 0, currentValue: 0 };
 		acc[name].quantity += 1;
 		acc[name].configuredValue += number(config.unitValue);
-		acc[name].currentValue += depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate);
+		const currentValue = depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent);
+		if (currentValue !== null) acc[name].currentValue += currentValue;
 		return acc;
 	}, {})).sort((a, b) => b.currentValue - a.currentValue || b.quantity - a.quantity);
-	return { groups: [...groups.values()].sort((a, b) => b.quantity - a.quantity), regionals: byLocation("regional"), cities: byLocation("city") };
+	const summarize = (field) => Object.values(items.reduce((acc, item) => {
+		const name = item[field] || "Nao informado";
+		const config = defaultConfigFor(item, values[keyFor(item.model)] || {});
+		acc[name] ||= { name, quantity: 0, configuredValue: 0, currentValue: 0 };
+		acc[name].quantity += 1;
+		acc[name].configuredValue += number(config.unitValue);
+		const currentValue = depreciationValue(config.unitValue, config.annualDepreciationPercent, item.entryDate, new Date(), config.residualPercent);
+		if (currentValue !== null) acc[name].currentValue += currentValue;
+		return acc;
+	}, {})).sort((a, b) => b.quantity - a.quantity);
+	return {
+		groups: [...groups.values()].sort((a, b) => b.quantity - a.quantity),
+		regionals: byLocation("regional"),
+		cities: byLocation("city"),
+		categories: summarize("type"),
+		technologies: summarize("technology"),
+	};
+}
+
+function rebuildSnapshot(snapshot, values) {
+	const rawItems = (snapshot?.groups || []).flatMap((group) => group.items || []);
+	const items = rawItems.map(normalizeNetworkItem).filter(Boolean);
+	return {
+		...snapshot,
+		...aggregate(items, values),
+		schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+		totalItems: items.filter((item) => item.eligible).length,
+		totalSourceItems: items.length,
+		excludedItems: items.filter((item) => item.type === "INSUMO").length,
+	};
 }
 
 async function saveSnapshot(data) {
@@ -164,8 +282,10 @@ async function runSync() {
 		finally { status.processed += 1; status.totalClients = clients.length; }
 	});
 	const values = await loadValues();
-	const aggregated = aggregate(itemLists, values);
-	const snapshot = { ...aggregated, totalItems: itemLists.length, totalClients: clients.length, failures: failures.slice(0, 100), updatedAt: new Date().toISOString() };
+	const items = itemLists.map(normalizeNetworkItem);
+	const sourceTotalItems = items.length;
+	const aggregated = aggregate(items, values);
+	const snapshot = { ...aggregated, schemaVersion: SNAPSHOT_SCHEMA_VERSION, totalItems: items.filter((item) => item.eligible).length, totalSourceItems: sourceTotalItems, excludedItems: items.filter((item) => item.type === "INSUMO").length, totalClients: clients.length, failures: failures.slice(0, 100), updatedAt: new Date().toISOString() };
 	await saveSnapshot(snapshot);
 	status = { state: "COMPLETE", ...snapshot, groups: undefined, regionals: undefined, cities: undefined };
 	return snapshot;
@@ -176,21 +296,102 @@ function startSync() {
 	return status;
 }
 
-async function dashboard() {
+function filterDashboard(snapshot, query = {}) {
+	const search = String(query.search || "").trim().toLowerCase();
+	const category = String(query.category || "").trim().toUpperCase();
+	const technology = String(query.technology || "").trim().toUpperCase();
+	const regional = String(query.regional || "").trim().toLowerCase();
+	const city = String(query.city || "").trim().toLowerCase();
+	const includeComplementary = String(query.includeComplementary || "false") === "true";
+	const page = Math.max(Number.parseInt(query.page, 10) || 1, 1);
+	const pageSize = Math.min(Math.max(Number.parseInt(query.pageSize, 10) || 12, 6), 100);
+	const filteredGroups = (snapshot.groups || []).map((group) => {
+		const items = (group.items || []).filter((item) =>
+			(includeComplementary || item.eligible) &&
+			(!regional || String(item.regional || "").toLowerCase() === regional) &&
+			(!city || String(item.city || "").toLowerCase() === city));
+		if (!items.length || (category && group.type !== category) || (technology && group.technology !== technology)) return null;
+		if (search && !`${group.model} ${group.type} ${group.technology}`.toLowerCase().includes(search)) return null;
+		return {
+			...group,
+			items,
+			quantity: items.length,
+			configuredValue: items.reduce((sum, item) => sum + number(item.unitValue), 0),
+			currentValue: items.reduce((sum, item) => sum + number(item.currentValue), 0),
+		};
+	}).filter(Boolean);
+	const allItems = filteredGroups.flatMap((group) => group.items);
+	const summary = aggregate(allItems, Object.fromEntries(filteredGroups.map((group) => [group.key, group.config || {}])));
+	return {
+		...snapshot,
+		groups: filteredGroups.slice((page - 1) * pageSize, page * pageSize),
+		categories: summary.categories,
+		technologies: summary.technologies,
+		regionals: summary.regionals,
+		cities: summary.cities,
+		filteredItems: allItems.length,
+		filteredConfiguredValue: filteredGroups.reduce((sum, group) => sum + group.configuredValue, 0),
+		filteredCurrentValue: filteredGroups.reduce((sum, group) => sum + group.currentValue, 0),
+		pagination: { page, pageSize, totalGroups: filteredGroups.length, totalPages: Math.max(Math.ceil(filteredGroups.length / pageSize), 1) },
+	};
+}
+
+async function dashboard(query = {}) {
 	const row = await documents.getDocument(SNAPSHOT_PATH);
-	return { ...(row?.data || { groups: [], regionals: [], cities: [], totalItems: 0 }), sync: status };
+	let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
+	if (snapshot.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+		snapshot = rebuildSnapshot(snapshot, await loadValues());
+		await saveSnapshot(snapshot);
+	}
+	return { ...filterDashboard(snapshot, query), sync: status };
 }
 
 async function saveValue(key, input, user) {
 	const data = {
 		unitValue: Math.max(number(input.unitValue), 0),
 		annualDepreciationPercent: Math.min(Math.max(number(input.annualDepreciationPercent), 0), 100),
+		residualPercent: Math.min(Math.max(number(input.residualPercent), 0), 100),
 		marketValue: Math.max(number(input.marketValue), 0),
 		marketSourceUrl: text(input.marketSourceUrl),
 		marketLabel: text(input.marketLabel),
+		effectiveFrom: input.effectiveFrom || new Date().toISOString(),
 		updatedAt: new Date().toISOString(), updatedBy: user?.email || user?.uid || "sistema",
 	};
+	const client = await db.connect();
+	try {
+		await client.query("begin");
+		const previous = await client.query("select to_jsonb(v) as data from patrimonial_model_values v where source_key=$1 for update", [key]);
+		await client.query(`
+			insert into patrimonial_model_values
+				(source_key, unit_value, annual_depreciation_percent, residual_percent, market_value,
+				 market_source_url, market_label, effective_from, updated_at, updated_by)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			on conflict (source_key) do update set
+				unit_value=excluded.unit_value,
+				annual_depreciation_percent=excluded.annual_depreciation_percent,
+				residual_percent=excluded.residual_percent,
+				market_value=excluded.market_value,
+				market_source_url=excluded.market_source_url,
+				market_label=excluded.market_label,
+				effective_from=excluded.effective_from,
+				updated_at=excluded.updated_at,
+				updated_by=excluded.updated_by
+		`, [key, data.unitValue, data.annualDepreciationPercent, data.residualPercent, data.marketValue, data.marketSourceUrl, data.marketLabel, data.effectiveFrom, data.updatedAt, data.updatedBy]);
+		await client.query(`
+			insert into patrimonial_value_history
+				(source_key, previous_value, current_value, effective_from, changed_by, reason)
+			values ($1,$2::jsonb,$3::jsonb,$4,$5,$6)
+		`, [key, JSON.stringify(previous.rows[0]?.data || {}), JSON.stringify(data), data.effectiveFrom, data.updatedBy, text(input.reason)]);
+		await client.query("commit");
+	} catch (error) {
+		await client.query("rollback").catch(() => {});
+		throw error;
+	} finally {
+		client.release();
+	}
 	await documents.upsertDocument({ path: `${VALUES_COLLECTION}/${key}`, collectionPath: VALUES_COLLECTION, documentId: key, parentPath: null, data });
+	const snapshotRow = await documents.getDocument(SNAPSHOT_PATH);
+	if (snapshotRow?.data) await saveSnapshot(rebuildSnapshot(snapshotRow.data, await loadValues()));
 	return data;
 }
 
@@ -198,4 +399,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { dashboard, marketSuggestion, saveValue, startSync, status: () => status, __testables: { aggregate, arrayFrom, depreciationValue, normalizeProduct } };
+module.exports = { dashboard, marketSuggestion, saveValue, startSync, status: () => status, __testables: { aggregate, arrayFrom, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };

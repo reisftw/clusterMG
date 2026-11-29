@@ -1,4 +1,4 @@
-const SW_VERSION = "v37-inventario-equipamentos-atual";
+const SW_VERSION = "v38-central-patrimonial-homolog";
 const CACHE_NAME = `retiradas-pwa-${SW_VERSION}`;
 const EXCLUDED_APP_PREFIXES = ["/adm", "/liliane"];
 const APP_SHELL = [

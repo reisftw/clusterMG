@@ -7,7 +7,12 @@ import {
 } from "../../../services/vpsApiClient";
 import { requestVpsApi } from "../../../services/vpsApiClient";
 
-export const buscarInventarioEquipamentos = () => requestVpsApi("/equipment-inventory/dashboard");
+export const buscarInventarioEquipamentos = (filters = {}) => {
+	const query = new URLSearchParams(
+		Object.entries(filters).filter(([, value]) => value !== "" && value !== undefined),
+	);
+	return requestVpsApi(`/equipment-inventory/dashboard?${query.toString()}`);
+};
 export const sincronizarInventarioEquipamentos = () => requestVpsApi("/equipment-inventory/sync", { method: "POST" });
 export const salvarValorEquipamento = (key, data) => requestVpsApi(`/equipment-inventory/valuations/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(data) });
 
