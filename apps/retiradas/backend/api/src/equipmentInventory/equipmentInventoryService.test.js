@@ -27,6 +27,11 @@ test("classifies network assets, consumables and technologies", () => {
 	assert.equal(__testables.classifyTechnology("Equipamento sem especificacao"), "NAO_IDENTIFICADO");
 });
 
+test("builds a stable asset identity from MAC and service", () => {
+	assert.equal(__testables.assetIdentity({ mac: "54:4B:54:23:57:28", serviceId: "5" }), "asset:544B54235728:5");
+	assert.equal(__testables.assetIdentity({ model: "ONT sem identificador" }), "");
+});
+
 test("accepts HubSoft paginated product payload", () => {
 	assert.deepEqual(__testables.arrayFrom({ produtos: { data: [{ id: 1 }] } }), [{ id: 1 }]);
 });

@@ -26,10 +26,16 @@ const MARKET_REFERENCE = {
 
 let running = null;
 let status = { state: "NEVER_RUN" };
+let eventsReconciledAt = 0;
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
 const keyFor = (value) => crypto.createHash("sha1").update(String(value)).digest("hex").slice(0, 20);
+const normalizedAsset = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const assetIdentity = (item) => {
+	const identifier = normalizedAsset(item?.mac || item?.serial);
+	return identifier ? `asset:${identifier}:${text(item?.serviceId, item?.contractId, "unknown")}` : "";
+};
 
 function arrayFrom(payload) {
 	if (Array.isArray(payload)) return payload;
@@ -149,6 +155,68 @@ async function loadValues() {
 		};
 	}
 	return legacy;
+}
+
+async function reconcilePatrimonialEvents(values) {
+	if (Date.now() - eventsReconciledAt < 60000) return;
+	const storeRows = await db.query(`
+		select i.id, i.product_name, i.model, i.mac, i.serial, i.service_id, i.contract_id,
+		       d.id delivery_id, d.protocol, d.confirmed_at, d.store_snapshot, d.client_code, d.client_name
+		from store_delivery_items i
+		join store_deliveries d on d.id=i.delivery_id
+		where i.reconciliation_status <> 'DIVERGENCE'
+	`);
+	for (const row of storeRows.rows) {
+		const item = normalizeNetworkItem({ model: text(row.model, row.product_name, "Equipamento sem modelo"), type: text(row.product_name, row.model), mac: row.mac, serial: row.serial, serviceId: row.service_id, contractId: row.contract_id });
+		const identity = assetIdentity(item);
+		if (!identity) continue;
+		const config = defaultConfigFor(item, values[keyFor(item.model)] || {});
+		await db.query(`
+			insert into patrimonial_asset_events
+				(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
+			values($1,$2,'RECOVERED_STORE','STORE_DELIVERY',$3,$4,$5,null,$6::jsonb,$7::jsonb,'sistema')
+			on conflict(event_key) do nothing
+		`, [`store:${row.id}`, identity, row.protocol || row.delivery_id, row.confirmed_at, config.unitValue || null,
+			JSON.stringify({ model: item.model, technology: item.technology, category: item.type, ...config }),
+			JSON.stringify({ clientCode: row.client_code, clientName: row.client_name, store: row.store_snapshot })]);
+	}
+	await db.query(`
+		insert into patrimonial_asset_events
+			(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
+		select 'technical:'||s.id, 'os:'||s.os_id, 'RECOVERED_TECHNICIAN', 'EQUIPMENT_RECOVERY', s.os_id,
+		       coalesce(s.movement_at,s.closed_at,s.updated_at), s.equipment_unit_value, s.equipment_unit_value,
+		       jsonb_build_object('equipmentType',s.equipment_type,'valueSource',s.equipment_value_source,'productName',s.equipment_value_product_name),
+		       jsonb_build_object('osNumber',s.os_number,'technicianId',s.technician_id,'city',s.city_name,'movementId',s.movement_id), 'sistema'
+		from equipment_recovery_snapshots s
+		where s.return_status='MATCHED'
+		on conflict(event_key) do nothing
+	`);
+	eventsReconciledAt = Date.now();
+}
+
+async function recoveredSummary() {
+	const result = await db.query(`
+		select count(*)::int total,
+		       count(*) filter(where event_type='RECOVERED_STORE')::int store_total,
+		       count(*) filter(where event_type='RECOVERED_TECHNICIAN')::int technician_total,
+		       coalesce(sum(reference_value),0)::numeric reference_value,
+		       coalesce(sum(depreciated_value),0)::numeric depreciated_value,
+		       max(occurred_at) last_recovery_at
+		from patrimonial_asset_events
+		where event_type in ('RECOVERED_STORE','RECOVERED_TECHNICIAN')
+	`);
+	return {
+		total: number(result.rows[0]?.total), storeTotal: number(result.rows[0]?.store_total), technicianTotal: number(result.rows[0]?.technician_total),
+		referenceValue: number(result.rows[0]?.reference_value), depreciatedValue: number(result.rows[0]?.depreciated_value), lastRecoveryAt: result.rows[0]?.last_recovery_at || null,
+	};
+}
+
+async function removeRecoveredStoreAssets(snapshot) {
+	const result = await db.query("select asset_identity from patrimonial_asset_events where event_type='RECOVERED_STORE'");
+	const recovered = new Set(result.rows.map((row) => row.asset_identity));
+	if (!recovered.size) return snapshot;
+	const groups = (snapshot.groups || []).map((group) => ({ ...group, items: (group.items || []).filter((item) => !recovered.has(assetIdentity(item))) })).filter((group) => group.items.length);
+	return rebuildSnapshot({ ...snapshot, groups }, await loadValues());
 }
 
 async function openClients() {
@@ -339,11 +407,14 @@ function filterDashboard(snapshot, query = {}) {
 async function dashboard(query = {}) {
 	const row = await documents.getDocument(SNAPSHOT_PATH);
 	let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
+	const values = await loadValues();
 	if (snapshot.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
-		snapshot = rebuildSnapshot(snapshot, await loadValues());
+		snapshot = rebuildSnapshot(snapshot, values);
 		await saveSnapshot(snapshot);
 	}
-	return { ...filterDashboard(snapshot, query), sync: status };
+	await reconcilePatrimonialEvents(values);
+	const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
+	return { ...filterDashboard(pendingSnapshot, query), recovered: await recoveredSummary(), sync: status };
 }
 
 async function saveValue(key, input, user) {
@@ -399,4 +470,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { dashboard, marketSuggestion, saveValue, startSync, status: () => status, __testables: { aggregate, arrayFrom, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };
+module.exports = { dashboard, marketSuggestion, saveValue, startSync, status: () => status, __testables: { aggregate, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };

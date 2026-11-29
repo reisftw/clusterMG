@@ -1,4 +1,4 @@
-const SW_VERSION = "v38-central-patrimonial-homolog";
+const SW_VERSION = "v39-central-patrimonial-eventos";
 const CACHE_NAME = `retiradas-pwa-${SW_VERSION}`;
 const EXCLUDED_APP_PREFIXES = ["/adm", "/liliane"];
 const APP_SHELL = [
