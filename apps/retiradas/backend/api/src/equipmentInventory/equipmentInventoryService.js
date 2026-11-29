@@ -314,6 +314,18 @@ async function reconcilePatrimonialEvents(values) {
 		where s.return_status='MATCHED'
 		on conflict(event_key) do nothing
 	`);
+	const recoveredAssets = await db.query(`with latest_recovery as (
+		select distinct on (asset_identity) asset_identity,event_type,occurred_at
+		from patrimonial_asset_events
+		where event_type in ('RECOVERED_STORE','RECOVERED_TECHNICIAN')
+		order by asset_identity,occurred_at desc,id desc
+	)
+	update patrimonial_assets asset
+	set status=recovery.event_type,recovered_at=recovery.occurred_at,updated_at=now()
+	from latest_recovery recovery
+	where asset.asset_identity=recovery.asset_identity
+	  and (asset.status is distinct from recovery.event_type or asset.recovered_at is distinct from recovery.occurred_at)
+	returning asset.asset_identity`);
 	await db.query(`insert into patrimonial_asset_events
 		(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
 		select 'schedule:'||g.id||':'||a.asset_identity,a.asset_identity,'SCHEDULED','APPOINTMENT',g.id,
@@ -328,6 +340,7 @@ async function reconcilePatrimonialEvents(values) {
 	await db.query(`update patrimonial_assets a set status='PENDING',updated_at=now()
 		where a.status='SCHEDULED' and not exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
 		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
+	if (recoveredAssets.rowCount) broadcastRealtime("patrimonio", { action: "RECOVERIES_RECONCILED", assets: recoveredAssets.rowCount, updatedAt: new Date().toISOString() });
 	eventsReconciledAt = Date.now();
 }
 
