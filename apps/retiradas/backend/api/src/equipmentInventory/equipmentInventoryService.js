@@ -27,6 +27,8 @@ const MARKET_REFERENCE = {
 let running = null;
 let status = { state: "NEVER_RUN" };
 let eventsReconciledAt = 0;
+let incrementalRunning = null;
+let workerTimer = null;
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
@@ -359,6 +361,60 @@ async function runSync() {
 	return snapshot;
 }
 
+const clientServiceKey = (item) => `${text(item?.clientId, item?.clientCode)}:${text(item?.serviceId, "client")}`;
+
+async function runIncrementalSync() {
+	const row = await documents.getDocument(SNAPSHOT_PATH);
+	if (!row?.data?.groups?.length) return null;
+	const clients = await openClients();
+	const activeKeys = new Set(clients.map(clientServiceKey));
+	const existingItems = row.data.groups.flatMap((group) => group.items || []);
+	const retainedItems = existingItems.filter((item) => activeKeys.has(clientServiceKey(item)));
+	if (existingItems.length && retainedItems.length < existingItems.length * 0.7) {
+		throw new Error(`Atualizacao incremental bloqueada: apenas ${retainedItems.length} de ${existingItems.length} itens mantidos.`);
+	}
+	const existingKeys = new Set(retainedItems.map(clientServiceKey));
+	const newClients = clients.filter((client) => !existingKeys.has(clientServiceKey(client)));
+	const additions = newClients.length ? await mapLimit(newClients, 4, async (client) => {
+		try { return await fetchClientProducts(client); }
+		catch (_error) { return []; }
+	}) : [];
+	const items = [...retainedItems, ...additions].map(normalizeNetworkItem);
+	const values = await loadValues();
+	const snapshot = {
+		...row.data,
+		...aggregate(items, values),
+		schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+		totalItems: items.filter((item) => item.eligible).length,
+		totalSourceItems: items.length,
+		excludedItems: items.filter((item) => item.type === "INSUMO").length,
+		totalClients: clients.length,
+		updatedAt: new Date().toISOString(),
+		incremental: { addedClients: newClients.length, removedItems: existingItems.length - retainedItems.length, finishedAt: new Date().toISOString() },
+	};
+	await saveSnapshot(snapshot);
+	return snapshot;
+}
+
+function startIncrementalSync() {
+	if (!incrementalRunning) incrementalRunning = runIncrementalSync().catch((error) => {
+		console.error("[equipmentInventory] Falha na atualizacao incremental:", error?.message || error);
+	}).finally(() => { incrementalRunning = null; });
+	return incrementalRunning;
+}
+
+function startWorker() {
+	if (process.env.EQUIPMENT_INVENTORY_WORKER_ENABLED !== "true" || workerTimer) return;
+	void startIncrementalSync();
+	workerTimer = setInterval(() => void startIncrementalSync(), 10 * 60 * 1000);
+	workerTimer.unref?.();
+}
+
+function stopWorker() {
+	if (workerTimer) clearInterval(workerTimer);
+	workerTimer = null;
+}
+
 function startSync() {
 	if (!running) running = runSync().catch((error) => { status = { state: "FAILED", error: error.message, finishedAt: new Date().toISOString() }; }).finally(() => { running = null; });
 	return status;
@@ -470,4 +526,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { dashboard, marketSuggestion, saveValue, startSync, status: () => status, __testables: { aggregate, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };
+module.exports = { dashboard, marketSuggestion, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, status: () => status, __testables: { aggregate, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, depreciationValue, filterDashboard, normalizeNetworkItem, normalizeProduct, rebuildSnapshot } };
