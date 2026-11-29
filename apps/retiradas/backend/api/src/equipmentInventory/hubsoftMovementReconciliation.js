@@ -1,7 +1,7 @@
 const db = require("../db");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
 
-const text = (...values) => values.find((value) => String(value || "").trim()) || "";
+const text = (...values) => String(values.find((value) => String(value || "").trim()) || "").trim();
 const normalize = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\([^)]*\)|\bS\d+[.]\d+[.]\d+(?:[.]\d+)?\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
 
 function networkCategory(value) {
