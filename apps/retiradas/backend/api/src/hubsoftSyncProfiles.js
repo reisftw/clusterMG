@@ -310,11 +310,29 @@ function resolveInternalBaseUrl(config = {}) {
 	const explicit = cleanText(
 		config.internalBaseUrl || process.env.HUBSOFT_INTERNAL_BASE_URL,
 	);
-	if (explicit) return normalizeBaseUrl(explicit);
-
 	const webBaseUrl = cleanText(
 		config.webBaseUrl || process.env.HUBSOFT_WEB_BASE_URL,
 	);
+	if (explicit) {
+		const normalizedExplicit = normalizeBaseUrl(explicit);
+		try {
+			const explicitUrl = new URL(normalizedExplicit);
+			const webUrl = webBaseUrl ? new URL(normalizeBaseUrl(webBaseUrl)) : null;
+			if (
+				explicitUrl.hostname === "api.hubsoft.com.br" &&
+				webUrl?.hostname &&
+				webUrl.hostname !== "hubsoft.com.br" &&
+				webUrl.hostname.endsWith(".hubsoft.com.br")
+			) {
+				explicitUrl.hostname = `api.${webUrl.hostname}`;
+				return explicitUrl.toString().replace(/\/+$/, "");
+			}
+		} catch {
+			return normalizedExplicit;
+		}
+		return normalizedExplicit;
+	}
+
 	if (!webBaseUrl) return DEFAULT_INTERNAL_BASE_URL;
 	try {
 		const url = new URL(normalizeBaseUrl(webBaseUrl));

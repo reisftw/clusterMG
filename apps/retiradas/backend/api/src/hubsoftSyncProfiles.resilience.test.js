@@ -34,6 +34,13 @@ test("deriva a API interna do domínio HubSoft informado pela empresa", () => {
 		}),
 		"https://integracao.empresa.example/api",
 	);
+	assert.equal(
+		__testables.resolveInternalBaseUrl({
+			webBaseUrl: "https://sempre.hubsoft.com.br",
+			internalBaseUrl: "https://api.hubsoft.com.br",
+		}),
+		"https://api.sempre.hubsoft.com.br",
+	);
 });
 
 test("aceita pequenas duplicidades na coleta diaria de entregas em loja", () => {
