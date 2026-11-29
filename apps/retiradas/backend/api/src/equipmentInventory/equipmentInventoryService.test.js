@@ -72,3 +72,11 @@ test("filters primary equipment and paginates model groups", () => {
 	const complete = __testables.filterDashboard(snapshot, { includeComplementary: "true", page: 1, pageSize: 6 });
 	assert.equal(complete.filteredItems, 2);
 });
+
+test("groups operational aging without inventing missing dates", () => {
+	const now = new Date("2026-11-29T12:00:00-03:00");
+	assert.equal(__testables.agingBucket("2026-11-25T12:00:00-03:00", now), "ATE_7");
+	assert.equal(__testables.agingBucket("2026-10-15T12:00:00-03:00", now), "31_A_60");
+	assert.equal(__testables.agingBucket("2026-01-01T12:00:00-03:00", now), "ACIMA_180");
+	assert.equal(__testables.agingBucket(null, now), "SEM_DATA");
+});

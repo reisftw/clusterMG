@@ -9,7 +9,7 @@
 | PAT-005 | Integridade e conciliacao | P0 | Parcial | Banco, integracoes | Concluido e validado em homologacao: movimentos HubSoft possuem chave unica, produtos deduplicados e eventos idempotentes; itens sem identidade permanecem explicitamente nao conciliados |
 | PAT-006 | Dashboard executivo | P1 | Parcial | API, UI | Publicado em homologacao com indicadores e atualizacao automatica |
 | PAT-007 | Central de clientes e ficha | P1 | Nao implementado | API, UI, RBAC | Publicado em homologacao |
-| PAT-008 | Regionais, cidades, bairros e aging | P1 | Parcial | API, UI | Em implementacao |
+| PAT-008 | Regionais, cidades, bairros e aging | P1 | Parcial | API, UI | Base unificada em `patrimonial_assets`; rankings de tecnologia, regional, cidade e aging direcionam para a carteira filtrada. `order_opened_at` preserva a data operacional da O.S.; backfill do snapshot em homologacao ainda em execucao. |
 | PAT-009 | Mapa patrimonial e mapas existentes | P1 | Nao implementado | API, UI | Mapa publicado; homologacao sem coordenadas de origem; Maps exibe resumo patrimonial |
 | PAT-010 | Match, acompanhamento e agendamentos | P1 | Parcial | Eventos, API | Em auditoria |
 | PAT-011 | Recuperacoes, loja e reutilizacao | P1 | Parcial | Banco, API, UI | Custodia HubSoft publicada: retirada cliente-tecnico permanece em bolsa; retorno a local de estoque muda para estoque da empresa; insumos nao inflam o patrimonio |
@@ -22,6 +22,13 @@
 | PAT-018 | Qualidade, seguranca e performance | P0 | Parcial | Testes, observabilidade | Em execucao |
 
 Esta matriz deve ser atualizada somente com evidencia executada em homologacao.
+
+## Fonte unica dos indicadores
+
+- A visao executiva, a central de clientes, o inventario, o mapa e os relatorios consultam `patrimonial_assets`.
+- O snapshot externo continua sendo uma fonte de sincronizacao e recuperacao, mas nao calcula totais paralelos para a interface.
+- Versao validada em homologacao: `015754b`; 9.507 equipamentos e 8.133 clientes na mesma consulta persistida.
+- A migracao `135_patrimonial_order_aging.sql` e aditiva e preserva a data de abertura da O.S. para o aging operacional.
 
 ## Evidencia de conciliacao HubSoft
 
