@@ -5,6 +5,7 @@ const test = require("node:test");
 
 const sql = fs.readFileSync(path.resolve(__dirname, "../../../sql/131_patrimonial_management.sql"), "utf8");
 const phase2 = fs.readFileSync(path.resolve(__dirname, "../../../sql/132_patrimonial_phase2.sql"), "utf8");
+const rbac = fs.readFileSync(path.resolve(__dirname, "../../../sql/133_patrimonial_rbac_and_indexes.sql"), "utf8");
 
 test("patrimonial migration is additive and idempotent", () => {
 	assert.doesNotMatch(sql, /\bdrop\s+(table|schema|column)\b/i);
@@ -27,4 +28,11 @@ test("patrimonial history freezes financial event values", () => {
 	assert.match(sql, /reference_value numeric\(14,2\)/i);
 	assert.match(sql, /depreciated_value numeric\(14,2\)/i);
 	assert.match(sql, /valuation_snapshot jsonb not null/i);
+});
+
+test("patrimonial RBAC migration is additive and separates financial access", () => {
+	assert.doesNotMatch(rbac, /\bdrop\s+(table|schema|column)\b/i);
+	assert.match(rbac, /patrimonio\.finance\.view/i);
+	assert.match(rbac, /patrimonio\.export/i);
+	assert.match(rbac, /create index if not exists patrimonial_assets_client_value_idx/i);
 });

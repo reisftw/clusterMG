@@ -1074,8 +1074,9 @@ async function recoveryPriorities(query={}) {
 
 async function assetsXlsx(query={}) {
 	const XLSX = require("xlsx");
-	const assets=await listAssets({...query,page:1,pageSize:1000});
-	const rows=assets.items.map((item)=>({Cliente:item.client_name,Codigo:item.client_code,Regional:item.regional,Cidade:item.city,Bairro:item.neighborhood,
+	const first=await listAssets({...query,page:1,pageSize:1000}); const items=[...first.items];
+	for(let page=2;page<=first.pagination.totalPages;page+=1){const next=await listAssets({...query,page,pageSize:1000});items.push(...next.items);}
+	const rows=items.map((item)=>({Cliente:item.client_name,Codigo:item.client_code,Regional:item.regional,Cidade:item.city,Bairro:item.neighborhood,
 		Modelo:item.model_name,Fabricante:item.manufacturer,Categoria:item.category,Tecnologia:item.technology,Entrada:item.entry_date||"",
 		ValorReferencia:number(item.reference_value),ValorAtual:number(item.current_value),Status:item.status}));
 	const workbook=XLSX.utils.book_new(); const sheet=XLSX.utils.json_to_sheet(rows);

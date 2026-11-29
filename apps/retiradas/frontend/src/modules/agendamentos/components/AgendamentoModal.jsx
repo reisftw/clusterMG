@@ -2,6 +2,7 @@ import { CalendarClock, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AGENDAMENTO_STATUS, AGENDAMENTO_TURNOS } from "../constants";
 import { buscarClienteAgendamentoPorCodigo } from "../services/agendamentosService";
+import PatrimonioClientSummary from "../../equipamentos/components/PatrimonioClientSummary";
 
 const inputClass =
 	"w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all";
@@ -161,6 +162,7 @@ const AgendamentoModal = ({
 				</div>
 
 				<div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+					<PatrimonioClientSummary identifier={form.codigo_cliente} compact />
 					<div>
 						<label
 							htmlFor="agendamento-tecnico-nome"
