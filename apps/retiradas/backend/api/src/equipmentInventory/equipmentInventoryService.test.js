@@ -18,7 +18,8 @@ test("accepts HubSoft paginated product payload", () => {
 });
 
 test("normalizes HubSoft product string and category", () => {
-	const item = __testables.normalizeProduct({ produto: "ONT COM WIFI - THINK", categoria: "ONU", controle_patrimonial: true }, { clientId: "1", serviceId: "2" });
+	const item = __testables.normalizeProduct({ produto: "ONT COM WIFI - THINK", categoria: "ONU", controle_patrimonial: true }, { clientId: "1", serviceId: "2", cidade: "Patos de Minas" });
 	assert.equal(item.model, "ONT COM WIFI - THINK");
 	assert.equal(item.type, "ONU");
+	assert.equal(item.regional, "NOROESTE DE MINAS");
 });

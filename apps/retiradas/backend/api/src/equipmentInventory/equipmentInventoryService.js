@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const db = require("../db");
 const documents = require("../documents");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
+const { regionForCity } = require("./equipmentInventoryRegions");
 
 const SNAPSHOT_PATH = "equipment_inventory/snapshot";
 const VALUES_COLLECTION = "equipment_inventory_values";
@@ -53,7 +54,7 @@ function normalizeProduct(raw, context) {
 		clientName: context.clientName,
 		company: context.company,
 		city: context.city || context.cidade || "Nao informada",
-		regional: context.regional || "Nao informada",
+		regional: context.regional && context.regional !== "Sem Regional" ? context.regional : regionForCity(context.city || context.cidade),
 		serviceId: context.serviceId,
 		service: context.service,
 	};
