@@ -890,11 +890,14 @@ async function clientDetails(identifier) {
 		firstSeenAt: item.first_seen_at, lastSeenAt: item.last_seen_at, recoveredAt: item.recovered_at,
 	}));
 	const first = enriched[0];
+	const ordersByClient = await loadClientOrders([{ id: first.clientId, code: first.clientCode }]);
+	const orders = ordersByClient.get(text(first.clientId)) || ordersByClient.get(text(first.clientCode)) || [];
 	return {
 		client: { id: first.clientId, code: first.clientCode, name: first.clientName, company: first.company,
 			regional: first.regional, city: first.city, neighborhood: first.neighborhood || "", serviceId: first.serviceId,
-			contractIds: [...new Set(enriched.map((item) => item.contractId).filter(Boolean))],
-			serviceOrderIds: [...new Set(enriched.map((item) => item.serviceOrderId).filter(Boolean))],
+			contractIds: [...new Set([...enriched.map((item) => item.contractId), ...orders.map((order) => order.contractId)].filter(Boolean))],
+			serviceOrderIds: [...new Set([...enriched.map((item) => item.serviceOrderId), ...orders.map((order) => order.number)].filter(Boolean))],
+			orders,
 			latitude: first.latitude, longitude: first.longitude },
 		summary: { equipment: enriched.length, referenceValue: enriched.reduce((sum, item) => sum + number(item.unitValue), 0),
 			currentValue: enriched.reduce((sum, item) => sum + number(item.currentValue), 0), unknownAge: enriched.filter((item) => !item.entryDate).length,
@@ -914,6 +917,37 @@ async function syncClientMovements(identifier) {
 	const synced = await hubsoftMovements.syncClientMovementHistory({ clientId });
 	broadcastRealtime("patrimonio", { action: "HUBSOFT_MOVEMENTS_SYNCED", clientId, ...synced, updatedAt: new Date().toISOString() });
 	return { ok: true, clientId, ...synced };
+}
+
+function hubsoftOrderUrl(order = {}) {
+	const baseUrl = String(process.env.HUBSOFT_WEB_BASE_URL || "https://sempre.hubsoft.com.br").replace(/\/+$/, "");
+	const clientId = text(order.client_id, order.client_code);
+	return clientId ? `${baseUrl}/cliente/editar/${encodeURIComponent(clientId)}/ordem_servico` : "";
+}
+
+async function loadClientOrders(clients = []) {
+	const codes = [...new Set(clients.map((item) => text(item.code)).filter(Boolean))];
+	const ids = [...new Set(clients.map((item) => text(item.id)).filter(Boolean))];
+	if (!codes.length && !ids.length) return new Map();
+	const result = await db.query(`select codigo_cliente client_code,
+		coalesce(source_payload->>'id_cliente','') client_id,
+		coalesce(nullif(num_os,''),source_payload->>'numero','') number,
+		coalesce(source_payload->>'id_ordem_servico',source_payload->>'id','') hubsoft_id,
+		coalesce(status,'') status,coalesce(tipo,'') type,data_abertura opened_at,
+		coalesce(source_payload->>'id_contrato','') contract_id
+		from ordens_servico
+		where codigo_cliente=any($1::text[]) or source_payload->>'id_cliente'=any($2::text[])
+		order by data_abertura desc nulls last`, [codes, ids]);
+	const byClient = new Map();
+	for (const row of result.rows) {
+		const order = { id: row.hubsoft_id, number: row.number, status: row.status, type: row.type,
+			openedAt: row.opened_at, contractId: row.contract_id, hubsoftUrl: hubsoftOrderUrl(row) };
+		for (const key of [row.client_id, row.client_code].filter(Boolean)) {
+			if (!byClient.has(key)) byClient.set(key, []);
+			if (!byClient.get(key).some((item) => item.number === order.number && item.id === order.id)) byClient.get(key).push(order);
+		}
+	}
+	return byClient;
 }
 
 async function listClients(query = {}) {
@@ -955,8 +989,14 @@ async function listClients(query = {}) {
 	const count = await db.query(`select count(*)::int total from (${grouped}) grouped`, params);
 	const result = await db.query(`select * from (${grouped}) grouped order by ${sort},name limit $${params.length+1} offset $${params.length+2}`, [...params,pageSize,(page-1)*pageSize]);
 	const total = number(count.rows[0]?.total);
-	return { items: result.rows.map((item) => ({ ...item, referenceValue:number(item.reference_value), currentValue:number(item.current_value),
-		firstSeenAt:item.first_seen_at,lastMovement:item.last_movement,serviceOrders:item.service_orders,contracts:item.contracts })),
+	const ordersByClient = await loadClientOrders(result.rows);
+	return { items: result.rows.map((item) => {
+		const orders = ordersByClient.get(text(item.id)) || ordersByClient.get(text(item.code)) || [];
+		return { ...item, referenceValue:number(item.reference_value), currentValue:number(item.current_value),
+			firstSeenAt:item.first_seen_at,lastMovement:item.last_movement,orders,
+			serviceOrders:[...new Set([...(item.service_orders || []), ...orders.map((order) => order.number).filter(Boolean)])],
+			contracts:[...new Set([...(item.contracts || []), ...orders.map((order) => order.contractId).filter(Boolean)])] };
+	}),
 		pagination: { page, pageSize, total, totalPages: Math.max(Math.ceil(total/pageSize),1) } };
 }
 
