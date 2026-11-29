@@ -1,6 +1,4 @@
 const crypto = require("node:crypto");
-const PDFDocument = require("pdfkit");
-const XLSX = require("xlsx");
 const db = require("../db");
 const documents = require("../documents");
 const { requestHubsoft } = require("../hubsoftSyncProfiles");
@@ -197,6 +195,7 @@ function normalizeProduct(raw, context) {
 		latitude: context.latitude || null,
 		longitude: context.longitude || null,
 		serviceId: context.serviceId,
+		serviceOrderId: context.serviceOrderId || "",
 		service: context.service,
 		orderOpenedAt: context.orderOpenedAt || null,
 	};
@@ -293,13 +292,22 @@ async function reconcilePatrimonialEvents(values) {
 			JSON.stringify({ clientCode: row.client_code, clientName: row.client_name, store: row.store_snapshot })]);
 	}
 	await db.query(`
+		with unique_assets as (
+			select service_id, min(asset_identity) asset_identity, min(reference_value) reference_value,
+			       min(current_value) current_value, min(valuation_snapshot::text)::jsonb valuation_snapshot
+			from patrimonial_assets
+			where status<>'STALE' and eligible and coalesce(service_id,'')<>''
+			group by service_id
+			having count(distinct asset_identity)=1
+		)
 		insert into patrimonial_asset_events
 			(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
-		select 'technical:'||s.id, 'os:'||s.os_id, 'RECOVERED_TECHNICIAN', 'EQUIPMENT_RECOVERY', s.os_id,
-		       coalesce(s.movement_at,s.closed_at,s.updated_at), s.equipment_unit_value, s.equipment_unit_value,
-		       jsonb_build_object('equipmentType',s.equipment_type,'valueSource',s.equipment_value_source,'productName',s.equipment_value_product_name),
+		select 'technical:'||s.id, matched.asset_identity, 'RECOVERED_TECHNICIAN', 'EQUIPMENT_RECOVERY', s.os_id,
+		       coalesce(s.movement_at,s.closed_at,s.updated_at), matched.reference_value, matched.current_value,
+		       matched.valuation_snapshot,
 		       jsonb_build_object('osNumber',s.os_number,'technicianId',s.technician_id,'city',s.city_name,'movementId',s.movement_id), 'sistema'
 		from equipment_recovery_snapshots s
+		join unique_assets matched on matched.service_id=s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'
 		where s.return_status='MATCHED'
 		on conflict(event_key) do nothing
 	`);
@@ -355,7 +363,7 @@ async function openClients() {
 			where source_collection = 'ordens_abertas'
 			  and coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) is not null
 		)
-		select coalesce(c.source_payload->>'id_cliente', c.source_payload#>>'{cliente,id_cliente}', c.codigo_cliente) as "clientId",
+		select c.id as "serviceOrderId", coalesce(c.source_payload->>'id_cliente', c.source_payload#>>'{cliente,id_cliente}', c.codigo_cliente) as "clientId",
 			c.source_payload->>'id_cliente_servico' as "serviceId",
 			c.codigo_cliente as "clientCode", c.nome_cliente as "clientName", c.empresa,
 			coalesce(c.resolved_city, 'Nao informada') as cidade,
@@ -508,15 +516,15 @@ async function persistAssets(snapshot) {
 	}
 	if (seen.length) await db.query("update patrimonial_assets set status='STALE',updated_at=now() where status='PENDING' and not(asset_identity=any($1::text[]))", [seen]);
 	await db.query(`with locations as (
-		select distinct on (coalesce(source_payload->>'id_cliente_servico',''),codigo_cliente)
-			coalesce(source_payload->>'id_cliente_servico','') service_id,codigo_cliente,
-			coalesce(nullif(source_payload->>'latitude','')::numeric,latitude) latitude,
-			coalesce(nullif(source_payload->>'longitude','')::numeric,longitude) longitude,
-			coalesce(source_payload->>'bairro',bairro,'') neighborhood
-		from ordens_servico
-		where coalesce(nullif(source_payload->>'latitude','')::numeric,latitude) is not null
-		  and coalesce(nullif(source_payload->>'longitude','')::numeric,longitude) is not null
-		order by coalesce(source_payload->>'id_cliente_servico',''),codigo_cliente,updated_at desc
+		select distinct on (coalesce(o.source_payload->>'id_cliente_servico',''),o.codigo_cliente)
+			coalesce(o.source_payload->>'id_cliente_servico','') service_id,o.codigo_cliente,
+			coalesce(m.latitude,nullif(o.source_payload->>'latitude','')::numeric,o.latitude) latitude,
+			coalesce(m.longitude,nullif(o.source_payload->>'longitude','')::numeric,o.longitude) longitude,
+			coalesce(o.source_payload->>'bairro',o.bairro,'') neighborhood
+		from ordens_servico o left join maps_order_locations m on m.order_id=o.id
+		where coalesce(m.latitude,nullif(o.source_payload->>'latitude','')::numeric,o.latitude) is not null
+		  and coalesce(m.longitude,nullif(o.source_payload->>'longitude','')::numeric,o.longitude) is not null
+		order by coalesce(o.source_payload->>'id_cliente_servico',''),o.codigo_cliente,coalesce(m.updated_at,o.updated_at) desc
 	)
 	update patrimonial_assets a set latitude=l.latitude,longitude=l.longitude,
 		neighborhood=case when a.neighborhood='' then l.neighborhood else a.neighborhood end,updated_at=now()
@@ -624,6 +632,7 @@ async function runIncrementalSync() {
 		incremental: { addedClients: newClients, pendingClients: (await queueSummary()).pending, removedItems: existingItems.length - retainedItems.length, externalFetchEnabled: process.env.EQUIPMENT_INVENTORY_INCREMENTAL_FETCH_ENABLED === "true", finishedAt: new Date().toISOString() },
 	};
 	await saveSnapshot(snapshot);
+	await reconcilePatrimonialEvents(values);
 	return snapshot;
 }
 
@@ -875,6 +884,23 @@ async function valueHistory(query = {}) {
 	return { items: result.rows, pagination: { page, pageSize, total: number(count.rows[0]?.total), totalPages: Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1) } };
 }
 
+async function adminAudit(query={}) {
+	const page=Math.max(parseInt(query.page,10)||1,1);const pageSize=Math.min(Math.max(parseInt(query.pageSize,10)||25,10),100);
+	const count=await db.query("select count(*)::int total from patrimonial_admin_audit");
+	const result=await db.query(`select id,action,entity_type,entity_id,previous_value,current_value,reason,correlation_id,created_at,created_by
+		from patrimonial_admin_audit order by created_at desc limit $1 offset $2`,[pageSize,(page-1)*pageSize]);
+	const total=number(count.rows[0]?.total);return{items:result.rows,pagination:{page,pageSize,total,totalPages:Math.max(Math.ceil(total/pageSize),1)}};
+}
+
+async function monitoring() {
+	const [queue,assets,snapshot]=await Promise.all([queueSummary(),db.query(`select count(*)::int total,count(*) filter(where eligible)::int eligible,
+		count(*) filter(where eligible and technology='NAO_IDENTIFICADO')::int unknown,count(*) filter(where eligible and reference_value<=0)::int without_value,
+		max(updated_at) last_asset_update from patrimonial_assets where status<>'STALE'`),documents.getDocument(SNAPSHOT_PATH)]);
+	const row=assets.rows[0]||{};const eligible=number(row.eligible);
+	return{ok:number(queue.failed)===0,generatedAt:new Date().toISOString(),snapshotUpdatedAt:snapshot?.data?.updatedAt||null,lastAssetUpdate:row.last_asset_update||null,
+		queue,assets:{total:number(row.total),eligible,unknown:number(row.unknown),withoutValue:number(row.without_value),classificationCoverage:eligible?((eligible-number(row.unknown))/eligible)*100:0,valuationCoverage:eligible?((eligible-number(row.without_value))/eligible)*100:0}};
+}
+
 async function bulkUpdate(input, user) {
 	const snapshot = (await documents.getDocument(SNAPSHOT_PATH))?.data || { groups: [] };
 	const values = await loadValues(); const keys = new Set((input.keys || []).map(String));
@@ -988,6 +1014,7 @@ async function recoveryPriorities(query={}) {
 }
 
 async function assetsXlsx(query={}) {
+	const XLSX = require("xlsx");
 	const assets=await listAssets({...query,page:1,pageSize:1000});
 	const rows=assets.items.map((item)=>({Cliente:item.client_name,Codigo:item.client_code,Regional:item.regional,Cidade:item.city,Bairro:item.neighborhood,
 		Modelo:item.model_name,Fabricante:item.manufacturer,Categoria:item.category,Tecnologia:item.technology,Entrada:item.entry_date||"",
@@ -998,6 +1025,7 @@ async function assetsXlsx(query={}) {
 }
 
 async function executivePdf() {
+	const PDFDocument = require("pdfkit");
 	const data=await analytics();
 	return new Promise((resolve,reject)=>{const chunks=[];const pdf=new PDFDocument({size:"A4",margin:46,info:{Title:"REVO - Relatorio patrimonial"}});
 		pdf.on("data",(chunk)=>chunks.push(chunk));pdf.on("end",()=>resolve(Buffer.concat(chunks)));pdf.on("error",reject);
@@ -1040,4 +1068,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, marketSuggestion, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
