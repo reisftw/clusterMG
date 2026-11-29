@@ -66,17 +66,24 @@ async function loadValues() {
 
 async function openClients() {
 	const result = await db.query(`
-		select distinct on (coalesce(source_payload->>'id_cliente_servico', source_payload->>'id_cliente', codigo_cliente))
-			coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) as "clientId",
-			source_payload->>'id_cliente_servico' as "serviceId",
-			codigo_cliente as "clientCode", nome_cliente as "clientName", empresa,
-			coalesce(cidade, source_payload->>'cidade', source_payload#>>'{endereco,cidade}', source_payload#>>'{cliente,endereco,cidade}') as cidade,
-			coalesce(regional, source_payload->>'regional', source_payload#>>'{endereco,regional}', source_payload#>>'{cliente,endereco,regional}') as regional,
-			data_abertura as "orderOpenedAt"
-		from ordens_servico
-		where source_collection = 'ordens_abertas'
-		  and coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) is not null
-		order by coalesce(source_payload->>'id_cliente_servico', source_payload->>'id_cliente', codigo_cliente), data_abertura desc nulls last
+		with candidates as (
+			select *,
+				coalesce(source_payload->>'cidade', source_payload#>>'{endereco,cidade}', source_payload#>>'{cliente,endereco,cidade}', cidade) as resolved_city,
+				row_number() over (partition by coalesce(source_payload->>'id_cliente_servico', source_payload->>'id_cliente', codigo_cliente) order by data_abertura desc nulls last) as position
+			from ordens_servico
+			where source_collection = 'ordens_abertas'
+			  and coalesce(source_payload->>'id_cliente', source_payload#>>'{cliente,id_cliente}', codigo_cliente) is not null
+		)
+		select coalesce(c.source_payload->>'id_cliente', c.source_payload#>>'{cliente,id_cliente}', c.codigo_cliente) as "clientId",
+			c.source_payload->>'id_cliente_servico' as "serviceId",
+			c.codigo_cliente as "clientCode", c.nome_cliente as "clientName", c.empresa,
+			coalesce(c.resolved_city, 'Nao informada') as cidade,
+			coalesce(nullif(c.regional, 'Sem Regional'), nullif(c.source_payload->>'regional', 'Sem Regional'), r.nome, 'Sem Regional') as regional,
+			c.data_abertura as "orderOpenedAt"
+		from candidates c
+		left join regional_cidades rc on lower(trim(rc.nome)) = lower(trim(c.resolved_city))
+		left join regionais r on r.id = rc.regional_id
+		where c.position = 1
 	`);
 	return result.rows;
 }
