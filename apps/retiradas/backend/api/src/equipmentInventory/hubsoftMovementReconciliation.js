@@ -190,7 +190,11 @@ async function syncClientMovementHistory({ clientId, startDate, endDate } = {}) 
 async function listClientMovements(identifier) {
 	const result = await db.query(`select movement_id,movement_code,client_id,client_code,client_name,service_id,service_order_id,
 		movement_type,movement_prefix,source_type,source_label,destination_type,destination_label,technician_name,occurred_at,
-		platform,reconciliation_status from patrimonial_hubsoft_movements
+		platform,reconciliation_status,
+		coalesce((select jsonb_agg(jsonb_build_object('name',p.product_name,'quantity',p.quantity,'networkAsset',p.network_asset,
+			'status',p.reconciliation_status) order by p.movement_product_id)
+			from patrimonial_hubsoft_movement_products p where p.movement_id=patrimonial_hubsoft_movements.movement_id),'[]'::jsonb) products
+		from patrimonial_hubsoft_movements
 		where client_id=$1 or client_code=$1 order by occurred_at desc`, [String(identifier)]);
 	return result.rows;
 }
