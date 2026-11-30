@@ -1,6 +1,7 @@
 import { PackageSearch } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { subscribeRealtimeTopics } from "../../../services/realtimeEvents";
 import { buscarClientePatrimonial } from "../services/equipamentosService";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -11,8 +12,10 @@ export default function PatrimonioClientSummary({ identifier, compact = false })
 		let active = true;
 		const value = String(identifier || "").trim();
 		if (!value) { Promise.resolve().then(() => { if (active) setData(null); }); return () => { active = false; }; }
-		buscarClientePatrimonial(value).then((result) => { if (active) setData(result); }).catch(() => { if (active) setData(null); });
-		return () => { active = false; };
+		const load = () => buscarClientePatrimonial(value).then((result) => { if (active) setData(result); }).catch(() => { if (active) setData(null); });
+		void load();
+		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "maps", "agendamentos"], () => void load(), { debounceMs: 800 });
+		return () => { active = false; unsubscribe(); };
 	}, [identifier]);
 	if (!data) return null;
 	return <div className={`rounded-xl border border-blue-200 bg-blue-50 ${compact ? "p-3" : "p-4"}`}>

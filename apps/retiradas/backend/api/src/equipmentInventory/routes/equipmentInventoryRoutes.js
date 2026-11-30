@@ -19,6 +19,7 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	router.get("/catalog-options", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listCatalogOptions() }); } catch (error) { next(error); } });
 	router.put("/catalog-options/:type/:code", requireAuthenticated, requireCsrfToken, manageCatalog, async (req, res, next) => { try { res.json(await service.saveCatalogOption(req.params.type, req.params.code, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/clients", requireAuthenticated, viewFinancial, async (req, res, next) => { try { res.json(await service.listClients(req.query)); } catch (error) { next(error); } });
+	router.get("/clients/:identifier/hubsoft", requireAuthenticated, viewFinancial, async (req, res, next) => { try { res.redirect(await service.resolveHubsoftClientUrl(req.params.identifier)); } catch (error) { next(error); } });
 	router.get("/assets", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listAssets(req.query)); } catch (error) { next(error); } });
 	router.put("/assets/:identity/disposition", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.updateAssetDisposition(req.params.identity, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/priorities", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.recoveryPriorities(req.query)); } catch (error) { next(error); } });

@@ -1587,6 +1587,8 @@ function adaptReportRow(row = {}) {
 	];
 	const telefonesUnicos = uniquePhones(telefones);
 	return {
+		id_cliente: cleanText(extractClientId(row)),
+		id_ordem_servico: cleanText(row.id_ordem_servico || row.ordem_servico?.id_ordem_servico),
 		numero_ordem_servico: cleanText(
 			row.numero_ordem_servico || row.num_os || row.numero_os,
 		),

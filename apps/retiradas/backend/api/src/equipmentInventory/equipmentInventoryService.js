@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const db = require("../db");
 const documents = require("../documents");
-const { requestHubsoft } = require("../hubsoftSyncProfiles");
+const { findOpenOrderByClientCode, requestHubsoft } = require("../hubsoftSyncProfiles");
 const { broadcastRealtime } = require("../realtime");
 const { regionForCity } = require("./equipmentInventoryRegions");
 const hubsoftMovements = require("./hubsoftMovementReconciliation");
@@ -921,8 +921,15 @@ async function syncClientMovements(identifier) {
 
 function hubsoftOrderUrl(order = {}) {
 	const baseUrl = String(process.env.HUBSOFT_WEB_BASE_URL || "https://sempre.hubsoft.com.br").replace(/\/+$/, "");
-	const clientId = text(order.client_id, order.client_code);
+	const clientId = text(order.client_id);
 	return clientId ? `${baseUrl}/cliente/editar/${encodeURIComponent(clientId)}/ordem_servico` : "";
+}
+
+async function resolveHubsoftClientUrl(identifier) {
+	const order = await findOpenOrderByClientCode(identifier);
+	const url = hubsoftOrderUrl({ client_id: order?.id_cliente });
+	if (!url) { const error = new Error("Não foi possível localizar o cliente no HubSoft."); error.statusCode = 404; throw error; }
+	return url;
 }
 
 async function loadClientOrders(clients = []) {
@@ -1248,4 +1255,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };

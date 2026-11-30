@@ -2,6 +2,7 @@ import { ArrowLeft, Box, Building2, CalendarDays, Clock3, MapPin, RefreshCw, Use
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import Spinner from "../../../components/ui/Spinner";
+import { subscribeRealtimeTopics } from "../../../services/realtimeEvents";
 import { buscarClientePatrimonial, sincronizarMovimentosPatrimoniaisCliente } from "../services/equipamentosService";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -15,6 +16,7 @@ export default function ClientePatrimonialPage() {
 	const [syncing, setSyncing] = useState(false);
 	const load = useCallback(() => buscarClientePatrimonial(identifier).then(setData).catch((failure) => setError(failure?.message || "Nao foi possivel carregar a ficha patrimonial.")), [identifier]);
 	useEffect(() => { load(); }, [load]);
+	useEffect(() => subscribeRealtimeTopics(["patrimonio", "estoque", "maps", "agendamentos"], () => void load(), { debounceMs: 800 }), [load]);
 	if (!data && !error) return <Spinner fullScreen />;
 	if (error) return <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-700">{error}</div>;
 	const { client, summary, items, timeline = [], hubsoftMovements = [] } = data;
