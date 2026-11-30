@@ -335,4 +335,14 @@
 	.painel-classico .retiradas-retorninho-exec img {
 		justify-self: start;
 	}
+
+	.painel-classico .retiradas-goal-celebration {
+		align-items: flex-start;
+	}
+
+	.painel-classico .retiradas-goal-celebration img {
+		width: 64px;
+		height: 64px;
+		flex: 0 0 auto;
+	}
 }
