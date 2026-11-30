@@ -20,6 +20,7 @@ export const evolution = {
     catch { return request(`/instance/fetchInstances?instanceName=${encodeURIComponent(config.evolutionInstance)}`); }
   },
   async qr(): Promise<EvolutionResult> { return request(`/instance/connect/${encodeURIComponent(config.evolutionInstance)}`); },
+  async disconnect(): Promise<EvolutionResult> { return request(`/instance/logout/${encodeURIComponent(config.evolutionInstance)}`, { method: "DELETE" }); },
   async create(): Promise<EvolutionResult> {
     return request("/instance/create", { method: "POST", body: JSON.stringify({ instanceName: config.evolutionInstance, qrcode: true, integration: "WHATSAPP-BAILEYS" }) });
   },
@@ -35,7 +36,7 @@ export const evolution = {
   async sendPoll(number: string, name: string): Promise<EvolutionResult> {
     return request(`/message/sendPoll/${encodeURIComponent(config.evolutionInstance)}`, {
       method: "POST",
-      body: JSON.stringify({ number: number.replace(/\D/g, ""), name, selectableCount: 1, values: ["✅ Aprovar", "❌ Reprovar"] }),
+      body: JSON.stringify({ number: number.replace(/\D/g, ""), name, selectableCount: 1, values: ["✅ Aprovar", "❌ Reprovar", "🔎 Acompanhar tratativa"] }),
     });
   },
 };

@@ -7,7 +7,7 @@ export async function bootstrapAdmin(): Promise<"created" | "exists"> {
   await migrate();
   const existing = await pool.query("select id from users where role='ADMIN' limit 1");
   if (existing.rowCount) return "exists";
-  if (config.bootstrapAdminPassword.length < 16) throw new Error("BOOTSTRAP_ADMIN_PASSWORD forte é obrigatório no primeiro provisionamento.");
+  if (!config.bootstrapAdminPassword) throw new Error("BOOTSTRAP_ADMIN_PASSWORD é obrigatório no primeiro provisionamento.");
   const passwordHash = await argon2.hash(config.bootstrapAdminPassword, { type: argon2.argon2id });
   await pool.query(
     "insert into users(username,display_name,password_hash,role,permissions,must_change_password) values('admin','Administrador', $1,'ADMIN',array['*'],true)",

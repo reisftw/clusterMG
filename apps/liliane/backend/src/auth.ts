@@ -127,7 +127,7 @@ export async function changePassword(req: Request, res: Response): Promise<void>
   const currentPassword = String(req.body?.currentPassword || "");
   const newPassword = String(req.body?.newPassword || "");
   if (!validPassword(newPassword)) {
-    res.status(422).json({ error: "A nova senha deve ter 14 caracteres, maiúscula, minúscula e número." });
+    res.status(422).json({ error: "Informe a nova senha." });
     return;
   }
   const record = await pool.query("select password_hash from users where id=$1", [req.authUser!.id]);
@@ -137,19 +137,18 @@ export async function changePassword(req: Request, res: Response): Promise<void>
   }
   const hash = await argon2.hash(newPassword, { type: argon2.argon2id });
   await pool.query("update users set password_hash=$2,must_change_password=false,updated_at=now() where id=$1", [req.authUser!.id, hash]);
-  await pool.query("update user_sessions set revoked_at=now() where user_id=$1 and revoked_at is null", [req.authUser!.id]);
-  clearSessionCookies(res);
-  res.json({ ok: true, reauthenticate: true });
+  await pool.query("update user_sessions set revoked_at=now() where user_id=$1 and id<>$2 and revoked_at is null", [req.authUser!.id, req.sessionId]);
+  res.json({ ok: true, reauthenticate: false });
 }
 
-const validPassword = (password: string): boolean => password.length >= 14 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /\d/.test(password);
+const validPassword = (password: string): boolean => password.length > 0;
 
 export async function resetPasswordWithTotp(req: Request, res: Response): Promise<void> {
   const username = String(req.body?.username || "").trim().toLowerCase();
   const code = String(req.body?.code || "").trim();
   const newPassword = String(req.body?.newPassword || "");
   if (!username || !/^\d{6}$/.test(code) || !validPassword(newPassword)) {
-    res.status(422).json({ error: "Informe usuário, código de 6 dígitos e uma senha válida com 14 caracteres." });
+    res.status(422).json({ error: "Informe usuário, código de 6 dígitos e a nova senha." });
     return;
   }
   const result = await pool.query("select id,totp_secret_encrypted,totp_enabled from users where username=$1 and active=true", [username]);

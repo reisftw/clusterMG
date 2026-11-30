@@ -19,7 +19,10 @@ test("segredos são cifrados com autenticação e não aceitam adulteração", a
   const encrypted = encrypt("segredo-totp");
   assert.notEqual(encrypted, "segredo-totp");
   assert.equal(decrypt(encrypted), "segredo-totp");
-  assert.throws(() => decrypt(`${encrypted.slice(0, -1)}A`));
+  const [iv, tag, data] = encrypted.split(".");
+  const tampered = Buffer.from(data, "base64url");
+  tampered[0] ^= 1;
+  assert.throws(() => decrypt(`${iv}.${tag}.${tampered.toString("base64url")}`));
 });
 
 test("identificador da mensagem aceita os formatos da Evolution", async () => {
@@ -44,9 +47,84 @@ test("RBAC bloqueia operador em rota administrativa", async () => {
 });
 
 test("webhook reconhece voto verificável sem confiar no nome do contato", async () => {
-  const { parseVoteEvent } = await import("../src/app.js");
+  const { decisionFromSelected, parseVoteEvent } = await import("../src/app.js");
   assert.deepEqual(parseVoteEvent({ data: {
     key: { remoteJid: "5531999999999@s.whatsapp.net" },
     message: { pollUpdateMessage: { pollCreationMessageKey: { id: "poll-42" }, vote: { name: "✅ Aprovar" } } },
   } }), { pollId: "poll-42", voter: "5531999999999@s.whatsapp.net", selected: "✅ aprovar" });
+  assert.deepEqual(parseVoteEvent({ data: {
+    pollId: "poll-43",
+    pollUpdates: [
+      { name: "✅ Aprovar", voters: [] },
+      { name: "❌ Reprovar", voters: ["5531999999999@s.whatsapp.net"] },
+    ],
+  } }), { pollId: "poll-43", voter: "5531999999999@s.whatsapp.net", selected: "❌ reprovar" });
+  assert.equal(decisionFromSelected("❌ reprovar"), "REJECTED");
+  assert.equal(decisionFromSelected("✅ aprovar"), "APPROVED");
+});
+
+test("webhook reconhece pollUpdates real da Evolution e acompanhamento", async () => {
+  const { parseVoteEvent } = await import("../src/app.js");
+  assert.deepEqual(parseVoteEvent({ data: {
+    remoteJid: "5531984667498@s.whatsapp.net",
+    pollUpdates: [{ pollUpdateMessageKey: { id: "poll-43" }, vote: { selectedOptions: ["🔎 Acompanhar tratativa"] } }],
+  } }), { pollId: "poll-43", voter: "5531984667498@s.whatsapp.net", selected: "🔎 acompanhar tratativa" });
+});
+
+test("decisões da enquete têm estados distintos", async () => {
+  const { decisionFromSelection } = await import("../src/app.js");
+  assert.equal(decisionFromSelection("✅ aprovar"), "APPROVED");
+  assert.equal(decisionFromSelection("❌ reprovar"), "REJECTED");
+  assert.equal(decisionFromSelection("🔎 acompanhar tratativa"), "FOLLOW_UP");
+  assert.equal(decisionFromSelection("opção desconhecida"), null);
+});
+
+test("webhook aceita opção da Evolution representada como objeto", async () => {
+  const { parseVoteEvent } = await import("../src/app.js");
+  const parsed = parseVoteEvent({ data: {
+    participant: "5531984667498:12@s.whatsapp.net",
+    pollUpdates: [{ pollCreationMessageKey: { id: "poll-44" }, vote: { selectedOptions: [{ name: "❌ Reprovar" }] } }],
+  } });
+  assert.equal(parsed.pollId, "poll-44");
+  assert.equal(parsed.selected, "❌ reprovar");
+});
+
+test("webhook decodifica hash binário da opção da enquete", async () => {
+  const crypto = await import("node:crypto");
+  const { parseVoteEvent } = await import("../src/app.js");
+  const optionHash = [...crypto.createHash("sha256").update("🔎 Acompanhar tratativa").digest()];
+  const parsed = parseVoteEvent({ data: {
+    remoteJid: "5531984667498@s.whatsapp.net",
+    pollUpdates: [{ pollUpdateMessageKey: { id: "poll-45" }, vote: { selectedOptions: [{ type: "Buffer", data: optionHash }] } }],
+  } });
+  assert.equal(parsed.pollId, "poll-45");
+  assert.equal(parsed.selected, "🔎 acompanhar tratativa");
+});
+
+test("webhook aceita decisão textual com protocolo e número autorizado", async () => {
+  const { parseTextDecision } = await import("../src/app.js");
+  assert.deepEqual(parseTextDecision({ data: {
+    key: { remoteJid: "5531984667498@s.whatsapp.net" },
+    message: { conversation: "APR-000005 ACOMPANHAR tratativa" },
+  } }), { protocol: "APR-000005", voter: "5531984667498@s.whatsapp.net", decision: "FOLLOW_UP" });
+  assert.equal(parseTextDecision({ data: { message: { conversation: "APROVAR" } } }), null);
+});
+
+test("reenvio preserva o destinatário congelado da solicitação", async () => {
+  const source = await import("node:fs/promises").then((fs) => fs.readFile(new URL("../src/app.ts", import.meta.url), "utf8"));
+  assert.match(source, /m\.recipient_snapshot phone_e164/);
+  assert.doesNotMatch(source, /a\.phone_e164 from approval_requests/);
+});
+
+test("alteração de voto registra a transição no histórico", async () => {
+  const { decisionEvent } = await import("../src/app.js");
+  assert.deepEqual(decisionEvent(null, "APPROVED"), { type: "APPROVED", metadata: {} });
+  assert.deepEqual(decisionEvent("APPROVED", "REJECTED"), { type: "DECISION_CHANGED", metadata: { from: "APPROVED", to: "REJECTED" } });
+});
+
+test("troca de senha persiste e mantém somente a sessão atual", async () => {
+  const source = await import("node:fs/promises").then((fs) => fs.readFile(new URL("../src/auth.ts", import.meta.url), "utf8"));
+  assert.match(source, /must_change_password=false/);
+  assert.match(source, /id<>\$2/);
+  assert.match(source, /password\.length > 0/);
 });
