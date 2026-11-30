@@ -273,6 +273,12 @@ async function loadValues() {
 
 async function reconcilePatrimonialEvents(values) {
 	if (Date.now() - eventsReconciledAt < 60000) return;
+	await db.query(`update patrimonial_asset_events set event_type='TECHNICIAN_CUSTODY'
+		where source_type='EQUIPMENT_RECOVERY' and event_type='RECOVERED_TECHNICIAN'`);
+	await db.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
+		where asset.status='RECOVERED_TECHNICIAN'
+		  and not exists(select 1 from patrimonial_asset_events event where event.asset_identity=asset.asset_identity
+		    and event.event_type='RECOVERED_STORE')`);
 	const storeRows = await db.query(`
 		select i.id, i.product_name, i.model, i.mac, i.serial, i.service_id, i.contract_id,
 		       d.id delivery_id, d.protocol, d.confirmed_at, d.store_snapshot, d.client_code, d.client_name
@@ -305,19 +311,24 @@ async function reconcilePatrimonialEvents(values) {
 		)
 		insert into patrimonial_asset_events
 			(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
-		select 'technical:'||s.id, matched.asset_identity, 'RECOVERED_TECHNICIAN', 'EQUIPMENT_RECOVERY', s.os_id,
+		select 'warehouse:'||s.id, matched.asset_identity, 'RECOVERED_STORE', 'STOCK_MOVEMENT', s.movement_id,
 		       coalesce(s.movement_at,s.closed_at,s.updated_at), matched.reference_value, matched.current_value,
 		       matched.valuation_snapshot,
 		       jsonb_build_object('osNumber',s.os_number,'technicianId',s.technician_id,'city',s.city_name,'movementId',s.movement_id), 'sistema'
 		from equipment_recovery_snapshots s
 		join unique_assets matched on matched.service_id=s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'
+		join movimentacoes_estoque movement on movement.id=s.movement_id
 		where s.return_status='MATCHED'
+		  and (upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
+		    and lower(coalesce(movement.raw_payload->>'status',''))='rejeitado'
+		    or lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
+		    or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%')
 		on conflict(event_key) do nothing
 	`);
 	const recoveredAssets = await db.query(`with latest_recovery as (
 		select distinct on (asset_identity) asset_identity,event_type,occurred_at
 		from patrimonial_asset_events
-		where event_type in ('RECOVERED_STORE','RECOVERED_TECHNICIAN')
+		where event_type='RECOVERED_STORE'
 		order by asset_identity,occurred_at desc,id desc
 	)
 	update patrimonial_assets asset
@@ -347,13 +358,15 @@ async function reconcilePatrimonialEvents(values) {
 async function recoveredSummary() {
 	const result = await db.query(`
 		select count(*)::int total,
-		       count(*) filter(where event_type='RECOVERED_STORE')::int store_total,
-		       count(*) filter(where event_type='RECOVERED_TECHNICIAN')::int technician_total,
-		       coalesce(sum(reference_value),0)::numeric reference_value,
-		       coalesce(sum(depreciated_value),0)::numeric depreciated_value,
-		       max(occurred_at) last_recovery_at
-		from patrimonial_asset_events
-		where event_type in ('RECOVERED_STORE','RECOVERED_TECHNICIAN')
+		       count(*)::int store_total,
+		       0::int technician_total,
+		       coalesce(sum(config.valor),0)::numeric reference_value,
+		       coalesce(sum(config.valor),0)::numeric depreciated_value,
+		       max(coalesce(movement.emitido_em,movement.criado_em)) last_recovery_at
+		from movimentacoes_estoque movement
+		left join movimentacoes_produtos_config config on config.produto_nome=movement.produto_nome
+		where upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
+		  and lower(coalesce(movement.raw_payload->>'status',''))='rejeitado'
 	`);
 	return {
 		total: number(result.rows[0]?.total), storeTotal: number(result.rows[0]?.store_total), technicianTotal: number(result.rows[0]?.technician_total),
@@ -1137,7 +1150,7 @@ async function listAssets(query={}) {
 	}
 	if(query.search){params.push(`%${String(query.search).trim()}%`);where.push(`concat_ws(' ',client_code,client_name,model_name,mac_masked,serial_masked) ilike $${params.length}`);}
 	if(String(query.withCoordinates)==="true") where.push("latitude is not null and longitude is not null");
-	if(String(query.recovered)==="true") where.push("status in ('RECOVERED_STORE','RECOVERED_TECHNICIAN','RECOVERED')");
+	if(String(query.recovered)==="true") where.push("status in ('RECOVERED_STORE','RECOVERED')");
 	const clause=`where ${where.join(" and ")}`;
 	const count=await db.query(`select count(*)::int total from patrimonial_assets ${clause}`,params);
 	const result=await db.query(`select asset_identity,client_id,client_code,client_name,contract_id,service_id,service_order_id,
