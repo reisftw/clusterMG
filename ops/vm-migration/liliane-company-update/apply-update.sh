@@ -47,6 +47,9 @@ tar -xzf liliane-app.tar.gz -C "$work"
 rm -rf "$release"
 install -d -m 0750 "$release"
 cp -a "$work/payload/." "$release/"
+if [ ! -d "$release/backend/node_modules" ] && [ -d "$previous/backend/node_modules" ]; then
+  cp -a "$previous/backend/node_modules" "$release/backend/"
+fi
 if [ -f "$release/frontend/dist/index.html" ]; then
   cp -a "$release/frontend/dist/." "$release/frontend/"
   rm -rf "$release/frontend/dist"

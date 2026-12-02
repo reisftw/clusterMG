@@ -128,3 +128,9 @@ test("troca de senha persiste e mantém somente a sessão atual", async () => {
   assert.match(source, /id<>\$2/);
   assert.match(source, /password\.length > 0/);
 });
+
+test("solicitação permite valor ausente e rejeita valor inválido quando informado", async () => {
+  const source = await import("node:fs/promises").then((fs) => fs.readFile(new URL("../src/app.ts", import.meta.url), "utf8"));
+  assert.match(source, /amountProvided && \(amountCents === null \|\| amountCents <= 0\)/);
+  assert.match(source, /row\.amount_cents === null \? ""/);
+});

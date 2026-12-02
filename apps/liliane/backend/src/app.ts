@@ -33,6 +33,7 @@ const exactCents = (amountCents: unknown, legacyAmount: unknown): number | null 
 const providerEventId = (body: Record<string, unknown>): string => clean(body.id || (body.data as Record<string, unknown> | undefined)?.id || body.eventId || sha256(JSON.stringify(body)), 240);
 const instanceOf = (body: Record<string, unknown>): string => clean(body.instance || (body.data as Record<string, unknown> | undefined)?.instance, 120);
 const eventTypeOf = (body: Record<string, unknown>): string => clean(body.event || body.type, 120).toLowerCase();
+const messageKeyId = (body: Record<string, unknown>): string => clean(((body.data || {}) as Record<string, unknown>).key && ((((body.data || {}) as Record<string, unknown>).key as Record<string, unknown>).id), 240);
 const param = (value: string | string[] | undefined): string => Array.isArray(value) ? value[0] || "" : value || "";
 const voteIdentity = (value: unknown): string => clean(value, 240).split("@")[0]!.replace(/\D/g, "");
 const requestScope = (req: Request, alias = "r"): { sql: string; values: unknown[] } => req.authUser?.role === "ADMIN" ? { sql: "1=1", values: [] } : { sql: `${alias}.requester_id=$1`, values: [req.authUser!.id] };
@@ -54,6 +55,7 @@ export function parseVoteEvent(body: Record<string, unknown>): { pollId: string;
   const update = (message.pollUpdateMessage || data.pollUpdateMessage || {}) as Record<string, unknown>;
   const creationKey = (update.pollCreationMessageKey || {}) as Record<string, unknown>;
   const vote = (update.vote || {}) as Record<string, unknown>;
+  const directSelectedOptions = Array.isArray(vote.selectedOptions) ? vote.selectedOptions : [];
   const pollUpdates = Array.isArray(data.pollUpdates) ? data.pollUpdates as Record<string, unknown>[] : [];
   const selectedUpdate = pollUpdates.find((item) => Array.isArray(item.voters) && item.voters.length > 0) || pollUpdates[0] || {};
   const voters = Array.isArray(selectedUpdate.voters) ? selectedUpdate.voters : [];
@@ -64,9 +66,24 @@ export function parseVoteEvent(body: Record<string, unknown>): { pollId: string;
   const pollKey = (selectedUpdate.pollUpdateMessageKey || selectedUpdate.pollCreationMessageKey || selectedUpdate.key || {}) as Record<string, unknown>;
   return {
     pollId: clean(data.pollId || data.messageId || creationKey.id || pollKey.id || key.id, 240),
-    voter: clean(data.voter || data.remoteJid || data.participant || key.participant || key.remoteJid || voters[0], 240),
-    selected: clean(data.selectedOption || data.optionName || (typeof data.vote === "string" ? data.vote : "") || vote.name || selectedOptionName || selectedUpdate.name || selectedUpdate.optionName, 120).toLowerCase(),
+    voter: clean(data.voter || data.remoteJidAlt || data.remoteJid || data.participant || key.participant || key.remoteJidAlt || key.remoteJid || voters[0], 240),
+    selected: clean(data.selectedOption || data.optionName || (typeof data.vote === "string" ? data.vote : "") || vote.name || pollOptionName(directSelectedOptions[0]) || selectedOptionName || selectedUpdate.name || selectedUpdate.optionName, 120).toLowerCase(),
   };
+}
+
+async function resolvedVoteEvent(body: Record<string, unknown>): Promise<{ pollId: string; voter: string; selected: string }> {
+  let parsed = parseVoteEvent(body);
+  if (parsed.pollId && parsed.voter && decisionFromSelected(parsed.selected)) return parsed;
+  const keyId = messageKeyId(body);
+  if (!keyId) return parsed;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 150));
+    const stored = await evolution.findMessage(keyId).catch(() => null);
+    if (!stored) continue;
+    parsed = parseVoteEvent({ data: stored });
+    if (parsed.pollId && parsed.voter && decisionFromSelected(parsed.selected)) return parsed;
+  }
+  return parsed;
 }
 
 export function decisionFromSelected(selected: string): "APPROVED" | "REJECTED" | "FOLLOW_UP" | null {
@@ -173,8 +190,9 @@ export function createApp() {
   app.post("/requests", requireRole("OPERATOR"), asyncRoute(async (req, res) => {
     const subject = clean(req.body?.subject, 180); const description = clean(req.body?.description); const key = clean(req.get("idempotency-key"), 180);
     if (subject.length < 3 || description.length < 3 || !key) { res.status(422).json({ error: "Assunto, descrição e chave de idempotência são obrigatórios." }); return; }
+    const amountProvided = ![undefined, null, ""].includes(req.body?.amountCents) || ![undefined, null, ""].includes(req.body?.amount);
     const amountCents = exactCents(req.body?.amountCents, req.body?.amount);
-    if (amountCents === null || amountCents <= 0) { res.status(422).json({ error: "Informe um valor maior que zero." }); return; }
+    if (amountProvided && (amountCents === null || amountCents <= 0)) { res.status(422).json({ error: "Quando informado, o valor deve ser maior que zero." }); return; }
     const deadlineAt = req.body?.deadlineAt ? new Date(req.body.deadlineAt) : null;
     if (deadlineAt && (Number.isNaN(deadlineAt.getTime()) || deadlineAt <= new Date())) { res.status(422).json({ error: "O prazo deve ser uma data futura." }); return; }
     const record = await transaction(async (client) => {
@@ -313,7 +331,7 @@ export function createApp() {
     const inserted = await pool.query("insert into webhook_events(provider_event_id,instance_name,event_type,payload_hash,status) values($1,$2,$3,$4,'RECEIVED') on conflict(provider_event_id) do nothing returning id", [eventId, instance, eventType, sha256(JSON.stringify(body))]);
     if (!inserted.rowCount) { res.status(200).json({ duplicate: true }); return; }
     if (!config.decisionsEnabled) { await pool.query("update webhook_events set status='REVIEW',reason='Decisões bloqueadas até homologação real',processed_at=now() where provider_event_id=$1", [eventId]); res.status(202).json({ review: true }); return; }
-    const { pollId, voter, selected } = parseVoteEvent(body); const textDecision = parseTextDecision(body); const parsedDecision = decisionFromSelected(selected) || textDecision?.decision;
+    const { pollId, voter, selected } = await resolvedVoteEvent(body); const textDecision = parseTextDecision(body); const parsedDecision = decisionFromSelected(selected) || textDecision?.decision;
     if ((!pollId && !textDecision?.protocol) || !(voter || textDecision?.voter) || !parsedDecision) { await pool.query("update webhook_events set status='REVIEW',reason='Evento de voto não verificável',processed_at=now() where provider_event_id=$1", [eventId]); res.status(202).json({ review: true }); return; }
     const finalized = await transaction(async (client) => {
       const lookup = textDecision

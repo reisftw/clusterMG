@@ -39,6 +39,14 @@ export const evolution = {
       body: JSON.stringify({ number: number.replace(/\D/g, ""), name, selectableCount: 1, values: ["✅ Aprovar", "❌ Reprovar", "🔎 Acompanhar tratativa"] }),
     });
   },
+  async findMessage(messageId: string): Promise<Record<string, unknown> | null> {
+    const result = await request(`/chat/findMessages/${encodeURIComponent(config.evolutionInstance)}`, {
+      method: "POST",
+      body: JSON.stringify({ where: { key: { id: messageId } } }),
+    });
+    const messages = result.messages as { records?: Record<string, unknown>[] } | undefined;
+    return messages?.records?.[0] || null;
+  },
 };
 
 export function providerMessageId(result: EvolutionResult): string {
