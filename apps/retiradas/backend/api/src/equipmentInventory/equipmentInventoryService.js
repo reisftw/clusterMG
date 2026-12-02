@@ -395,7 +395,10 @@ async function reconcilePatrimonialEvents(values) {
 			jsonb_build_object('osNumber',os_number,'technician',technician_name,'city',city_name,'serial',serie,
 				'product',produto_nome,'clientName',parceiro_nome,'movementNumber',numero),'sistema'
 		from linked
-		on conflict(event_key) do nothing
+		on conflict(event_key) do update set
+			reference_value=case when coalesce(patrimonial_asset_events.reference_value,0)=0 then excluded.reference_value else patrimonial_asset_events.reference_value end,
+			depreciated_value=case when coalesce(patrimonial_asset_events.depreciated_value,0)=0 then excluded.depreciated_value else patrimonial_asset_events.depreciated_value end,
+			valuation_snapshot=case when patrimonial_asset_events.valuation_snapshot='{}'::jsonb then excluded.valuation_snapshot else patrimonial_asset_events.valuation_snapshot end
 	`);
 	const recoveredAssets = await client.query(`with latest_recovery as (
 		select distinct on (asset_identity) asset_identity,event_type,occurred_at
@@ -437,13 +440,15 @@ async function reconcilePatrimonialEvents(values) {
 async function recoveredSummary() {
 	const result = await db.query(`with eligible_serials as (
 		select upper(trim(movement.serie)) serial_key,
-			min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at
+			min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at,
+			(array_agg(recovery.equipment_unit_value order by recovery.closed_at desc nulls last))[1] equipment_unit_value
 		from equipment_recovery_movement_allocations allocation
 		join movimentacoes_estoque movement on movement.id=allocation.movement_id
+		join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
 		where nullif(trim(movement.serie),'') is not null
 		group by upper(trim(movement.serie))
 	), latest as (
-		select distinct on (upper(trim(movement.serie))) movement.*,config.valor,
+		select distinct on (upper(trim(movement.serie))) movement.*,coalesce(config.valor,eligible.equipment_unit_value) valor,
 			case
 				when lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}',''))='estoque'
 				  or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%' then 'STORE'
