@@ -344,13 +344,18 @@ async function reconcilePatrimonialEvents(values) {
 	await db.query(`
 		with eligible_serials as (
 			select upper(trim(movement.serie)) serial_key,
-				min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at
+				min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at,
+				(array_agg(recovery.os_number order by recovery.closed_at desc nulls last))[1] os_number,
+				(array_agg(recovery.technician_name order by recovery.closed_at desc nulls last))[1] technician_name,
+				(array_agg(recovery.city_name order by recovery.closed_at desc nulls last))[1] city_name,
+				(array_agg(recovery.equipment_unit_value order by recovery.closed_at desc nulls last))[1] equipment_unit_value
 			from equipment_recovery_movement_allocations allocation
 			join movimentacoes_estoque movement on movement.id=allocation.movement_id
+			join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
 			where nullif(trim(movement.serie),'') is not null
 			group by upper(trim(movement.serie))
 		), movement_events as (
-			select movement.*,
+			select movement.*,eligible.os_number,eligible.technician_name,eligible.city_name,eligible.equipment_unit_value,
 				case
 					when lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
 					  or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%' then 'RECOVERED_STORE'
@@ -364,20 +369,11 @@ async function reconcilePatrimonialEvents(values) {
 				and coalesce(movement.emitido_em,movement.criado_em)>=eligible.anchor_at
 		), linked as (
 			select event.*,'movement:'||upper(trim(event.serie)) asset_identity,
-				coalesce(config.valor,snapshot.equipment_unit_value) reference_value,
-				coalesce(config.valor,snapshot.equipment_unit_value) depreciated_value,
-				'{}'::jsonb valuation_snapshot,
-				snapshot.os_number,snapshot.technician_name,snapshot.city_name
+				coalesce(config.valor,event.equipment_unit_value) reference_value,
+				coalesce(config.valor,event.equipment_unit_value) depreciated_value,
+				'{}'::jsonb valuation_snapshot
 			from movement_events event
 			left join movimentacoes_produtos_config config on config.produto_nome=event.produto_nome
-			left join lateral (
-				select recovery.os_number,recovery.technician_name,recovery.city_name,recovery.equipment_unit_value
-				from equipment_recovery_movement_allocations allocation
-				join movimentacoes_estoque allocated on allocated.id=allocation.movement_id
-				join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
-				where upper(trim(allocated.serie))=upper(trim(event.serie))
-				order by recovery.closed_at desc nulls last limit 1
-			) snapshot on true
 			where event.event_type is not null
 		)
 		insert into patrimonial_asset_events
