@@ -21,6 +21,7 @@ export default function PatrimonioMapPage() {
 	const [mapReady, setMapReady] = useState(false);
 	const [filters, setFilters] = useState({ technology: "", category: "", regional: "", city: "", page: 1, pageSize: 1000, withCoordinates: true });
 	const [data, setData] = useState(null); const [error, setError] = useState("");
+	const pageReady = Boolean(data || error);
 	const load = useCallback(async () => { try { setData(await buscarAtivosPatrimoniais(filters)); setError(""); } catch (failure) { setError(failure?.message || "Não foi possível carregar o mapa patrimonial."); } }, [filters]);
 	useEffect(() => { const timer = setTimeout(() => void load(), 0); return () => clearTimeout(timer); }, [load]);
 	useEffect(() => {
@@ -31,7 +32,7 @@ export default function PatrimonioMapPage() {
 		map.current.invalidateSize();
 		const frame = requestAnimationFrame(() => setMapReady(true));
 		return () => { cancelAnimationFrame(frame); map.current?.remove(); map.current = null; layer.current = null; };
-	}, []);
+	}, [pageReady]);
 	useEffect(() => {
 		if (!mapReady || !layer.current) return; layer.current.clearLayers(); const points = (data?.items || []).filter(valid);
 		for (const item of points) {
