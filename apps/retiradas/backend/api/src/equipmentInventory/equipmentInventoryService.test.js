@@ -80,3 +80,39 @@ test("groups operational aging without inventing missing dates", () => {
 	assert.equal(__testables.agingBucket("2026-01-01T12:00:00-03:00", now), "ACIMA_180");
 	assert.equal(__testables.agingBucket(null, now), "SEM_DATA");
 });
+
+test("distributed sync lock skips a concurrent worker and always releases the connection", async () => {
+	let released = false;
+	let taskCalled = false;
+	const database = {
+		connect: async () => ({
+			query: async () => ({ rows: [{ acquired: false }] }),
+			release: () => { released = true; },
+		}),
+	};
+	const result = await __testables.withDistributedSyncLock(async () => { taskCalled = true; }, database);
+	assert.equal(result.acquired, false);
+	assert.equal(result.reason, "SYNC_ALREADY_RUNNING");
+	assert.equal(taskCalled, false);
+	assert.equal(released, true);
+});
+
+test("distributed sync lock executes once and unlocks after completion", async () => {
+	const calls = [];
+	let released = false;
+	const database = {
+		connect: async () => ({
+			query: async (sql) => {
+				calls.push(sql);
+				return { rows: [{ acquired: true }] };
+			},
+			release: () => { released = true; },
+		}),
+	};
+	const result = await __testables.withDistributedSyncLock(async () => "done", database);
+	assert.equal(result.acquired, true);
+	assert.equal(result.value, "done");
+	assert.match(calls[0], /pg_try_advisory_lock/i);
+	assert.match(calls[1], /pg_advisory_unlock/i);
+	assert.equal(released, true);
+});

@@ -42,12 +42,9 @@ select role_id,permission from (values
   ('admin','patrimonio.values.manage'),('admin','patrimonio.catalog.manage'),('admin','patrimonio.goals.manage'),
   ('admin','patrimonio.audit.view'),('admin','patrimonio.manage'),
   ('backoffice_retirada','patrimonio.view'),('backoffice_retirada','patrimonio.finance.view'),
-  ('backoffice_retirada','patrimonio.export'),('backoffice_retirada','patrimonio.values.manage'),
-  ('backoffice_retirada','patrimonio.catalog.manage'),('backoffice_retirada','patrimonio.goals.manage'),
-  ('backoffice_retirada','patrimonio.audit.view'),('backoffice_retirada','patrimonio.manage'),
+  ('backoffice_retirada','patrimonio.export'),('backoffice_retirada','patrimonio.audit.view'),
   ('supervisor','patrimonio.view'),('supervisor','patrimonio.finance.view'),('supervisor','patrimonio.export'),
-  ('supervisor','patrimonio.values.manage'),('supervisor','patrimonio.catalog.manage'),
-  ('supervisor','patrimonio.goals.manage'),('supervisor','patrimonio.audit.view'),('supervisor','patrimonio.manage')
+  ('supervisor','patrimonio.audit.view')
 ) seed(role_id,permission)
 where exists(select 1 from app_roles where app_roles.id=seed.role_id)
 on conflict do nothing;

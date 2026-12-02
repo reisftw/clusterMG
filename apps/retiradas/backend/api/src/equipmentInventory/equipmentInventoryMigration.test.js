@@ -7,6 +7,7 @@ const sql = fs.readFileSync(path.resolve(__dirname, "../../../sql/131_patrimonia
 const phase2 = fs.readFileSync(path.resolve(__dirname, "../../../sql/132_patrimonial_phase2.sql"), "utf8");
 const rbac = fs.readFileSync(path.resolve(__dirname, "../../../sql/133_patrimonial_rbac_and_indexes.sql"), "utf8");
 const movements = fs.readFileSync(path.resolve(__dirname, "../../../sql/134_patrimonial_hubsoft_movements.sql"), "utf8");
+const leastPrivilege = fs.readFileSync(path.resolve(__dirname, "../../../sql/136_patrimonial_least_privilege.sql"), "utf8");
 
 test("patrimonial migration is additive and idempotent", () => {
 	assert.doesNotMatch(sql, /\bdrop\s+(table|schema|column)\b/i);
@@ -36,6 +37,16 @@ test("patrimonial RBAC migration is additive and separates financial access", ()
 	assert.match(rbac, /patrimonio\.finance\.view/i);
 	assert.match(rbac, /patrimonio\.export/i);
 	assert.match(rbac, /create index if not exists patrimonial_assets_client_value_idx/i);
+	assert.doesNotMatch(rbac, /\('(?:backoffice_retirada|supervisor)','patrimonio\.manage'\)/i);
+});
+
+test("patrimonial privilege correction removes administrative access from operational roles", () => {
+	assert.doesNotMatch(leastPrivilege, /\bdrop\s+(table|schema|column)\b/i);
+	assert.match(leastPrivilege, /delete from app_role_permissions/i);
+	assert.match(leastPrivilege, /patrimonio\.values\.manage/i);
+	assert.match(leastPrivilege, /patrimonio\.manage/i);
+	assert.match(leastPrivilege, /backoffice_retirada.*patrimonio\.view/is);
+	assert.match(leastPrivilege, /supervisor.*patrimonio\.view/is);
 });
 
 test("HubSoft movement migration is additive and deduplicates source evidence", () => {

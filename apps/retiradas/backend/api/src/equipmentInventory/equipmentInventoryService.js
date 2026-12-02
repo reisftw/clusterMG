@@ -19,6 +19,7 @@ const DEFAULT_POLICIES = {
 	FONTE: { annualPercent: 25, residualPercent: 10 },
 };
 const PRIMARY_CATEGORIES = new Set(["ONT", "ONU", "ROTEADOR"]);
+const SYNC_LOCK_NAME = "retiradas_equipment_inventory_sync";
 const MARKET_REFERENCE = {
 	pattern: /THINK.*AC.*2P|ONU THINK AC 2P/i,
 	value: 229.9,
@@ -699,8 +700,36 @@ async function runIncrementalSync() {
 	return snapshot;
 }
 
+async function withDistributedSyncLock(task, database = db) {
+	const client = await database.connect();
+	let acquired = false;
+	try {
+		const result = await client.query(
+			"select pg_try_advisory_lock(hashtext($1)) as acquired",
+			[SYNC_LOCK_NAME],
+		);
+		acquired = result.rows[0]?.acquired === true;
+		if (!acquired) {
+			return { acquired: false, skipped: true, reason: "SYNC_ALREADY_RUNNING" };
+		}
+		return { acquired: true, value: await task() };
+	} finally {
+		if (acquired) {
+			await client
+				.query("select pg_advisory_unlock(hashtext($1))", [SYNC_LOCK_NAME])
+				.catch(() => {});
+		}
+		client.release();
+	}
+}
+
 function startIncrementalSync() {
-	if (!incrementalRunning) incrementalRunning = runIncrementalSync().catch((error) => {
+	if (!incrementalRunning) incrementalRunning = withDistributedSyncLock(runIncrementalSync).then((result) => {
+		if (!result.acquired) {
+			status = { ...status, state: status.state === "RUNNING" ? status.state : "IDLE", skippedAt: new Date().toISOString(), skipReason: result.reason };
+		}
+		return result.value || null;
+	}).catch((error) => {
 		console.error("[equipmentInventory] Falha na atualizacao incremental:", error?.message || error);
 	}).finally(() => { incrementalRunning = null; });
 	return incrementalRunning;
@@ -719,7 +748,10 @@ function stopWorker() {
 }
 
 function startSync() {
-	if (!running) running = runSync().catch((error) => { status = { state: "FAILED", error: error.message, finishedAt: new Date().toISOString() }; }).finally(() => { running = null; });
+	if (!running) running = withDistributedSyncLock(runSync).then((result) => {
+		if (!result.acquired) status = { ...status, state: "ALREADY_RUNNING", skipReason: result.reason, skippedAt: new Date().toISOString() };
+		return result.value || null;
+	}).catch((error) => { status = { state: "FAILED", error: error.message, finishedAt: new Date().toISOString() }; }).finally(() => { running = null; });
 	return status;
 }
 
@@ -1268,4 +1300,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile, withDistributedSyncLock } };
