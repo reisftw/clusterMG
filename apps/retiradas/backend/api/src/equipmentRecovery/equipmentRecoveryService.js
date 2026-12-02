@@ -11,6 +11,7 @@ const {
 
 const TIME_ZONE = "America/Sao_Paulo";
 const META_PROFILES = ["META_D0", "META_D_MINUS_ONE", "META_AUDIT_DAILY"];
+const DEFAULT_EQUIPMENT_VALUES = { FAST: 105, AC: 150, AX: 210 };
 const MATCH_WINDOW_DAYS = Number(process.env.EQUIPMENT_MATCH_WINDOW_DAYS || 21);
 const AUTO_RECONCILE_INTERVAL_MS = Math.max(
 	Number(process.env.EQUIPMENT_AUTO_RECONCILE_INTERVAL_MS || 5 * 60 * 1000),
@@ -302,16 +303,20 @@ async function getEquipmentValues() {
 		   and valor is not null
 		 order by categoria, atualizado_em desc nulls last, produto_nome`,
 	);
-	return new Map(
-		result.rows.map((row) => [
-			row.categoria,
-			{
-				value: row.valor === null ? null : Number(row.valor),
-				productName: row.produto_nome,
-				source: "movimentacoes_produtos_config",
-			},
+	const values = new Map(
+		Object.entries(DEFAULT_EQUIPMENT_VALUES).map(([category, value]) => [
+			category,
+			{ value, productName: null, source: "default" },
 		]),
 	);
+	for (const row of result.rows) {
+		values.set(row.categoria, {
+			value: row.valor === null ? null : Number(row.valor),
+			productName: row.produto_nome,
+			source: "movimentacoes_produtos_config",
+		});
+	}
+	return values;
 }
 
 function sourceRecordsWhere(params, query = {}) {
