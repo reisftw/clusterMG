@@ -20,6 +20,7 @@ const DEFAULT_POLICIES = {
 };
 const PRIMARY_CATEGORIES = new Set(["ONT", "ONU", "ROTEADOR"]);
 const SYNC_LOCK_NAME = "retiradas_equipment_inventory_sync";
+const READ_CACHE_TTL_MS = 30000;
 const MARKET_REFERENCE = {
 	pattern: /THINK.*AC.*2P|ONU THINK AC 2P/i,
 	value: 229.9,
@@ -32,6 +33,10 @@ let status = { state: "NEVER_RUN" };
 let eventsReconciledAt = 0;
 let incrementalRunning = null;
 let workerTimer = null;
+let dashboardBaseCache = null;
+let dashboardBasePromise = null;
+let analyticsCache = null;
+let analyticsPromise = null;
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
@@ -507,6 +512,8 @@ function rebuildSnapshot(snapshot, values) {
 async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
 	await persistAssets(data);
+	dashboardBaseCache = null;
+	analyticsCache = null;
 	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
 
@@ -795,17 +802,30 @@ function filterDashboard(snapshot, query = {}) {
 	};
 }
 
+async function loadDashboardBase() {
+	if (dashboardBaseCache?.expiresAt > Date.now()) return dashboardBaseCache.snapshot;
+	if (dashboardBasePromise) return dashboardBasePromise;
+	dashboardBasePromise = (async () => {
+		const row = await documents.getDocument(SNAPSHOT_PATH);
+		let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
+		const values = await loadValues();
+		if (snapshot.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+			snapshot = rebuildSnapshot(snapshot, values);
+			await saveSnapshot(snapshot);
+		}
+		await reconcilePatrimonialEvents(values);
+		const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
+		dashboardBaseCache = { snapshot: pendingSnapshot, expiresAt: Date.now() + READ_CACHE_TTL_MS };
+		return pendingSnapshot;
+	})().finally(() => { dashboardBasePromise = null; });
+	return dashboardBasePromise;
+}
+
 async function dashboard(query = {}) {
-	const row = await documents.getDocument(SNAPSHOT_PATH);
-	let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
-	const values = await loadValues();
-	if (snapshot.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
-		snapshot = rebuildSnapshot(snapshot, values);
-		await saveSnapshot(snapshot);
-	}
-	await reconcilePatrimonialEvents(values);
-	const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
-	return { ...filterDashboard(pendingSnapshot, query), recovered: await recoveredSummary(), queue: await queueSummary(), sync: status };
+	const [snapshot, recovered, queue] = await Promise.all([
+		loadDashboardBase(), recoveredSummary(), queueSummary(),
+	]);
+	return { ...filterDashboard(snapshot, query), recovered, queue, sync: status };
 }
 
 async function saveValue(key, input, user) {
@@ -1135,7 +1155,7 @@ function agingBucket(date, now = new Date()) {
 	if (days <= 60) return "31_A_60"; if (days <= 90) return "61_A_90"; if (days <= 180) return "91_A_180"; return "ACIMA_180";
 }
 
-async function analytics() {
+async function computeAnalytics() {
 	const base = "eligible=true and status<>'STALE'";
 	const aging = `case when order_opened_at is null then 'SEM_DATA' when current_date-order_opened_at::date<=7 then 'ATE_7'
 		when current_date-order_opened_at::date<=15 then '8_A_15' when current_date-order_opened_at::date<=30 then '16_A_30'
@@ -1163,6 +1183,16 @@ async function analytics() {
 	payload.portfolioStatus = Object.fromEntries(statusRows.rows.map((row)=>[row.status,{equipment:row.equipment,referenceValue:number(row.reference_value),currentValue:number(row.current_value)}]));
 	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
 	return payload;
+}
+
+async function analytics() {
+	if (analyticsCache?.expiresAt > Date.now()) return analyticsCache.payload;
+	if (analyticsPromise) return analyticsPromise;
+	analyticsPromise = computeAnalytics().then((payload) => {
+		analyticsCache = { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS };
+		return payload;
+	}).finally(() => { analyticsPromise = null; });
+	return analyticsPromise;
 }
 
 async function listMovements(query={}) {
