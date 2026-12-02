@@ -363,17 +363,12 @@ async function reconcilePatrimonialEvents(values) {
 			join eligible_serials eligible on eligible.serial_key=upper(trim(movement.serie))
 				and coalesce(movement.emitido_em,movement.criado_em)>=eligible.anchor_at
 		), linked as (
-			select event.*,coalesce(asset.asset_identity,'movement:'||upper(trim(event.serie))) asset_identity,
-				coalesce(asset.reference_value,config.valor,snapshot.equipment_unit_value) reference_value,
-				coalesce(asset.current_value,config.valor,snapshot.equipment_unit_value) depreciated_value,
-				coalesce(asset.valuation_snapshot,'{}'::jsonb) valuation_snapshot,
+			select event.*,'movement:'||upper(trim(event.serie)) asset_identity,
+				coalesce(config.valor,snapshot.equipment_unit_value) reference_value,
+				coalesce(config.valor,snapshot.equipment_unit_value) depreciated_value,
+				'{}'::jsonb valuation_snapshot,
 				snapshot.os_number,snapshot.technician_name,snapshot.city_name
 			from movement_events event
-			left join lateral (
-				select candidate.* from patrimonial_assets candidate
-				where regexp_replace(upper(coalesce(candidate.serial,candidate.mac,'')),'[^A-Z0-9]','','g')=regexp_replace(upper(event.serie),'[^A-Z0-9]','','g')
-				order by candidate.updated_at desc nulls last limit 1
-			) asset on true
 			left join movimentacoes_produtos_config config on config.produto_nome=event.produto_nome
 			left join lateral (
 				select recovery.os_number,recovery.technician_name,recovery.city_name,recovery.equipment_unit_value
