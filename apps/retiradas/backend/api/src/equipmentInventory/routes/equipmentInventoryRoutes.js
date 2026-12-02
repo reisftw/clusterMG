@@ -3,6 +3,19 @@ const service = require("../equipmentInventoryService");
 
 module.exports = function createEquipmentInventoryRouter({ requireAnyPermission, requireAuthenticated, requireCsrfToken, adminRoles }) {
 	const router = express.Router();
+	const readCache = new Map();
+	const cachedRead = (handler, ttlMs = 15000) => async (req, res, next) => {
+		const key = req.originalUrl;
+		const cached = readCache.get(key);
+		if (cached?.expiresAt > Date.now()) {
+			try { res.json(await cached.promise); } catch (error) { next(error); }
+			return;
+		}
+		const promise = Promise.resolve().then(() => handler(req));
+		readCache.set(key, { promise, expiresAt: Date.now() + ttlMs });
+		if (readCache.size > 100) readCache.delete(readCache.keys().next().value);
+		try { res.json(await promise); } catch (error) { readCache.delete(key); next(error); }
+	};
 	const view = requireAnyPermission(["patrimonio.view", "estoque.consulta.view", "estoque.equipamentos.view", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manage = requireAnyPermission(["patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manageValues = requireAnyPermission(["patrimonio.values.manage", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
@@ -11,16 +24,16 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	const viewAudit = requireAnyPermission(["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const viewFinancial = requireAnyPermission(["patrimonio.finance.view", "patrimonio.manage"], adminRoles);
 	const exportReports = requireAnyPermission(["patrimonio.export", "patrimonio.manage"], adminRoles);
-	router.get("/dashboard", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.dashboard(req.query)); } catch (error) { next(error); } });
+	router.get("/dashboard", requireAuthenticated, view, cachedRead((req) => service.dashboard(req.query)));
 	router.get("/sync/status", requireAuthenticated, view, (_req, res) => res.json(service.status()));
 	router.get("/sync/queue", requireAuthenticated, viewAudit, async (req, res, next) => { try { res.json(await service.listSyncQueue(req.query)); } catch (error) { next(error); } });
 	router.post("/sync", requireAuthenticated, requireCsrfToken, manage, (_req, res) => res.status(202).json(service.startSync()));
 	router.put("/valuations/:key", requireAuthenticated, requireCsrfToken, manageValues, async (req, res, next) => { try { res.json(await service.saveValue(req.params.key, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/catalog-options", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listCatalogOptions() }); } catch (error) { next(error); } });
 	router.put("/catalog-options/:type/:code", requireAuthenticated, requireCsrfToken, manageCatalog, async (req, res, next) => { try { res.json(await service.saveCatalogOption(req.params.type, req.params.code, req.body || {}, req.user)); } catch (error) { next(error); } });
-	router.get("/clients", requireAuthenticated, viewFinancial, async (req, res, next) => { try { res.json(await service.listClients(req.query)); } catch (error) { next(error); } });
+	router.get("/clients", requireAuthenticated, viewFinancial, cachedRead((req) => service.listClients(req.query)));
 	router.get("/clients/:identifier/hubsoft", requireAuthenticated, viewFinancial, async (req, res, next) => { try { res.redirect(await service.resolveHubsoftClientUrl(req.params.identifier)); } catch (error) { next(error); } });
-	router.get("/assets", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listAssets(req.query)); } catch (error) { next(error); } });
+	router.get("/assets", requireAuthenticated, view, cachedRead((req) => service.listAssets(req.query)));
 	router.put("/assets/:identity/disposition", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.updateAssetDisposition(req.params.identity, req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/priorities", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.recoveryPriorities(req.query)); } catch (error) { next(error); } });
 	router.get("/goals", requireAuthenticated, view, async (_req, res, next) => { try { res.json({ items: await service.listGoals() }); } catch (error) { next(error); } });
@@ -32,8 +45,8 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	router.post("/bulk", requireAuthenticated, requireCsrfToken, manage, async (req, res, next) => { try { res.json(await service.bulkUpdate(req.body || {}, req.user)); } catch (error) { next(error); } });
 	router.get("/history", requireAuthenticated, viewAudit, async (req, res, next) => { try { res.json(await service.valueHistory(req.query)); } catch (error) { next(error); } });
 	router.get("/audit", requireAuthenticated, viewAudit, async (req, res, next) => { try { res.json(await service.adminAudit(req.query)); } catch (error) { next(error); } });
-	router.get("/monitoring", requireAuthenticated, viewAudit, async (_req, res, next) => { try { res.json(await service.monitoring()); } catch (error) { next(error); } });
-	router.get("/analytics", requireAuthenticated, viewFinancial, async (_req, res, next) => { try { res.json(await service.analytics()); } catch (error) { next(error); } });
+	router.get("/monitoring", requireAuthenticated, viewAudit, cachedRead(() => service.monitoring()));
+	router.get("/analytics", requireAuthenticated, viewFinancial, cachedRead(() => service.analytics()));
 	router.get("/movements", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listMovements(req.query)); } catch (error) { next(error); } });
 	router.get("/reconciliation", requireAuthenticated, manage, async (_req, res, next) => { try { res.json(await service.reconciliationSummary()); } catch (error) { next(error); } });
 	router.get("/history/snapshots", requireAuthenticated, view, async (req, res, next) => { try { res.json({ items: await service.historicalSnapshots(req.query) }); } catch (error) { next(error); } });
