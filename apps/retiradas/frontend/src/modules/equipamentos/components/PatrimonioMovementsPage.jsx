@@ -27,12 +27,14 @@ const sourceLabels = {
   STORE_DELIVERY: "Entrega em loja",
   APPOINTMENT: "Agendamento",
 };
+const defaultEndDate = new Date().toISOString().slice(0, 10);
+const defaultStartDate = new Date(Date.now() - 90 * 864e5)
+  .toISOString()
+  .slice(0, 10);
 export default function PatrimonioMovementsPage() {
-  const today = new Date().toISOString().slice(0, 10);
-	const start = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const [filters, setFilters] = useState({
-		start,
-    end: today,
+		start: defaultStartDate,
+    end: defaultEndDate,
     page: 1,
     pageSize: 25,
   });

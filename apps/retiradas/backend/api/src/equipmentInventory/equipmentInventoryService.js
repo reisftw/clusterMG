@@ -286,18 +286,30 @@ async function loadValues() {
 
 async function reconcilePatrimonialEvents(values) {
 	if (Date.now() - eventsReconciledAt < 60000) return;
-	await db.query(`update patrimonial_asset_events set event_type='TECHNICIAN_CUSTODY'
+	const client = await db.connect();
+	let acquired = false;
+	try {
+		await client.query("begin");
+		const lock = await client.query(
+			"select pg_try_advisory_xact_lock(hashtext('equipment_inventory_reconcile_events')) acquired",
+		);
+		acquired = Boolean(lock.rows[0]?.acquired);
+		if (!acquired) {
+			await client.query("rollback");
+			return;
+		}
+	await client.query(`update patrimonial_asset_events set event_type='TECHNICIAN_CUSTODY'
 		where source_type='EQUIPMENT_RECOVERY' and event_type='RECOVERED_TECHNICIAN'`);
-	await db.query(`delete from patrimonial_asset_events event
+	await client.query(`delete from patrimonial_asset_events event
 		using movimentacoes_estoque movement
 		where event.source_type='STOCK_MOVEMENT' and event.event_type='RECOVERED_STORE' and event.source_id=movement.id
 		  and lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))<>'estoque'
 		  and upper(coalesce(movement.observacao_raw,'')) not like '%RETORNO AO ESTOQUE%'`);
-	await db.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
+	await client.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
 		where asset.status in ('RECOVERED_TECHNICIAN','RECOVERED_STORE','RECOVERED')
 		  and not exists(select 1 from patrimonial_asset_events event where event.asset_identity=asset.asset_identity
 		    and event.event_type='RECOVERED_STORE')`);
-	const storeRows = await db.query(`
+	const storeRows = await client.query(`
 		select i.id, i.product_name, i.model, i.mac, i.serial, i.service_id, i.contract_id,
 		       d.id delivery_id, d.protocol, d.confirmed_at, d.store_snapshot, d.client_code, d.client_name
 		from store_delivery_items i
@@ -309,7 +321,7 @@ async function reconcilePatrimonialEvents(values) {
 		const identity = assetIdentity(item);
 		if (!identity) continue;
 		const config = defaultConfigFor(item, values[keyFor(item.model)] || {});
-		await db.query(`
+		await client.query(`
 			insert into patrimonial_asset_events
 				(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
 			values($1,$2,'RECOVERED_STORE','STORE_DELIVERY',$3,$4,$5,null,$6::jsonb,$7::jsonb,'sistema')
@@ -318,7 +330,7 @@ async function reconcilePatrimonialEvents(values) {
 			JSON.stringify({ model: item.model, technology: item.technology, category: item.type, ...config }),
 			JSON.stringify({ clientCode: row.client_code, clientName: row.client_name, store: row.store_snapshot })]);
 	}
-	await db.query(`
+	await client.query(`
 		with unique_assets as (
 			select service_id, min(asset_identity) asset_identity, min(reference_value) reference_value,
 			       min(current_value) current_value, min(valuation_snapshot::text)::jsonb valuation_snapshot
@@ -341,7 +353,7 @@ async function reconcilePatrimonialEvents(values) {
 		    or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%')
 		on conflict(event_key) do nothing
 	`);
-	await db.query(`
+	await client.query(`
 		with eligible_serials as (
 			select upper(trim(movement.serie)) serial_key,
 				min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at,
@@ -385,7 +397,7 @@ async function reconcilePatrimonialEvents(values) {
 		from linked
 		on conflict(event_key) do nothing
 	`);
-	const recoveredAssets = await db.query(`with latest_recovery as (
+	const recoveredAssets = await client.query(`with latest_recovery as (
 		select distinct on (asset_identity) asset_identity,event_type,occurred_at
 		from patrimonial_asset_events
 		where event_type='RECOVERED_STORE'
@@ -397,7 +409,7 @@ async function reconcilePatrimonialEvents(values) {
 	where asset.asset_identity=recovery.asset_identity
 	  and (asset.status is distinct from recovery.event_type or asset.recovered_at is distinct from recovery.occurred_at)
 	returning asset.asset_identity`);
-	await db.query(`insert into patrimonial_asset_events
+	await client.query(`insert into patrimonial_asset_events
 		(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
 		select 'schedule:'||g.id||':'||a.asset_identity,a.asset_identity,'SCHEDULED','APPOINTMENT',g.id,
 		       coalesce(g.criado_em,g.created_at,now()),a.reference_value,a.current_value,a.valuation_snapshot,
@@ -405,14 +417,21 @@ async function reconcilePatrimonialEvents(values) {
 		from agendamentos g join patrimonial_assets a on a.client_code=g.codigo_cliente and a.status<>'STALE'
 		where upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA')
 		on conflict(event_key) do nothing`);
-	await db.query(`update patrimonial_assets a set status='SCHEDULED',updated_at=now()
+	await client.query(`update patrimonial_assets a set status='SCHEDULED',updated_at=now()
 		where a.status='PENDING' and exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
 		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
-	await db.query(`update patrimonial_assets a set status='PENDING',updated_at=now()
+	await client.query(`update patrimonial_assets a set status='PENDING',updated_at=now()
 		where a.status='SCHEDULED' and not exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
 		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
 	if (recoveredAssets.rowCount) broadcastRealtime("patrimonio", { action: "RECOVERIES_RECONCILED", assets: recoveredAssets.rowCount, updatedAt: new Date().toISOString() });
+	await client.query("commit");
 	eventsReconciledAt = Date.now();
+	} catch (error) {
+		if (acquired) await client.query("rollback").catch(() => {});
+		throw error;
+	} finally {
+		client.release();
+	}
 }
 
 async function recoveredSummary() {
