@@ -151,7 +151,7 @@ export default function TabCidades({ data, month = "Janeiro", error = "", onRefr
 						<div className="cities-company-total"><div><i className="sempre" /><span>SEMPRE</span><strong>{number.format(data?.totals?.sempre || 0)}</strong></div><div><i className="onnet" /><span>ONNET</span><strong>{number.format(data?.totals?.onnet || 0)}</strong></div></div>
 					</section>
 					<section><header><span>Regionais</span><h3>Maiores volumes</h3></header>
-						<div className="cities-regional-list">{regionalOptions.slice(0, 8).map((item, index) => <button type="button" key={item.regional} onClick={() => setRegional(item.regional)}><span>{index + 1}</span><div><strong>{item.regional}</strong><small>SEMPRE {number.format(item.sempre)} · ONNET {number.format(item.onnet)}</small></div><b>{number.format(companyValue(item, company))}</b></button>)}</div>
+						<div className="cities-regional-list">{regionalOptions.map((item, index) => <button type="button" key={item.regional} onClick={() => setRegional(item.regional)}><span>{index + 1}</span><div><strong>{item.regional}</strong><small>SEMPRE {number.format(item.sempre)} · ONNET {number.format(item.onnet)}</small></div><b>{number.format(companyValue(item, company))}</b></button>)}</div>
 					</section>
 				</aside>
 			</div>

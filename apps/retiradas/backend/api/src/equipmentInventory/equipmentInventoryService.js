@@ -1486,14 +1486,21 @@ async function reconciliationSummary() {
 async function historicalSnapshots(query={}) {
 	const limit=Math.min(Math.max(parseInt(query.limit,10)||90,1),366);
 	const result=await db.query("select snapshot_date,payload,created_at from patrimonial_daily_snapshots order by snapshot_date desc limit $1",[limit]);
-	return result.rows.map((row)=>({date:row.snapshot_date,createdAt:row.created_at,summary:row.payload?.summary||{},recovery:row.payload?.recovery||{}}));
+	return result.rows.map((row)=>({date:row.snapshot_date,createdAt:row.created_at,summary:row.payload?.summary||{},recovery:row.payload?.recovery||{},deliveries:row.payload?.deliveries||{}}));
 }
 
 async function patrimonialBalance(query={}) {
 	const start=text(query.start)||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10); const end=text(query.end)||new Date().toISOString().slice(0,10);
-	const events=await db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from patrimonial_asset_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]);
-	const current=await analytics(); const recovered=events.rows.filter((row)=>String(row.event_type).startsWith("RECOVERED")).reduce((sum,row)=>sum+number(row.depreciated_value||row.reference_value),0);
-	return {start,end,openingBalance:null,newEntries:null,reactivations:null,recoveries:recovered,writeOffs:null,depreciation:null,revaluations:null,closingBalance:current.summary.currentValue,events:events.rows,costs:{status:"UNAVAILABLE",value:null},economicBenefit:{status:recovered>0?"PARTIAL":"UNAVAILABLE",value:recovered},roi:{status:"UNAVAILABLE",value:null,reason:"Custo operacional confiavel nao informado."}};
+	const [events, delivered] = await Promise.all([
+		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from patrimonial_asset_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]),
+		db.query(`select count(*)::int technical_deliveries,
+			count(*) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0)::int valued_deliveries,
+			count(*) filter(where equipment_type not in ('FAST','AC','AX') or coalesce(equipment_unit_value,0)<=0)::int without_value,
+			coalesce(sum(equipment_unit_value) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0),0)::numeric recovered_value
+			from equipment_recovery_snapshots where closed_at >= $1::date and closed_at < $2::date+interval '1 day'`,[start,end]),
+	]);
+	const current=await analytics(); const recovery=delivered.rows[0]||{}; const recovered=number(recovery.recovered_value);
+	return {start,end,openingBalance:null,newEntries:null,reactivations:null,recoveries:recovered,writeOffs:null,depreciation:null,revaluations:null,closingBalance:current.summary.currentValue,events:events.rows,recoveryCoverage:{technicalDeliveries:number(recovery.technical_deliveries),valuedDeliveries:number(recovery.valued_deliveries),withoutValue:number(recovery.without_value),storeDeliveries:current.deliveries?.storeTotal||0},costs:{status:"INDISPONIVEL",value:null},economicBenefit:{status:recovered>0?"PARCIAL":"INDISPONIVEL",value:recovered},roi:{status:"INDISPONIVEL",value:null,reason:"Custo operacional confiável não informado."}};
 }
 
 function csvCell(value){const content=String(value??"");return /[";,\n]/.test(content)?`"${content.replaceAll('"','""')}"`:content;}

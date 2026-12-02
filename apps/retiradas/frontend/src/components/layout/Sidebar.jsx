@@ -1544,6 +1544,7 @@ function LogisticaGroupItems({
 				submenuWrapClass={submenuWrapClass}
 				onNavigate={onNavigate}
 				displayLabel={displayLabel}
+				labelClass="min-w-0 flex-1 whitespace-normal break-words text-left leading-4"
 			/>
 			<AdminNestedSection
 				title="Estoque"

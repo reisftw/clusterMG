@@ -6,6 +6,7 @@ import {
   Scale,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Spinner from "../../../components/ui/Spinner";
 import {
   buscarBalancoPatrimonial,
@@ -27,14 +28,22 @@ const sourceLabels = {
   STORE_DELIVERY: "Entrega em loja",
   APPOINTMENT: "Agendamento",
 };
+const statusLabels = {
+  PARCIAL: "Parcial",
+  INDISPONIVEL: "Indisponível",
+  PARTIAL: "Parcial",
+  UNAVAILABLE: "Indisponível",
+};
 const defaultEndDate = new Date().toISOString().slice(0, 10);
 const defaultStartDate = new Date(Date.now() - 90 * 864e5)
   .toISOString()
   .slice(0, 10);
 export default function PatrimonioMovementsPage() {
+  const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState({
 		start: defaultStartDate,
     end: defaultEndDate,
+    type: searchParams.get("type") || "",
     page: 1,
     pageSize: 25,
   });
@@ -85,7 +94,7 @@ export default function PatrimonioMovementsPage() {
           <Download size={16} /> Exportar clientes CSV
         </a>
       </header>
-      <section className="grid gap-3 rounded-lg border bg-white p-4 sm:grid-cols-[1fr_1fr_auto]">
+      <section className="grid gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto]">
         <label className="text-sm font-medium">
           Início
           <input
@@ -96,6 +105,15 @@ export default function PatrimonioMovementsPage() {
               setFilters({ ...filters, start: e.target.value, page: 1 })
             }
           />
+        </label>
+        <label className="text-sm font-medium">
+          Situação
+          <select className="input-field mt-1" value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value, page: 1 })}>
+            <option value="">Todas</option>
+            <option value="RECOVERED_STORE">Devolvido ao estoque</option>
+            <option value="TECHNICIAN_CUSTODY">Em custódia do técnico</option>
+            <option value="SCHEDULED">Agendado</option>
+          </select>
         </label>
         <label className="text-sm font-medium">
           Fim
@@ -145,7 +163,7 @@ export default function PatrimonioMovementsPage() {
                 : money.format(balance.economicBenefit.value)}
             </strong>
             <span className="block text-xs text-gray-500">
-              {balance.economicBenefit?.status}
+              {statusLabels[balance.economicBenefit?.status] || balance.economicBenefit?.status}
             </span>
           </article>
           <article className="rounded-lg border bg-white p-4">
@@ -156,6 +174,17 @@ export default function PatrimonioMovementsPage() {
             </span>
           </article>
         </div>
+      )}
+      {balance?.recoveryCoverage && (
+        <section className="rounded-lg border bg-white p-4">
+          <h2 className="font-bold">Cobertura das entregas no período</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-4 text-sm">
+            <div><span className="block text-gray-500">Entregas técnicas</span><strong>{integer.format(balance.recoveryCoverage.technicalDeliveries || 0)}</strong></div>
+            <div><span className="block text-gray-500">Com valor identificado</span><strong>{integer.format(balance.recoveryCoverage.valuedDeliveries || 0)}</strong></div>
+            <div><span className="block text-gray-500">Sem valor identificado</span><strong>{integer.format(balance.recoveryCoverage.withoutValue || 0)}</strong></div>
+            <div><span className="block text-gray-500">Entregas em loja</span><strong>{integer.format(balance.recoveryCoverage.storeDeliveries || 0)}</strong><small className="block text-gray-500">Sem valor inventado quando não há equipamento conciliado</small></div>
+          </div>
+        </section>
       )}
       <section className="overflow-hidden rounded-lg border bg-white">
         <header className="border-b p-4">

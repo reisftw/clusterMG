@@ -72,7 +72,7 @@ export default function RankingList({
 								color: resolveRankingValueColor(over, done),
 							}}
 						>
-							{formatSigned(gap)}
+							{val.toLocaleString("pt-BR")}
 						</div>
 					</div>
 				);
