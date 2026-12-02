@@ -290,7 +290,7 @@ async function reconcilePatrimonialEvents(values) {
 		where source_type='EQUIPMENT_RECOVERY' and event_type='RECOVERED_TECHNICIAN'`);
 	await db.query(`delete from patrimonial_asset_events event
 		using movimentacoes_estoque movement
-		where event.source_type='STOCK_MOVEMENT' and event.source_id=movement.id
+		where event.source_type='STOCK_MOVEMENT' and event.event_type='RECOVERED_STORE' and event.source_id=movement.id
 		  and lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))<>'estoque'
 		  and upper(coalesce(movement.observacao_raw,'')) not like '%RETORNO AO ESTOQUE%'`);
 	await db.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
@@ -341,6 +341,59 @@ async function reconcilePatrimonialEvents(values) {
 		    or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%')
 		on conflict(event_key) do nothing
 	`);
+	await db.query(`
+		with eligible_serials as (
+			select upper(trim(movement.serie)) serial_key,
+				min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at
+			from equipment_recovery_movement_allocations allocation
+			join movimentacoes_estoque movement on movement.id=allocation.movement_id
+			where nullif(trim(movement.serie),'') is not null
+			group by upper(trim(movement.serie))
+		), movement_events as (
+			select movement.*,
+				case
+					when lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
+					  or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%' then 'RECOVERED_STORE'
+					when lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='tecnico'
+					  or upper(coalesce(movement.observacao_raw,'')) like '%OPERACAO: RETIRADA%'
+					  or upper(coalesce(movement.observacao_raw,'')) like '%OPERAÇÃO: RETIRADA%' then 'TECHNICIAN_CUSTODY'
+					else null
+				end event_type
+			from movimentacoes_estoque movement
+			join eligible_serials eligible on eligible.serial_key=upper(trim(movement.serie))
+				and coalesce(movement.emitido_em,movement.criado_em)>=eligible.anchor_at
+		), linked as (
+			select event.*,coalesce(asset.asset_identity,'movement:'||upper(trim(event.serie))) asset_identity,
+				coalesce(asset.reference_value,config.valor,snapshot.equipment_unit_value) reference_value,
+				coalesce(asset.current_value,config.valor,snapshot.equipment_unit_value) depreciated_value,
+				coalesce(asset.valuation_snapshot,'{}'::jsonb) valuation_snapshot,
+				snapshot.os_number,snapshot.technician_name,snapshot.city_name
+			from movement_events event
+			left join lateral (
+				select candidate.* from patrimonial_assets candidate
+				where regexp_replace(upper(coalesce(candidate.serial,candidate.mac,'')),'[^A-Z0-9]','','g')=regexp_replace(upper(event.serie),'[^A-Z0-9]','','g')
+				order by candidate.updated_at desc nulls last limit 1
+			) asset on true
+			left join movimentacoes_produtos_config config on config.produto_nome=event.produto_nome
+			left join lateral (
+				select recovery.os_number,recovery.technician_name,recovery.city_name,recovery.equipment_unit_value
+				from equipment_recovery_movement_allocations allocation
+				join movimentacoes_estoque allocated on allocated.id=allocation.movement_id
+				join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
+				where upper(trim(allocated.serie))=upper(trim(event.serie))
+				order by recovery.closed_at desc nulls last limit 1
+			) snapshot on true
+			where event.event_type is not null
+		)
+		insert into patrimonial_asset_events
+			(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
+		select 'custody:'||id||':'||event_type,asset_identity,event_type,'STOCK_MOVEMENT',id,
+			coalesce(emitido_em,criado_em),reference_value,depreciated_value,valuation_snapshot,
+			jsonb_build_object('osNumber',os_number,'technician',technician_name,'city',city_name,'serial',serie,
+				'product',produto_nome,'clientName',parceiro_nome,'movementNumber',numero),'sistema'
+		from linked
+		on conflict(event_key) do nothing
+	`);
 	const recoveredAssets = await db.query(`with latest_recovery as (
 		select distinct on (asset_identity) asset_identity,event_type,occurred_at
 		from patrimonial_asset_events
@@ -372,7 +425,14 @@ async function reconcilePatrimonialEvents(values) {
 }
 
 async function recoveredSummary() {
-	const result = await db.query(`with latest as (
+	const result = await db.query(`with eligible_serials as (
+		select upper(trim(movement.serie)) serial_key,
+			min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at
+		from equipment_recovery_movement_allocations allocation
+		join movimentacoes_estoque movement on movement.id=allocation.movement_id
+		where nullif(trim(movement.serie),'') is not null
+		group by upper(trim(movement.serie))
+	), latest as (
 		select distinct on (upper(trim(movement.serie))) movement.*,config.valor,
 			case
 				when lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}',''))='estoque'
@@ -383,6 +443,8 @@ async function recoveredSummary() {
 				else 'UNKNOWN'
 			end custody
 		from movimentacoes_estoque movement
+		join eligible_serials eligible on eligible.serial_key=upper(trim(movement.serie))
+			and coalesce(movement.emitido_em,movement.criado_em)>=eligible.anchor_at
 		left join movimentacoes_produtos_config config on config.produto_nome=movement.produto_nome
 		where nullif(trim(movement.serie),'') is not null
 		order by upper(trim(movement.serie)),coalesce(movement.emitido_em,movement.criado_em) desc nulls last,movement.criado_em desc,movement.id desc
@@ -420,7 +482,8 @@ function summarizeDashboardDocuments(rows = [], snapshotRows = []) {
 		reconciledTechnical: months.reduce((sum, row) => sum + row.reconciledTechnical, 0),
 		difference: months.reduce((sum, row) => sum + row.difference, 0),
 		months,
-		sourceUpdatedAt: months.map((row) => row.updatedAt).filter(Boolean).sort().at(-1) || null,
+		sourceUpdatedAt: months.map((row) => row.updatedAt).filter(Boolean)
+			.sort((left, right) => new Date(left).getTime() - new Date(right).getTime()).at(-1) || null,
 	};
 }
 

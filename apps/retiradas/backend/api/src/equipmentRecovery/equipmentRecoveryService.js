@@ -1470,6 +1470,7 @@ async function listWarehouseMovements(query = {}) {
 	const where = `upper(coalesce(movement.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
 		and lower(coalesce(movement.raw_payload->>'status', '')) = 'rejeitado'
 		and ${WAREHOUSE_MOVEMENT_SQL}
+		and recovery.os_number is not null
 		and coalesce(recovery.closed_at, movement.emitido_em) >= ($1::date::timestamp at time zone '${TIME_ZONE}')
 		and coalesce(recovery.closed_at, movement.emitido_em) < (($2::date + interval '1 day')::timestamp at time zone '${TIME_ZONE}')
 		${equipmentWhere}`;
