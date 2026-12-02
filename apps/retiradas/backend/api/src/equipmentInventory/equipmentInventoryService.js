@@ -20,7 +20,7 @@ const DEFAULT_POLICIES = {
 };
 const PRIMARY_CATEGORIES = new Set(["ONT", "ONU", "ROTEADOR"]);
 const SYNC_LOCK_NAME = "retiradas_equipment_inventory_sync";
-const READ_CACHE_TTL_MS = 30000;
+const READ_CACHE_TTL_MS = 60000;
 const MARKET_REFERENCE = {
 	pattern: /THINK.*AC.*2P|ONU THINK AC 2P/i,
 	value: 229.9,
@@ -743,6 +743,9 @@ function startIncrementalSync() {
 }
 
 function startWorker() {
+	void Promise.all([loadDashboardBase(), analytics()]).catch((error) => {
+		console.error("[equipmentInventory] Falha ao preaquecer leituras:", error?.message || error);
+	});
 	if (process.env.EQUIPMENT_INVENTORY_WORKER_ENABLED !== "true" || workerTimer) return;
 	void startIncrementalSync();
 	workerTimer = setInterval(() => void startIncrementalSync(), 10 * 60 * 1000);
@@ -802,8 +805,7 @@ function filterDashboard(snapshot, query = {}) {
 	};
 }
 
-async function loadDashboardBase() {
-	if (dashboardBaseCache?.expiresAt > Date.now()) return dashboardBaseCache.snapshot;
+async function refreshDashboardBase() {
 	if (dashboardBasePromise) return dashboardBasePromise;
 	dashboardBasePromise = (async () => {
 		const row = await documents.getDocument(SNAPSHOT_PATH);
@@ -819,6 +821,14 @@ async function loadDashboardBase() {
 		return pendingSnapshot;
 	})().finally(() => { dashboardBasePromise = null; });
 	return dashboardBasePromise;
+}
+
+async function loadDashboardBase() {
+	if (dashboardBaseCache) {
+		if (dashboardBaseCache.expiresAt <= Date.now()) void refreshDashboardBase().catch(() => {});
+		return dashboardBaseCache.snapshot;
+	}
+	return refreshDashboardBase();
 }
 
 async function dashboard(query = {}) {
@@ -1186,7 +1196,14 @@ async function computeAnalytics() {
 }
 
 async function analytics() {
-	if (analyticsCache?.expiresAt > Date.now()) return analyticsCache.payload;
+	if (analyticsCache) {
+		if (analyticsCache.expiresAt <= Date.now() && !analyticsPromise) void refreshAnalytics().catch(() => {});
+		return analyticsCache.payload;
+	}
+	return refreshAnalytics();
+}
+
+async function refreshAnalytics() {
 	if (analyticsPromise) return analyticsPromise;
 	analyticsPromise = computeAnalytics().then((payload) => {
 		analyticsCache = { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS };
