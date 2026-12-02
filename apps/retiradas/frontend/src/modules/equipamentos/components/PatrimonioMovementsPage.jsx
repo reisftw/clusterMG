@@ -178,11 +178,15 @@ export default function PatrimonioMovementsPage() {
       {balance?.recoveryCoverage && (
         <section className="rounded-lg border bg-white p-4">
           <h2 className="font-bold">Cobertura das entregas no período</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-4 text-sm">
+			<p className="mt-1 text-sm text-gray-500">Movimentação importada, custódia atual e entrega confirmada são etapas diferentes.</p>
+			<div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-7 text-sm">
+			<div><span className="block text-gray-500">Movimentações importadas</span><strong>{integer.format(balance.recoveryCoverage.importedMovements || 0)}</strong></div>
             <div><span className="block text-gray-500">Entregas técnicas</span><strong>{integer.format(balance.recoveryCoverage.technicalDeliveries || 0)}</strong></div>
             <div><span className="block text-gray-500">Com valor identificado</span><strong>{integer.format(balance.recoveryCoverage.valuedDeliveries || 0)}</strong></div>
             <div><span className="block text-gray-500">Sem valor identificado</span><strong>{integer.format(balance.recoveryCoverage.withoutValue || 0)}</strong></div>
             <div><span className="block text-gray-500">Entregas em loja</span><strong>{integer.format(balance.recoveryCoverage.storeDeliveries || 0)}</strong><small className="block text-gray-500">Sem valor inventado quando não há equipamento conciliado</small></div>
+			<div><span className="block text-gray-500">Devolvidos ao estoque</span><strong>{integer.format(balance.recoveryCoverage.warehouseCustody || 0)}</strong></div>
+			<div><span className="block text-gray-500">Em custódia técnica</span><strong>{integer.format(balance.recoveryCoverage.technicianCustody || 0)}</strong></div>
           </div>
         </section>
       )}
@@ -195,9 +199,10 @@ export default function PatrimonioMovementsPage() {
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
                 <th className="p-3">Data</th>
-                <th className="p-3">Tipo</th>
+				<th className="p-3">Situação</th>
+				<th className="p-3">Cliente e equipamento</th>
                 <th className="p-3">Origem</th>
-                <th className="p-3">Identidade</th>
+				<th className="p-3">O.S. e responsável</th>
                 <th className="p-3 text-right">Referência</th>
                 <th className="p-3 text-right">Depreciado</th>
               </tr>
@@ -210,18 +215,18 @@ export default function PatrimonioMovementsPage() {
                   </td>
                   <td className="p-3 font-semibold">
                     {eventLabels[item.event_type] || item.event_type}
+					{item.event_type === "SCHEDULED" && <small className="mt-1 block max-w-48 font-normal text-amber-700">Retirada prevista; ainda não entregue ao estoque.</small>}
+					{item.event_type === "TECHNICIAN_CUSTODY" && <small className="mt-1 block max-w-48 font-normal text-blue-700">Equipamento retirado do cliente e atualmente com o técnico.</small>}
+					{item.event_type === "RECOVERED_STORE" && <small className="mt-1 block max-w-48 font-normal text-emerald-700">Devolução ao estoque da empresa confirmada.</small>}
                   </td>
+				  <td className="p-3"><strong>{item.payload?.clientName || "Cliente não identificado"}</strong><small className="mt-1 block max-w-72 text-gray-500">{item.payload?.product || "Equipamento não identificado"}</small></td>
                   <td className="p-3">
                     {sourceLabels[item.source_type] || item.source_type}
                     <div className="text-xs text-gray-500">
                       {item.source_id}
                     </div>
                   </td>
-                  <td className="p-3 font-mono text-xs">
-                    {item.payload?.osNumber ||
-                      item.payload?.clientName ||
-                      item.asset_identity}
-                  </td>
+				  <td className="p-3"><strong>{item.payload?.osNumber ? `O.S. ${item.payload.osNumber}` : "Sem O.S. conciliada"}</strong><small className="mt-1 block text-gray-500">{item.payload?.technician || "Responsável não informado"}</small><details className="mt-1 text-xs text-gray-400"><summary>Identificador técnico</summary><span className="break-all font-mono">{item.asset_identity}</span></details></td>
                   <td className="p-3 text-right">
                     {money.format(item.reference_value || 0)}
                   </td>
