@@ -401,7 +401,7 @@ async function recoveredSummary() {
 }
 
 function summarizeDashboardDocuments(rows = [], snapshotRows = []) {
-	const snapshots = new Map(snapshotRows.map((row) => [Number(row.month), number(row.total)]));
+	const snapshots = new Map(snapshotRows.map((row) => [Number(row.monthNumber), number(row.total)]));
 	const months = rows.map((row) => {
 		const month = MONTH_NUMBERS.get(row.documentId);
 		const source = row.data?.onnetSempre || row.data || {};
@@ -427,7 +427,7 @@ function summarizeDashboardDocuments(rows = [], snapshotRows = []) {
 async function deliveryControl() {
 	const [rows, snapshots] = await Promise.all([
 		documents.listDocuments({ collectionPath: "dashboard", limit: 24, offset: 0 }),
-		db.query(`select extract(month from closed_at at time zone 'America/Sao_Paulo')::int month,count(*)::int total
+		db.query(`select extract(month from closed_at at time zone 'America/Sao_Paulo')::int as "monthNumber",count(*)::int total
 			from equipment_recovery_snapshots
 			where extract(year from closed_at at time zone 'America/Sao_Paulo')=extract(year from now() at time zone 'America/Sao_Paulo')
 			group by 1 order by 1`),

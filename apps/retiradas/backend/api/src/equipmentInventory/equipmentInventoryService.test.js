@@ -86,7 +86,7 @@ test("reconciles dashboard deliveries without mixing store and technical channel
 		{ documentId: "Novembro", updatedAt: "2026-11-30T12:00:00Z", data: { onnetSempre: { rawDays: [
 			{ dia: 1, totalDia: 15, loja: 0 }, { dia: 2, totalDia: 129, loja: 32 },
 		] } } },
-	], [{ month: 11, total: 112 }]);
+	], [{ monthNumber: 11, total: 112 }]);
 	assert.equal(result.panelTotal, 144);
 	assert.equal(result.storeTotal, 32);
 	assert.equal(result.technicalTotal, 112);
