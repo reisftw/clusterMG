@@ -81,6 +81,19 @@ test("groups operational aging without inventing missing dates", () => {
 	assert.equal(__testables.agingBucket(null, now), "SEM_DATA");
 });
 
+test("reconciles dashboard deliveries without mixing store and technical channels", () => {
+	const result = __testables.summarizeDashboardDocuments([
+		{ documentId: "Novembro", updatedAt: "2026-11-30T12:00:00Z", data: { onnetSempre: { rawDays: [
+			{ dia: 1, totalDia: 15, loja: 0 }, { dia: 2, totalDia: 129, loja: 32 },
+		] } } },
+	], [{ month: 11, total: 112 }]);
+	assert.equal(result.panelTotal, 144);
+	assert.equal(result.storeTotal, 32);
+	assert.equal(result.technicalTotal, 112);
+	assert.equal(result.reconciledTechnical, 112);
+	assert.equal(result.difference, 0);
+});
+
 test("distributed sync lock skips a concurrent worker and always releases the connection", async () => {
 	let released = false;
 	let taskCalled = false;

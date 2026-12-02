@@ -27,6 +27,11 @@ const MARKET_REFERENCE = {
 	url: "https://lista.mercadolivre.com.br/onu-wifi",
 	label: "Referencia de mercado para ONU Wi-Fi Think AC1200",
 };
+const MONTH_NUMBERS = new Map([
+	["Janeiro", 1], ["Fevereiro", 2], ["Marco", 3], ["Março", 3], ["Abril", 4],
+	["Maio", 5], ["Junho", 6], ["Julho", 7], ["Agosto", 8], ["Setembro", 9],
+	["Outubro", 10], ["Novembro", 11], ["Dezembro", 12],
+]);
 
 let running = null;
 let status = { state: "NEVER_RUN" };
@@ -283,8 +288,13 @@ async function reconcilePatrimonialEvents(values) {
 	if (Date.now() - eventsReconciledAt < 60000) return;
 	await db.query(`update patrimonial_asset_events set event_type='TECHNICIAN_CUSTODY'
 		where source_type='EQUIPMENT_RECOVERY' and event_type='RECOVERED_TECHNICIAN'`);
+	await db.query(`delete from patrimonial_asset_events event
+		using movimentacoes_estoque movement
+		where event.source_type='STOCK_MOVEMENT' and event.source_id=movement.id
+		  and lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))<>'estoque'
+		  and upper(coalesce(movement.observacao_raw,'')) not like '%RETORNO AO ESTOQUE%'`);
 	await db.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
-		where asset.status='RECOVERED_TECHNICIAN'
+		where asset.status in ('RECOVERED_TECHNICIAN','RECOVERED_STORE','RECOVERED')
 		  and not exists(select 1 from patrimonial_asset_events event where event.asset_identity=asset.asset_identity
 		    and event.event_type='RECOVERED_STORE')`);
 	const storeRows = await db.query(`
@@ -327,9 +337,7 @@ async function reconcilePatrimonialEvents(values) {
 		join unique_assets matched on matched.service_id=s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'
 		join movimentacoes_estoque movement on movement.id=s.movement_id
 		where s.return_status='MATCHED'
-		  and (upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
-		    and lower(coalesce(movement.raw_payload->>'status',''))='rejeitado'
-		    or lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
+		  and (lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
 		    or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%')
 		on conflict(event_key) do nothing
 	`);
@@ -364,22 +372,67 @@ async function reconcilePatrimonialEvents(values) {
 }
 
 async function recoveredSummary() {
-	const result = await db.query(`
-		select count(*)::int total,
-		       count(*)::int store_total,
-		       0::int technician_total,
-		       coalesce(sum(config.valor),0)::numeric reference_value,
-		       coalesce(sum(config.valor),0)::numeric depreciated_value,
-		       max(coalesce(movement.emitido_em,movement.criado_em)) last_recovery_at
+	const result = await db.query(`with latest as (
+		select distinct on (upper(trim(movement.serie))) movement.*,config.valor,
+			case
+				when lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}',''))='estoque'
+				  or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%' then 'STORE'
+				when lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}',''))='tecnico'
+				  or upper(coalesce(movement.observacao_raw,'')) like '%OPERACAO: RETIRADA%'
+				  or upper(coalesce(movement.observacao_raw,'')) like '%OPERAÇÃO: RETIRADA%' then 'TECHNICIAN'
+				else 'UNKNOWN'
+			end custody
 		from movimentacoes_estoque movement
 		left join movimentacoes_produtos_config config on config.produto_nome=movement.produto_nome
-		where upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
-		  and lower(coalesce(movement.raw_payload->>'status',''))='rejeitado'
-	`);
+		where nullif(trim(movement.serie),'') is not null
+		order by upper(trim(movement.serie)),coalesce(movement.emitido_em,movement.criado_em) desc nulls last,movement.criado_em desc,movement.id desc
+	)
+	select count(*) filter(where custody in ('STORE','TECHNICIAN'))::int total,
+	       count(*) filter(where custody='STORE')::int store_total,
+	       count(*) filter(where custody='TECHNICIAN')::int technician_total,
+	       coalesce(sum(valor) filter(where custody='STORE'),0)::numeric reference_value,
+	       coalesce(sum(valor) filter(where custody='STORE'),0)::numeric depreciated_value,
+	       max(coalesce(emitido_em,criado_em)) filter(where custody='STORE') last_recovery_at
+	from latest`);
 	return {
 		total: number(result.rows[0]?.total), storeTotal: number(result.rows[0]?.store_total), technicianTotal: number(result.rows[0]?.technician_total),
 		referenceValue: number(result.rows[0]?.reference_value), depreciatedValue: number(result.rows[0]?.depreciated_value), lastRecoveryAt: result.rows[0]?.last_recovery_at || null,
 	};
+}
+
+function summarizeDashboardDocuments(rows = [], snapshotRows = []) {
+	const snapshots = new Map(snapshotRows.map((row) => [Number(row.month), number(row.total)]));
+	const months = rows.map((row) => {
+		const month = MONTH_NUMBERS.get(row.documentId);
+		const source = row.data?.onnetSempre || row.data || {};
+		const days = Array.isArray(source.rawDays) ? source.rawDays : [];
+		const panelTotal = days.reduce((sum, day) => sum + number(day.totalDia), 0);
+		const storeTotal = days.reduce((sum, day) => sum + number(day.loja), 0);
+		const technicalTotal = panelTotal - storeTotal;
+		const reconciledTechnical = snapshots.get(month) || 0;
+		return { month, name: row.documentId, panelTotal, storeTotal, technicalTotal, reconciledTechnical,
+			difference: reconciledTechnical - technicalTotal, updatedAt: row.updatedAt || source.updatedAt || null };
+	}).filter((row) => row.month).sort((left, right) => left.month - right.month);
+	return {
+		panelTotal: months.reduce((sum, row) => sum + row.panelTotal, 0),
+		storeTotal: months.reduce((sum, row) => sum + row.storeTotal, 0),
+		technicalTotal: months.reduce((sum, row) => sum + row.technicalTotal, 0),
+		reconciledTechnical: months.reduce((sum, row) => sum + row.reconciledTechnical, 0),
+		difference: months.reduce((sum, row) => sum + row.difference, 0),
+		months,
+		sourceUpdatedAt: months.map((row) => row.updatedAt).filter(Boolean).sort().at(-1) || null,
+	};
+}
+
+async function deliveryControl() {
+	const [rows, snapshots] = await Promise.all([
+		documents.listDocuments({ collectionPath: "dashboard", limit: 24, offset: 0 }),
+		db.query(`select extract(month from closed_at at time zone 'America/Sao_Paulo')::int month,count(*)::int total
+			from equipment_recovery_snapshots
+			where extract(year from closed_at at time zone 'America/Sao_Paulo')=extract(year from now() at time zone 'America/Sao_Paulo')
+			group by 1 order by 1`),
+	]);
+	return summarizeDashboardDocuments(rows, snapshots.rows);
 }
 
 async function removeRecoveredStoreAssets(snapshot) {
@@ -849,8 +902,8 @@ function dashboardCacheKey(query = {}) {
 
 async function refreshDashboard(query, cacheKey) {
 	if (dashboardResultPromises.has(cacheKey)) return dashboardResultPromises.get(cacheKey);
-	const promise = Promise.all([loadDashboardBase(), recoveredSummary(), queueSummary()]).then(([snapshot, recovered, queue]) => {
-		const payload = { ...filterDashboard(snapshot, query), recovered, queue, sync: status };
+	const promise = Promise.all([loadDashboardBase(), recoveredSummary(), queueSummary(), deliveryControl()]).then(([snapshot, recovered, queue, deliveries]) => {
+		const payload = { ...filterDashboard(snapshot, query), recovered, queue, deliveries, sync: status };
 		dashboardResultCache.set(cacheKey, { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS });
 		return payload;
 	}).finally(() => { dashboardResultPromises.delete(cacheKey); });
@@ -1207,19 +1260,19 @@ async function computeAnalytics() {
 		count(*) filter(where technology='AX')::int ax,count(*) filter(where technology='AC')::int ac,
 		count(*) filter(where technology='FAST')::int fast,count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown
 		from patrimonial_assets where ${base} group by 1 order by current_value desc`);
-	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, statusRows] = await Promise.all([
+	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, deliveries, statusRows] = await Promise.all([
 		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
 			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
 			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where order_opened_at is null)::int without_age,
 			count(*) filter(where regional is null or regional='' or regional='Sem Regional')::int without_regional,
 			count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown from patrimonial_assets where ${base}`),
 		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
-		recoveredSummary(), queueSummary(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
+		recoveredSummary(), queueSummary(), deliveryControl(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
 			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
 	]);
 	const normalizeRows = (result) => result.rows.map((row) => ({ ...row, referenceValue:number(row.reference_value), currentValue:number(row.current_value) }));
 	const summaryRow = summaryResult.rows[0] || {};
-	const payload={ generatedAt:new Date().toISOString(), source:"patrimonial_assets", summary:{ equipment:number(summaryRow.equipment),clients:number(summaryRow.clients),referenceValue:number(summaryRow.reference_value),currentValue:number(summaryRow.current_value),withoutValue:number(summaryRow.without_value),withoutAge:number(summaryRow.without_age),withoutRegional:number(summaryRow.without_regional),unknown:number(summaryRow.unknown)}, technologies:normalizeRows(technologiesResult),categories:normalizeRows(categoriesResult),regionals:normalizeRows(regionalsResult),cities:normalizeRows(citiesResult),neighborhoods:normalizeRows(neighborhoodsResult),aging:normalizeRows(agingResult),recovery,queue };
+	const payload={ generatedAt:new Date().toISOString(), source:"patrimonial_assets", summary:{ equipment:number(summaryRow.equipment),clients:number(summaryRow.clients),referenceValue:number(summaryRow.reference_value),currentValue:number(summaryRow.current_value),withoutValue:number(summaryRow.without_value),withoutAge:number(summaryRow.without_age),withoutRegional:number(summaryRow.without_regional),unknown:number(summaryRow.unknown)}, technologies:normalizeRows(technologiesResult),categories:normalizeRows(categoriesResult),regionals:normalizeRows(regionalsResult),cities:normalizeRows(citiesResult),neighborhoods:normalizeRows(neighborhoodsResult),aging:normalizeRows(agingResult),recovery,queue,deliveries };
 	payload.portfolioStatus = Object.fromEntries(statusRows.rows.map((row)=>[row.status,{equipment:row.equipment,referenceValue:number(row.reference_value),currentValue:number(row.current_value)}]));
 	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
 	return payload;
@@ -1377,4 +1430,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, technicalProfile, withDistributedSyncLock } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };

@@ -1031,8 +1031,6 @@ const RECOVERY_CUSTODY_CTE = `with latest_movement_state as (
 	select distinct on (upper(trim(m.serie)))
 		upper(trim(m.serie)) as serial_key,
 		case
-			when upper(coalesce(m.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
-			  and lower(coalesce(m.raw_payload->>'status', '')) = 'rejeitado' then 'WAREHOUSE'
 			when lower(coalesce(m.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'estoque' then 'WAREHOUSE'
 			when lower(coalesce(m.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'tecnico' then 'TECHNICIAN_BAG'
 			when upper(coalesce(m.observacao_raw, '')) like '%RETORNO AO ESTOQUE%' then 'WAREHOUSE'
@@ -1416,8 +1414,14 @@ async function listPending(query = {}) {
 }
 
 function mapWarehouseMovement(row = {}) {
-	const raw = row.raw_payload || {};
-	const clientId = cleanText(raw.clientId);
+	const recoveryRaw = row.recovery_raw_snapshot || {};
+	const recoveryExcerpt = recoveryRaw.rawExcerpt || recoveryRaw.raw_excerpt || {};
+	const clientId = cleanText(
+		recoveryExcerpt.id_cliente ||
+			recoveryExcerpt.cliente?.id_cliente ||
+			recoveryExcerpt.cliente_servico?.id_cliente ||
+			recoveryExcerpt.cliente_servico?.cliente?.id_cliente,
+	);
 	return {
 		id: `movement:${row.id}`,
 		osNumber: row.recovery_os_number || row.os_numero || "Sem O.S. conciliada",
@@ -1440,6 +1444,19 @@ function mapWarehouseMovement(row = {}) {
 	};
 }
 
+function movementCustody(row = {}) {
+	const destination = cleanText(row.raw_payload?.item?.estoque_local_destino?.prefixo).toLowerCase();
+	const observation = cleanText(row.observacao_raw).toUpperCase();
+	if (destination === "estoque" || observation.includes("RETORNO AO ESTOQUE")) return "WAREHOUSE";
+	if (destination === "tecnico" || observation.includes("OPERACAO: RETIRADA") || observation.includes("OPERAÇÃO: RETIRADA")) return "TECHNICIAN_BAG";
+	return "UNKNOWN";
+}
+
+const WAREHOUSE_MOVEMENT_SQL = `(
+	lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'estoque'
+	or upper(coalesce(movement.observacao_raw, '')) like '%RETORNO AO ESTOQUE%'
+)`;
+
 async function listWarehouseMovements(query = {}) {
 	const page = normalizePage(query.page);
 	const limit = normalizeLimit(query.limit, 20);
@@ -1452,12 +1469,13 @@ async function listWarehouseMovements(query = {}) {
 		: "";
 	const where = `upper(coalesce(movement.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
 		and lower(coalesce(movement.raw_payload->>'status', '')) = 'rejeitado'
+		and ${WAREHOUSE_MOVEMENT_SQL}
 		and coalesce(recovery.closed_at, movement.emitido_em) >= ($1::date::timestamp at time zone '${TIME_ZONE}')
 		and coalesce(recovery.closed_at, movement.emitido_em) < (($2::date + interval '1 day')::timestamp at time zone '${TIME_ZONE}')
 		${equipmentWhere}`;
 	const joins = `left join movimentacoes_produtos_config config on config.produto_nome = movement.produto_nome
 		left join lateral (
-			select snapshot.closed_at, snapshot.os_number
+			select snapshot.closed_at, snapshot.os_number, snapshot.raw_snapshot
 			from equipment_recovery_movement_allocations allocation
 			join equipment_recovery_snapshots snapshot on snapshot.id = allocation.recovery_id
 			where allocation.movement_id = movement.id
@@ -1473,7 +1491,8 @@ async function listWarehouseMovements(query = {}) {
 	);
 	const rowsResult = await db.query(
 		`select movement.*, config.categoria as equipment_type, config.valor as configured_value,
-			recovery.closed_at as recovery_closed_at, recovery.os_number as recovery_os_number
+			recovery.closed_at as recovery_closed_at, recovery.os_number as recovery_os_number,
+			recovery.raw_snapshot as recovery_raw_snapshot
 		 from movimentacoes_estoque movement
 		 ${joins}
 		 where ${where}
@@ -1611,6 +1630,7 @@ module.exports = {
 		buildMovementIndex,
 		findMovementMatch,
 		mapWarehouseMovement,
+		movementCustody,
 		movementQuantity,
 		movementDestinationTechnician,
 		movementTechnician,
