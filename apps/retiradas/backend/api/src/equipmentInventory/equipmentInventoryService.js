@@ -35,6 +35,8 @@ let incrementalRunning = null;
 let workerTimer = null;
 let dashboardBaseCache = null;
 let dashboardBasePromise = null;
+const dashboardResultCache = new Map();
+const dashboardResultPromises = new Map();
 let analyticsCache = null;
 let analyticsPromise = null;
 
@@ -513,6 +515,7 @@ async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
 	await persistAssets(data);
 	dashboardBaseCache = null;
+	dashboardResultCache.clear();
 	analyticsCache = null;
 	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
@@ -743,7 +746,7 @@ function startIncrementalSync() {
 }
 
 function startWorker() {
-	void Promise.all([loadDashboardBase(), analytics()]).catch((error) => {
+	void Promise.all([dashboard({ page: 1, pageSize: 25 }), analytics()]).catch((error) => {
 		console.error("[equipmentInventory] Falha ao preaquecer leituras:", error?.message || error);
 	});
 	if (process.env.EQUIPMENT_INVENTORY_WORKER_ENABLED !== "true" || workerTimer) return;
@@ -831,11 +834,38 @@ async function loadDashboardBase() {
 	return refreshDashboardBase();
 }
 
+function dashboardCacheKey(query = {}) {
+	return JSON.stringify({
+		search: String(query.search || "").trim().toLowerCase(),
+		category: String(query.category || "").trim().toUpperCase(),
+		technology: String(query.technology || "").trim().toUpperCase(),
+		regional: String(query.regional || "").trim().toLowerCase(),
+		city: String(query.city || "").trim().toLowerCase(),
+		includeComplementary: String(query.includeComplementary || "false") === "true",
+		page: Math.max(Number.parseInt(query.page, 10) || 1, 1),
+		pageSize: Math.min(Math.max(Number.parseInt(query.pageSize, 10) || 12, 6), 100),
+	});
+}
+
+async function refreshDashboard(query, cacheKey) {
+	if (dashboardResultPromises.has(cacheKey)) return dashboardResultPromises.get(cacheKey);
+	const promise = Promise.all([loadDashboardBase(), recoveredSummary(), queueSummary()]).then(([snapshot, recovered, queue]) => {
+		const payload = { ...filterDashboard(snapshot, query), recovered, queue, sync: status };
+		dashboardResultCache.set(cacheKey, { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS });
+		return payload;
+	}).finally(() => { dashboardResultPromises.delete(cacheKey); });
+	dashboardResultPromises.set(cacheKey, promise);
+	return promise;
+}
+
 async function dashboard(query = {}) {
-	const [snapshot, recovered, queue] = await Promise.all([
-		loadDashboardBase(), recoveredSummary(), queueSummary(),
-	]);
-	return { ...filterDashboard(snapshot, query), recovered, queue, sync: status };
+	const cacheKey = dashboardCacheKey(query);
+	const cached = dashboardResultCache.get(cacheKey);
+	if (cached) {
+		if (cached.expiresAt <= Date.now()) void refreshDashboard(query, cacheKey).catch(() => {});
+		return cached.payload;
+	}
+	return refreshDashboard(query, cacheKey);
 }
 
 async function saveValue(key, input, user) {
