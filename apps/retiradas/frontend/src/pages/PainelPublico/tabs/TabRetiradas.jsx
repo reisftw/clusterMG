@@ -963,7 +963,7 @@ function SectionHeading({ eyebrow, title, action }) {
 	);
 }
 
-function OperationalHealth({ summary }) {
+function OperationalHealth({ summary, celebrateGoal = false }) {
 	const progress = clampPercent(summary?.pctMeta);
 
 	return (
@@ -998,6 +998,18 @@ function OperationalHealth({ summary }) {
 					tone={summary?.projectedGap >= 0 ? "ok" : "danger"}
 				/>
 			</div>
+			{celebrateGoal ? (
+				<div className="retiradas-goal-celebration" role="status">
+					<img
+						src="/retorninho-xmas-gift.webp"
+						alt="Retorninho comemorando a meta batida"
+					/>
+					<div>
+						<strong>Meta batida!</strong>
+						<p>Obrigado a todos pelo resultado de Sempre e Onnet.</p>
+					</div>
+				</div>
+			) : null}
 		</section>
 	);
 }
@@ -1612,7 +1624,14 @@ export default function TabRetiradas({
 			</section>
 
 			<div className="retiradas-focus-grid">
-				<OperationalHealth summary={executiveSummary} />
+				<OperationalHealth
+					summary={executiveSummary}
+					celebrateGoal={
+						dataSource === "onnetSempre" &&
+						executiveSummary.meta > 0 &&
+						executiveSummary.realizado >= executiveSummary.meta
+					}
+				/>
 
 				<section className="card retiradas-evolution-card">
 					<SectionHeading
