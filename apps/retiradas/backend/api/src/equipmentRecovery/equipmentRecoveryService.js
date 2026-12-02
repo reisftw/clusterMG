@@ -675,6 +675,12 @@ async function applyMovementMatches(snapshots) {
 	let probable = 0;
 	const updates = [];
 	const allocations = [];
+	for (let offset = 0; offset < snapshots.length; offset += 1000) {
+		await db.query(
+			"delete from equipment_recovery_movement_allocations where recovery_id=any($1::uuid[])",
+			[snapshots.slice(offset, offset + 1000).map((snapshot) => snapshot.id)],
+		);
+	}
 	for (const snapshot of snapshots) {
 		const match = findMovementMatch(snapshot, movementIndex);
 		if (!match) {
