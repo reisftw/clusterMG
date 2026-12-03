@@ -1420,7 +1420,7 @@ async function computeAnalytics() {
 		count(*) filter(where technology='AX')::int ax,count(*) filter(where technology='AC')::int ac,
 		count(*) filter(where technology='FAST')::int fast,count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown
 		from patrimonial_assets where ${base} group by 1 order by current_value desc`);
-	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, deliveries, statusRows] = await Promise.all([
+	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, deliveries, statusRows, recoveryPeriodsResult] = await Promise.all([
 		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
 			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
 			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where order_opened_at is null)::int without_age,
@@ -1429,13 +1429,30 @@ async function computeAnalytics() {
 		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
 		recoveredSummary(), queueSummary(), deliveryControl(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
 			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
+		db.query(`select
+			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo'))::int week_quantity,
+			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo')), 0)::numeric week_value,
+			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo'))::int month_quantity,
+			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo')), 0)::numeric month_value,
+			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo'))::int year_quantity,
+			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo')), 0)::numeric year_value
+			from patrimonial_asset_events where event_type='RECOVERED_STORE'`),
 	]);
 	const normalizeRows = (result) => result.rows.map((row) => ({ ...row, referenceValue:number(row.reference_value), currentValue:number(row.current_value) }));
 	const summaryRow = summaryResult.rows[0] || {};
-	const payload={ generatedAt:new Date().toISOString(), source:"patrimonial_assets", summary:{ equipment:number(summaryRow.equipment),clients:number(summaryRow.clients),referenceValue:number(summaryRow.reference_value),currentValue:number(summaryRow.current_value),withoutValue:number(summaryRow.without_value),withoutAge:number(summaryRow.without_age),withoutRegional:number(summaryRow.without_regional),unknown:number(summaryRow.unknown)}, technologies:normalizeRows(technologiesResult),categories:normalizeRows(categoriesResult),regionals:normalizeRows(regionalsResult),cities:normalizeRows(citiesResult),neighborhoods:normalizeRows(neighborhoodsResult),aging:normalizeRows(agingResult),recovery,queue,deliveries };
+	const recoveryPeriods = normalizeRecoveryPeriods(recoveryPeriodsResult.rows[0]);
+	const payload={ generatedAt:new Date().toISOString(), source:"patrimonial_assets", summary:{ equipment:number(summaryRow.equipment),clients:number(summaryRow.clients),referenceValue:number(summaryRow.reference_value),currentValue:number(summaryRow.current_value),withoutValue:number(summaryRow.without_value),withoutAge:number(summaryRow.without_age),withoutRegional:number(summaryRow.without_regional),unknown:number(summaryRow.unknown)}, technologies:normalizeRows(technologiesResult),categories:normalizeRows(categoriesResult),regionals:normalizeRows(regionalsResult),cities:normalizeRows(citiesResult),neighborhoods:normalizeRows(neighborhoodsResult),aging:normalizeRows(agingResult),recovery:{...recovery,periods:recoveryPeriods},queue,deliveries };
 	payload.portfolioStatus = Object.fromEntries(statusRows.rows.map((row)=>[row.status,{equipment:row.equipment,referenceValue:number(row.reference_value),currentValue:number(row.current_value)}]));
 	await db.query(`insert into patrimonial_daily_snapshots(snapshot_date,payload,created_at) values((now() at time zone 'America/Sao_Paulo')::date,$1::jsonb,now()) on conflict(snapshot_date) do update set payload=excluded.payload,created_at=excluded.created_at`,[JSON.stringify(payload)]);
 	return payload;
+}
+
+function normalizeRecoveryPeriods(row = {}) {
+	return {
+		week: { quantity: number(row.week_quantity), value: number(row.week_value) },
+		month: { quantity: number(row.month_quantity), value: number(row.month_value) },
+		year: { quantity: number(row.year_quantity), value: number(row.year_value) },
+	};
 }
 
 async function analytics() {
@@ -1604,4 +1621,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };
+module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, normalizeRecoveryPeriods, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };

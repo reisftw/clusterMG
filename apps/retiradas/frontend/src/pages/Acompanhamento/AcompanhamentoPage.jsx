@@ -181,6 +181,11 @@ const DEFAULT_CONFIG = {
 		intervalMinutes: 30,
 		durationSeconds: 12,
 	},
+	patrimonioShowcase: {
+		enabled: true,
+		intervalMinutes: 60,
+		durationSeconds: 15,
+	},
 	appointmentNotice: {
 		durationSeconds: 20,
 		sound: "christmas",
@@ -620,6 +625,14 @@ function formatNumber(value) {
 	return Number(value || 0).toLocaleString("pt-BR");
 }
 
+function formatCurrency(value) {
+	return new Intl.NumberFormat("pt-BR", {
+		style: "currency",
+		currency: "BRL",
+		maximumFractionDigits: 0,
+	}).format(Number(value || 0));
+}
+
 function getHorarioSortValue(horario) {
 	const text = String(horario || "").trim().toLowerCase();
 	const match = text.match(/^(\d{1,2})(?:h|:)?(\d{2})?/);
@@ -918,6 +931,44 @@ function MetaShowcaseModal({ tiles, statusOverride, onClose }) {
 						</KpiTile>
 					))}
 				</div>
+			</section>
+		</div>
+	);
+}
+
+function PatrimonioShowcaseModal({ data, onClose }) {
+	const periods = data?.recovery?.periods || {};
+	const pending = data?.portfolioStatus?.PENDING || {};
+	const pendingValue = pending.currentValue || pending.referenceValue || 0;
+	const cards = [
+		{ label: "Recolhido na semana", ...periods.week },
+		{ label: "Recolhido no mês", ...periods.month },
+		{ label: "Recolhido no ano", ...periods.year },
+	];
+	return (
+		<div className="acomp-patrimonio-showcase-overlay" role="dialog" aria-modal="true">
+			<section className="acomp-patrimonio-showcase-card">
+				<div className="acomp-money-rain" aria-hidden="true">
+					{Array.from({ length: 14 }, (_, index) => <span key={index}>R$</span>)}
+				</div>
+				<button type="button" onClick={onClose} aria-label="Fechar destaque patrimonial"><X size={22} /></button>
+				<div className="acomp-patrimonio-showcase-copy">
+					<span>GESTÃO PATRIMONIAL</span>
+					<h2>DINHEIRO RECUPERADO PELA OPERAÇÃO</h2>
+					<div className="acomp-patrimonio-pending-value">
+						<small>Patrimônio parado em O.S. abertas</small>
+						<strong>{formatCurrency(pendingValue)}</strong>
+						<p>{formatNumber(pending.equipment)} equipamentos aguardando recuperação</p>
+					</div>
+					<div className="acomp-patrimonio-periods">
+						{cards.map((item) => <article key={item.label}>
+							<span>{item.label}</span>
+							<strong>{formatCurrency(item.value)}</strong>
+							<small>{formatNumber(item.quantity)} equipamento(s) devolvido(s) ao estoque</small>
+						</article>)}
+					</div>
+				</div>
+				<img className="acomp-patrimonio-showcase-mascot" src="/brand/retorninho/retorninho-patrimonio-dinheiro.png" alt="Retorninho com equipamentos e dinheiro recuperado" />
 			</section>
 		</div>
 	);
@@ -1233,6 +1284,7 @@ function InsightTicker({ insights }) {
 const CONFIG_SECTION_DEFAULTS = {
 	ads: DEFAULT_CONFIG.ads,
 	metaShowcase: DEFAULT_CONFIG.metaShowcase,
+	patrimonioShowcase: DEFAULT_CONFIG.patrimonioShowcase,
 	appointmentNotice: DEFAULT_CONFIG.appointmentNotice,
 	festive: DEFAULT_CONFIG.festive,
 };
@@ -1507,6 +1559,23 @@ function MetaShowcaseConfig({ config, onUpdate, onTestMeta }) {
 	);
 }
 
+function PatrimonioShowcaseConfig({ config, onUpdate, onTest }) {
+	const enabled = Boolean(config.patrimonioShowcase?.enabled);
+	return <section className="acomp-config-ads acomp-config-patrimonio-showcase">
+		<div className="acomp-config-ads-header">
+			<div><span>Destaque automático</span><h3>Resumo patrimonial</h3></div>
+			<button type="button" onClick={() => onUpdate({ enabled: !enabled })} className={`acomp-config-toggle acomp-config-ad-switch ${enabled ? "is-on" : ""}`}>
+				<Wallet size={16} /><span>{enabled ? "Exibição ligada" : "Exibição desligada"}</span><strong>{enabled ? "ON" : "OFF"}</strong>
+			</button>
+		</div>
+		<div className="acomp-config-time-grid">
+			<label>Intervalo em minutos<input type="number" min="5" max="240" value={editableNumber(config.patrimonioShowcase?.intervalMinutes, 60)} onChange={(event) => onUpdate({ intervalMinutes: event.target.value })} onBlur={(event) => onUpdate({ intervalMinutes: clampNumber(event.target.value, 5, 240, 60) })} /></label>
+			<label>Tempo na tela em segundos<input type="number" min="5" max="120" value={editableNumber(config.patrimonioShowcase?.durationSeconds, 15)} onChange={(event) => onUpdate({ durationSeconds: event.target.value })} onBlur={(event) => onUpdate({ durationSeconds: clampNumber(event.target.value, 5, 120, 15) })} /></label>
+		</div>
+		<div className="acomp-meta-test-row"><button type="button" className="is-ok" onClick={onTest}><Wallet size={17} />Testar resumo patrimonial</button></div>
+	</section>;
+}
+
 function AdsConfig({
 	config,
 	adsImages,
@@ -1771,6 +1840,7 @@ function ConfigPanel({
 	onClose,
 	onTestAd,
 	onTestMeta,
+	onTestPatrimonio,
 	onTestFestive,
 	onTestGrinch,
 	onUploadImages,
@@ -1862,6 +1932,11 @@ function ConfigPanel({
 					config={config}
 					onUpdate={updateSection("metaShowcase")}
 					onTestMeta={onTestMeta}
+				/>
+				<PatrimonioShowcaseConfig
+					config={config}
+					onUpdate={updateSection("patrimonioShowcase")}
+					onTest={closeAfter(onTestPatrimonio)}
 				/>
 				<AdsConfig
 					config={config}
@@ -2168,20 +2243,14 @@ function FinesPanel({ data, isChristmas }) {
 	);
 }
 
-function PatrimonioOperationsPanel() {
-	const [data, setData] = useState(null);
-	useEffect(() => {
-		let active = true;
-		const load = () => buscarAnalyticsPatrimonial().then((result) => { if (active) setData(result); }).catch(() => {});
-		void load();
-		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], load);
-		return () => { active = false; unsubscribe?.(); };
-	}, []);
+function PatrimonioOperationsPanel({ data }) {
 	if (!data) return null;
+	const pending = data.portfolioStatus?.PENDING || {};
+	const pendingValue = pending.currentValue || pending.referenceValue || 0;
 	return <a className="acomp-panel acomp-patrimonio-panel" href="/estoque/patrimonio">
 		<div className="acomp-panel-title"><Wallet size={17} /><h2>PATRIMÔNIO PENDENTE</h2></div>
-		<strong>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(data.summary?.currentValue || 0)}</strong>
-		<small>{new Intl.NumberFormat("pt-BR").format(data.summary?.equipment || 0)} equipamento(s) · {new Intl.NumberFormat("pt-BR").format(data.summary?.clients || 0)} cliente(s)</small>
+		<strong>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(pendingValue)}</strong>
+		<small>{new Intl.NumberFormat("pt-BR").format(pending.equipment || 0)} equipamento(s) aguardando recuperação</small>
 	</a>;
 }
 
@@ -2764,6 +2833,7 @@ function AcompanhamentoMainGrid({
 	diarioBoardData,
 	festiveTheme,
 	sections,
+	patrimonioData,
 }) {
 	const isChristmas = festiveTheme === "christmas";
 	const activeOpenCities = Array.isArray(operationalSummary?.topActiveOpenCities)
@@ -2812,7 +2882,7 @@ function AcompanhamentoMainGrid({
 					<AgendaPanel eventos={dashboard.eventosAgenda} />
 					<DailyCancellationsPanel data={operationalSummary?.dailyCancellations} />
 					<FinesPanel data={diarioBoardData} isChristmas={isChristmas} />
-					<PatrimonioOperationsPanel />
+					<PatrimonioOperationsPanel data={patrimonioData} />
 				</div>
 			) : null}
 			{sections.entregasDiarias ? (
@@ -2899,6 +2969,9 @@ function AcompanhamentoModals({
 	configOpen,
 	dashboard,
 	metaShowcase,
+	patrimonioData,
+	patrimonioShowcase,
+	closePatrimonioShowcase,
 	onCloseConfig,
 	onTestAppointmentSound,
 	panelConfig,
@@ -2908,6 +2981,7 @@ function AcompanhamentoModals({
 	showFestiveNow,
 	showGrinchNow,
 	showMetaShowcase,
+	showPatrimonioShowcase,
 }) {
 	return (
 		<>
@@ -2921,6 +2995,7 @@ function AcompanhamentoModals({
 						showMetaShowcase(status);
 						onCloseConfig();
 					}}
+					onTestPatrimonio={showPatrimonioShowcase}
 					onTestFestive={showFestiveNow}
 					onTestGrinch={showGrinchNow}
 					onUploadImages={(images) =>
@@ -2942,6 +3017,7 @@ function AcompanhamentoModals({
 					onClose={closeMetaShowcase}
 				/>
 			) : null}
+			{patrimonioShowcase && patrimonioData ? <PatrimonioShowcaseModal data={patrimonioData} onClose={closePatrimonioShowcase} /> : null}
 			<AppointmentRealtimeModal appointments={appointmentNoticeItems} />
 			<RealtimeUpdateModal notice={realtimeNotice} />
 		</>
@@ -3028,6 +3104,8 @@ export default function AcompanhamentoPage() {
 	const [cloudConfigReady, setCloudConfigReady] = useState(false);
 	const [activeAdIndex, setActiveAdIndex] = useState(null);
 	const [metaShowcase, setMetaShowcase] = useState(null);
+	const [patrimonioData, setPatrimonioData] = useState(null);
+	const [patrimonioShowcase, setPatrimonioShowcase] = useState(false);
 	const [realtimeNotice, setRealtimeNotice] = useState(null);
 	const [appointmentNoticeItems, setAppointmentNoticeItems] = useState([]);
 	const [festiveFlightKey, setFestiveFlightKey] = useState(0);
@@ -3038,6 +3116,7 @@ export default function AcompanhamentoPage() {
 	const nextGrinchSideRef = useRef(0);
 	const adHideTimerRef = useRef(null);
 	const metaHideTimerRef = useRef(null);
+	const patrimonioHideTimerRef = useRef(null);
 	const festiveFlightTimerRef = useRef(null);
 	const realtimeNoticeTimerRef = useRef(null);
 	const realtimeNoticeDelayRef = useRef(null);
@@ -3076,6 +3155,13 @@ export default function AcompanhamentoPage() {
 	useEffect(() => {
 		operationalSummaryRef.current = operationalSummary;
 	}, [operationalSummary]);
+	useEffect(() => {
+		let active = true;
+		const load = () => buscarAnalyticsPatrimonial().then((result) => { if (active) setPatrimonioData(result); }).catch(() => {});
+		void load();
+		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], load, { debounceMs: 800 });
+		return () => { active = false; unsubscribe?.(); };
+	}, []);
 	useEffect(() => {
 		diarioBoardDataRef.current = diarioBoardData;
 	}, [diarioBoardData]);
@@ -3451,6 +3537,10 @@ export default function AcompanhamentoPage() {
 					metaShowcase: {
 						...DEFAULT_CONFIG.metaShowcase,
 						...(stored.metaShowcase || {}),
+					},
+					patrimonioShowcase: {
+						...DEFAULT_CONFIG.patrimonioShowcase,
+						...(stored.patrimonioShowcase || {}),
 					},
 					appointmentNotice: {
 						...DEFAULT_CONFIG.appointmentNotice,
@@ -3851,6 +3941,26 @@ export default function AcompanhamentoPage() {
 		}
 	}, []);
 
+	const showPatrimonioShowcase = useCallback(() => {
+		if (!patrimonioData) return false;
+		const config = { ...DEFAULT_CONFIG.patrimonioShowcase, ...(panelConfig.patrimonioShowcase || {}) };
+		setPatrimonioShowcase(true);
+		if (patrimonioHideTimerRef.current) window.clearTimeout(patrimonioHideTimerRef.current);
+		patrimonioHideTimerRef.current = window.setTimeout(() => {
+			setPatrimonioShowcase(false);
+			patrimonioHideTimerRef.current = null;
+		}, clampNumber(config.durationSeconds, 5, 120, 15) * 1000);
+		return true;
+	}, [panelConfig.patrimonioShowcase, patrimonioData]);
+
+	const closePatrimonioShowcase = useCallback(() => {
+		setPatrimonioShowcase(false);
+		if (patrimonioHideTimerRef.current) {
+			window.clearTimeout(patrimonioHideTimerRef.current);
+			patrimonioHideTimerRef.current = null;
+		}
+	}, []);
+
 	useEffect(() => {
 		const config = {
 			...DEFAULT_CONFIG.metaShowcase,
@@ -3863,10 +3973,19 @@ export default function AcompanhamentoPage() {
 		return () => window.clearInterval(timer);
 	}, [panelConfig.metaShowcase, showMetaShowcase]);
 
+	useEffect(() => {
+		const config = { ...DEFAULT_CONFIG.patrimonioShowcase, ...(panelConfig.patrimonioShowcase || {}) };
+		if (!config.enabled || !patrimonioData) return undefined;
+		const timer = window.setInterval(showPatrimonioShowcase, clampNumber(config.intervalMinutes, 5, 240, 60) * 60 * 1000);
+		return () => window.clearInterval(timer);
+	}, [panelConfig.patrimonioShowcase, patrimonioData, showPatrimonioShowcase]);
+
 	useEffect(
 		() => () => {
 			if (metaHideTimerRef.current)
 				window.clearTimeout(metaHideTimerRef.current);
+			if (patrimonioHideTimerRef.current)
+				window.clearTimeout(patrimonioHideTimerRef.current);
 			if (grinchHideTimerRef.current)
 				window.clearTimeout(grinchHideTimerRef.current);
 			if (halloweenBatsHideTimerRef.current)
@@ -3925,6 +4044,7 @@ export default function AcompanhamentoPage() {
 					diarioBoardData={diarioBoardData}
 					festiveTheme={festiveTheme}
 					sections={sections}
+					patrimonioData={patrimonioData}
 				/>
 				{sections.insights ? <InsightTicker insights={dashboard.insights} /> : null}
 			</div>
@@ -3936,6 +4056,9 @@ export default function AcompanhamentoPage() {
 				configOpen={configOpen}
 				dashboard={dashboard}
 				metaShowcase={metaShowcase}
+				patrimonioData={patrimonioData}
+				patrimonioShowcase={patrimonioShowcase}
+				closePatrimonioShowcase={closePatrimonioShowcase}
 				onCloseConfig={() => setConfigOpen(false)}
 				panelConfig={panelConfig}
 				realtimeNotice={mapNotice ? null : realtimeNotice}
@@ -3947,6 +4070,7 @@ export default function AcompanhamentoPage() {
 				showFestiveNow={showFestiveNow}
 				showGrinchNow={showGrinchNow}
 				showMetaShowcase={showMetaShowcase}
+				showPatrimonioShowcase={showPatrimonioShowcase}
 			/>
 		</main>
 	);
