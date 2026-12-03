@@ -100,6 +100,10 @@ function isWithdrawalType(order = {}) {
 	return normalizeStatus(typeName(order)).includes("retirada");
 }
 
+function isConfiguredSourceType(order, configs = []) {
+	return configs.some((config) => configuredTypeIds(config).includes(typeId(order))) || isWithdrawalType(order);
+}
+
 function company(order = {}) {
 	const source = order.empresa || order.cliente_servico?.empresa || order.filial || {};
 	const key = clean(source.id_empresa || source.id || order.id_empresa || "DEFAULT");
@@ -439,7 +443,7 @@ async function queryFinalizedAttendances(session, scan, metadata) {
 }
 
 async function queryOpenOrders(session, configs, metadata, scan, customers) {
-	const types = (metadata.tipos_ordem_servico || []).filter(isWithdrawalType);
+	const types = (metadata.tipos_ordem_servico || []).filter((item) => isConfiguredSourceType(item, configs));
 	const statuses = [...new Set(configs.flatMap((item) => item.open_statuses || []))];
 	const customerCodes = [...customers.keys()]
 		.filter((key) => key.startsWith("code:"))
@@ -1011,4 +1015,4 @@ async function exportRows(query = {}, format = "csv") {
 }
 
 module.exports = { PERMISSIONS, REASONS: [...REASONS], catalog, createBatch, exportRows, getBatch, getConfigs, getScan, getSearch, initialize, listHistory, listScans, parseCodes, retryOperation, saveConfig, search, startScan, stats, stopScan,
-	__testables: { applyOperationalTarget, applyTargetType, classifyOrder, clientCode, clientId, company, customerKeys, evidence, findQueueTechnician, findStoreDeliveryAttendanceType, hasOperationalTarget, hubsoftDayRange, isResolvedStoreDeliveryAttendance, isWithdrawalType, normalizeStatus, orderId, orderLookupDays, paginationOf, parseScanRange, processOperation, typeId } };
+	__testables: { applyOperationalTarget, applyTargetType, classifyOrder, clientCode, clientId, company, customerKeys, evidence, findQueueTechnician, findStoreDeliveryAttendanceType, hasOperationalTarget, hubsoftDayRange, isConfiguredSourceType, isResolvedStoreDeliveryAttendance, isWithdrawalType, normalizeStatus, orderId, orderLookupDays, paginationOf, parseScanRange, processOperation, typeId } };
