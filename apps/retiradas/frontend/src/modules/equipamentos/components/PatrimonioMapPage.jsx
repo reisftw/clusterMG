@@ -34,7 +34,9 @@ export default function PatrimonioMapPage() {
 		return () => { cancelAnimationFrame(frame); map.current?.remove(); map.current = null; layer.current = null; };
 	}, [pageReady]);
 	useEffect(() => {
-		if (!mapReady || !layer.current) return; layer.current.clearLayers(); const points = (data?.items || []).filter(valid);
+		if (!mapReady || !layer.current) return;
+		layer.current.clearLayers();
+		const points = (data?.items || []).filter(valid);
 		for (const item of points) {
 			const marker = L.circleMarker([Number(item.latitude), Number(item.longitude)], { radius: 7, color: item.technology === "AX" ? "#2563eb" : item.technology === "AC" ? "#059669" : "#f97316", fillOpacity: .85, weight: 2 });
 			marker.bindPopup(`<strong>${item.client_name || "Cliente"}</strong><br>${item.model_name}<br>${item.technology} · ${item.category}<br>${item.city || "Cidade não informada"}<br><strong>${money.format(Number(item.current_value) || 0)}</strong>`);

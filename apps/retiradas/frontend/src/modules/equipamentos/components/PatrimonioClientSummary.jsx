@@ -11,7 +11,7 @@ export default function PatrimonioClientSummary({ identifier, compact = false })
 	useEffect(() => {
 		let active = true;
 		const value = String(identifier || "").trim();
-		if (!value) { Promise.resolve().then(() => { if (active) setData(null); }); return () => { active = false; }; }
+		if (!value) { void Promise.resolve().then(() => { if (active) setData(null); }); return () => { active = false; }; }
 		const load = () => buscarClientePatrimonial(value).then((result) => { if (active) setData(result); }).catch(() => { if (active) setData(null); });
 		void load();
 		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "maps", "agendamentos"], () => void load(), { debounceMs: 800 });

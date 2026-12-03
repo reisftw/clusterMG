@@ -1387,8 +1387,13 @@ async function bulkUpdate(input, user) {
 function agingBucket(date, now = new Date()) {
 	if (!date || Number.isNaN(new Date(date).getTime())) return "SEM_DATA";
 	const days = Math.max(Math.floor((now - new Date(date)) / 86400000), 0);
-	if (days <= 7) return "ATE_7"; if (days <= 15) return "8_A_15"; if (days <= 30) return "16_A_30";
-	if (days <= 60) return "31_A_60"; if (days <= 90) return "61_A_90"; if (days <= 180) return "91_A_180"; return "ACIMA_180";
+	if (days <= 7) return "ATE_7";
+	if (days <= 15) return "8_A_15";
+	if (days <= 30) return "16_A_30";
+	if (days <= 60) return "31_A_60";
+	if (days <= 90) return "61_A_90";
+	if (days <= 180) return "91_A_180";
+	return "ACIMA_180";
 }
 
 async function computeAnalytics() {

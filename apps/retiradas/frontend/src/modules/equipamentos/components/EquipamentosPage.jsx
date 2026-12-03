@@ -49,7 +49,12 @@ function CatalogSettingsModal({ models, onClose, onSaved }) {
 	useEffect(() => { const timer = setTimeout(() => { void loadCatalog(); }, 0); return () => clearTimeout(timer); }, [loadCatalog]);
 	const update = (index, field, value) => setItems((current) => current.map((item, position) => position === index ? { ...item, [field]: value } : item));
 	const save = async (item) => { setError(""); try { await salvarOpcaoCatalogoPatrimonial(item.type, item.code, item); await loadCatalog(); await onSaved(); } catch (failure) { setError(failure?.message || "Nao foi possivel salvar o catalogo."); } };
-	const create = async (event) => { event.preventDefault(); if (!draft.code || !draft.label) return; await save(draft); setDraft((current) => ({ ...current, code: "", label: "" })); };
+	const create = async (event) => {
+		event.preventDefault();
+		if (!draft.code || !draft.label) return;
+		await save(draft);
+		setDraft((current) => ({ ...current, code: "", label: "" }));
+	};
 	const bulkPayload = (apply = false) => ({ ...bulk, unitValue: bulk.unitValue === "" ? undefined : Number(bulk.unitValue), annualDepreciationPercent: bulk.annualDepreciationPercent === "" ? undefined : Number(bulk.annualDepreciationPercent), residualPercent: bulk.residualPercent === "" ? undefined : Number(bulk.residualPercent), preview: !apply });
 	const previewBulk = async () => { setError(""); try { setPreview(await aplicarEdicaoMassaPatrimonial(bulkPayload(false))); } catch (failure) { setError(failure?.message || "Nao foi possivel calcular a previa."); } };
 	const applyBulk = async () => { setError(""); try { await aplicarEdicaoMassaPatrimonial(bulkPayload(true)); setPreview(null); await onSaved(); } catch (failure) { setError(failure?.message || "Nao foi possivel aplicar a edicao."); } };
