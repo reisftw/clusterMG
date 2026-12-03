@@ -49,7 +49,18 @@ const text = (...values) => values.find((value) => String(value || "").trim()) |
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
 const keyFor = (value) => crypto.createHash("sha1").update(String(value)).digest("hex").slice(0, 20);
 const normalizedAsset = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-const normalizedAlias = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\([^)]*\)|\bS\d+[.]\d+[.]\d+(?:[.]\d+)?\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
+function stripParenthetical(value) {
+	let depth = 0;
+	let result = "";
+	for (const character of value) {
+		if (character === "(") depth += 1;
+		else if (character === ")" && depth > 0) depth -= 1;
+		else if (depth === 0) result += character;
+	}
+	return result;
+}
+const normalizedAlias = (value) => stripParenthetical(String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase())
+	.replace(/\bS\d+[.]\d+[.]\d+(?:[.]\d+)?\b/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
 const assetIdentity = (item) => {
 	const identifier = normalizedAsset(item?.mac || item?.serial);
 	if (identifier) return `asset:${identifier}:${text(item?.serviceId, item?.contractId, "unknown")}`;
@@ -1167,7 +1178,8 @@ async function syncClientMovements(identifier) {
 }
 
 function hubsoftOrderUrl(order = {}) {
-	const baseUrl = String(process.env.HUBSOFT_WEB_BASE_URL || "https://sempre.hubsoft.com.br").replace(/\/+$/, "");
+	let baseUrl = String(process.env.HUBSOFT_WEB_BASE_URL || "https://sempre.hubsoft.com.br");
+	while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
 	const clientId = text(order.client_id);
 	return clientId ? `${baseUrl}/cliente/editar/${encodeURIComponent(clientId)}/ordem_servico` : "";
 }
