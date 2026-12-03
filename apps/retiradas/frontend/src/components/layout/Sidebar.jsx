@@ -52,7 +52,6 @@ import {
 	UserCog,
 	UserSquare2,
 	Users,
-	Wallet,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -959,8 +958,6 @@ const CLIENTE_MENSAGERIA_PATHS = [
 	ROUTES.MENSAGERIA_API,
 	ROUTES.MENSAGERIA,
 ];
-
-const DIRECT_MENU_DUPLICATE_PATHS = new Set();
 
 const ATENDIMENTO_PATHS = [
 	ROUTES.ATENDIMENTO_CASOS,
@@ -1959,9 +1956,7 @@ function useSidebarMenuItems({ currentUser, isModernLayout }) {
 	const otherMenuItems = useMemo(
 		() =>
 			menuItems.filter(
-				(item) =>
-					!groupedPaths.has(item.path) ||
-					DIRECT_MENU_DUPLICATE_PATHS.has(item.path),
+				(item) => !groupedPaths.has(item.path),
 			),
 		[groupedPaths, menuItems],
 	);

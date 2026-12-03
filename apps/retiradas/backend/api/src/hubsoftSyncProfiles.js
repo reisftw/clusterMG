@@ -1027,7 +1027,8 @@ async function collectPaginated(
 				break;
 			} catch (error) {
 				if (attempt >= PAGE_RETRY_ATTEMPTS || ["SCHEMA_CHANGED", "FAILED_AUTH"].includes(error?.code)) throw error;
-				const backoff = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
+				const jitter = (page * 137 + attempt * 53) % 500;
+				const backoff = 1000 * 2 ** (attempt - 1) + jitter;
 				await onProgress?.({ stage: `Retentando pagina ${page} (${attempt}/${PAGE_RETRY_ATTEMPTS})`, percent: Math.min(45, 15 + page), checkpointPage: page - 1 });
 				await wait(backoff);
 			}
@@ -3446,14 +3447,12 @@ async function runMapMatchScheduler(rawConfig, config) {
 
 	mapMatchSchedulerRunning = true;
 	mapMatchSchedulerStartedAt = Date.now();
-	const results = [];
 	void (async () => {
 		try {
 			const mapResult = mapDue
 				? await runMapMatchProfileWithRetry(PROFILE.MAPA)
 				: null;
 			if (mapDue) {
-				results.push({ profile: PROFILE.MAPA, result: mapResult });
 				await saveSchedulerState({ autoMapLastAttemptAt: new Date().toISOString() });
 				if ([RUN_STATUS.COMPLETE, RUN_STATUS.VALID_EMPTY_RESULT].includes(mapResult?.status)) {
 					await saveSchedulerState({
@@ -3466,7 +3465,6 @@ async function runMapMatchScheduler(rawConfig, config) {
 				? await runMapMatchProfileWithRetry(PROFILE.MATCH)
 				: null;
 			if (matchDue) {
-				results.push({ profile: PROFILE.MATCH, result: matchResult });
 				await saveSchedulerState({ autoMatchLastAttemptAt: new Date().toISOString() });
 				if ([RUN_STATUS.COMPLETE, RUN_STATUS.VALID_EMPTY_RESULT].includes(matchResult?.status)) {
 					await saveSchedulerState({

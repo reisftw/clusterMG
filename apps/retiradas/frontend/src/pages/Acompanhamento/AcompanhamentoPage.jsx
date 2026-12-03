@@ -3129,7 +3129,7 @@ export default function AcompanhamentoPage() {
 	}, []);
 	const canShowRealtimeNotice = useCallback((source, payload = {}) => {
 		if (source !== "metas") return true;
-		if (!shouldShowMetasNotice(source, payload)) return false;
+		if (!shouldShowMetasNotice()) return false;
 		const key =
 			payload?.runId ||
 			payload?.syncRunId ||
@@ -3549,7 +3549,7 @@ export default function AcompanhamentoPage() {
 				const source = data?.source || null;
 				if (
 					source === "mapa" ||
-					(source === "metas" && !shouldShowMetasNotice(source, data)) ||
+					(source === "metas" && !shouldShowMetasNotice()) ||
 					(source !== "metas" && !shouldShowAcompanhamentoNotice(data))
 				) return;
 				showRealtimeNotice(source, data);
@@ -3585,7 +3585,7 @@ export default function AcompanhamentoPage() {
 				if (
 					source &&
 					["match", "metas"].includes(source) &&
-					shouldShowMetasNotice(source, event)
+					shouldShowMetasNotice()
 				) {
 					showRealtimeNotice(source, event);
 				}
