@@ -408,7 +408,6 @@ async function reconcilePatrimonialEvents(values) {
 		  and exists (
 			select 1 from patrimonial_asset_events recovered
 			where recovered.event_type='RECOVERED_STORE'
-			  and recovered.source_type=custody.source_type
 			  and recovered.source_id=custody.source_id
 			  and recovered.asset_identity=custody.asset_identity
 		  )`);
