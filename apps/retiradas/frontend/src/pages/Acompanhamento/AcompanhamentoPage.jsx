@@ -954,7 +954,7 @@ function PatrimonioShowcaseModal({ data, onClose }) {
 				<button type="button" onClick={onClose} aria-label="Fechar destaque patrimonial"><X size={22} /></button>
 				<div className="acomp-patrimonio-showcase-copy">
 					<span>GESTÃO PATRIMONIAL</span>
-					<h2>DINHEIRO RECUPERADO PELA OPERAÇÃO</h2>
+					<h2>PATRIMÔNIO PARADO EM O.S. ABERTAS</h2>
 					<div className="acomp-patrimonio-pending-value">
 						<small>Patrimônio parado em O.S. abertas</small>
 						<strong>{formatCurrency(pendingValue)}</strong>
@@ -2928,7 +2928,13 @@ function AcompanhamentoMainGrid({
 					limit={3}
 				/>
 			) : null}
-			{sections.tecnicos ? (operationalSummary ? <AutomaticHourly items={operationalSummary.hourlyProduction} /> : <DailyDeliveryPanel data={diarioBoardData} />) : null}
+			{sections.tecnicos ? (operationalSummary ? (
+				<AutomaticHourly
+					date={operationalSummary.date}
+					evolution={operationalSummary.hourlyEvolution}
+					items={operationalSummary.hourlyProduction}
+				/>
+			) : <DailyDeliveryPanel data={diarioBoardData} />) : null}
 			{sections.entregasRegionais ? (
 				<RankingList
 					title="ENTREGAS POR REGIONAL"
@@ -4021,7 +4027,7 @@ export default function AcompanhamentoPage() {
 
 	return (
 		<main
-			className={`acomp-page ${cursorIdle ? "is-cursor-idle" : ""} ${festiveTheme ? `acomp-festive-page is-${festiveTheme}` : ""} ${festiveTheme === "christmas" ? "is-christmas-2026" : ""}`}
+			className={`acomp-page ${cursorIdle ? "is-cursor-idle" : ""} ${festiveTheme ? `acomp-festive-page is-${festiveTheme}` : "is-standard-v2"} ${festiveTheme === "christmas" ? "is-christmas-2026" : ""}`}
 		>
 			<AcompanhamentoThemeStage
 				festiveTheme={festiveTheme}

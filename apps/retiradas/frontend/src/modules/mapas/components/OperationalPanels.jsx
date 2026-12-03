@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { buildHourlyEvolution } from "../../dashboard/utils/hourlyDeliveryEvolution";
 import {
 	BadgeCheck,
 	CalendarPlus,
@@ -331,10 +332,17 @@ export function AutomaticProduction({ summary }) {
 	</OperationalRotation>;
 }
 
-export function AutomaticHourly({ items = [] }) {
+export function AutomaticHourly({ date, evolution = [], items = [] }) {
+	const comparisons = new Map(
+		buildHourlyEvolution(date, evolution).hours.map((item) => [item.hour, item]),
+	);
 	return <section className="acomp-panel acomp-delivery-hours-panel">
 		<div className="acomp-panel-title"><h2>ENTREGAS POR HORÁRIO</h2></div>
-		<div className="acomp-automatic-hours-grid">{items.map((item) => <div key={item.hour}><span>{item.hour}</span><strong>{item.total}</strong></div>)}</div>
+		<div className="acomp-automatic-hours-grid">{items.map((item) => {
+			const difference = comparisons.get(item.hour)?.difference;
+			const tone = difference > 0 ? "is-above" : difference < 0 ? "is-below" : difference === 0 ? "is-equal" : "is-neutral";
+			return <div className={tone} key={item.hour}><span>{item.hour}</span><strong>{item.total}</strong></div>;
+		})}</div>
 		{!items.length ? <p>Sem entregas registradas hoje.</p> : null}
 	</section>;
 }
