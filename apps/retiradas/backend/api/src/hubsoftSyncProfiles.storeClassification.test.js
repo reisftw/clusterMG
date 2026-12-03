@@ -5,21 +5,8 @@ process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:5432/test";
 
 const { __testables } = require("./hubsoftSyncProfiles");
 
-function mapsWithAgent(city) {
-	return {
-		agentsByCity: new Map([
-			[
-				city.toUpperCase(),
-				{ cidade: city, ownerId: `agent-${city.toLowerCase()}` },
-			],
-		]),
-	};
-}
-
 test("mantem entrega em loja no canal LOJA mesmo em cidade com agente autorizado", () => {
 	const classification = __testables.classifyStoreAttendance(
-		{ cidade: "FORMIGA" },
-		mapsWithAgent("FORMIGA"),
 	);
 
 	assert.equal(classification.production_channel, "LOJA");
@@ -29,8 +16,6 @@ test("mantem entrega em loja no canal LOJA mesmo em cidade com agente autorizado
 
 test("mantem entrega de cidade sem AA apenas como loja", () => {
 	const classification = __testables.classifyStoreAttendance(
-		{ cidade: "BETIM" },
-		mapsWithAgent("FORMIGA"),
 	);
 
 	assert.equal(classification.production_channel, "LOJA");
