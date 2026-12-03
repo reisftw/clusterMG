@@ -301,7 +301,8 @@ function currentMapPeriod(referenceDate = todaySaoPaulo()) {
 }
 
 function normalizeBaseUrl(value) {
-	const url = cleanText(value || DEFAULT_INTERNAL_BASE_URL).replace(/\/+$/, "");
+	let url = cleanText(value || DEFAULT_INTERNAL_BASE_URL);
+	while (url.endsWith("/")) url = url.slice(0, -1);
 	if (!url) return DEFAULT_INTERNAL_BASE_URL;
 	return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
@@ -325,7 +326,7 @@ function resolveInternalBaseUrl(config = {}) {
 				webUrl.hostname.endsWith(".hubsoft.com.br")
 			) {
 				explicitUrl.hostname = `api.${webUrl.hostname}`;
-				return explicitUrl.toString().replace(/\/+$/, "");
+				return normalizeBaseUrl(explicitUrl.toString());
 			}
 		} catch {
 			return normalizedExplicit;

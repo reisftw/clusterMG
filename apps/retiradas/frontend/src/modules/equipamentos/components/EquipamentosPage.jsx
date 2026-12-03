@@ -76,7 +76,14 @@ export default function EquipamentosPage() {
 	const loadCatalog = useCallback(async () => { const next = await buscarCatalogoPatrimonial(); setCatalog(next.items || []); return next; }, []);
 	useEffect(() => { const timer = setTimeout(() => { void load(); }, 250); return () => clearTimeout(timer); }, [load]);
 	useEffect(() => { const timer = setTimeout(() => { void loadCatalog(); }, 0); return () => clearTimeout(timer); }, [loadCatalog]);
-	useEffect(() => { if (!syncing) return undefined; const timer = setInterval(async () => { const next = await load(); if (next.sync?.state !== "RUNNING") setSyncing(false); }, 4000); return () => clearInterval(timer); }, [load, syncing]);
+	useEffect(() => {
+		if (!syncing) return undefined;
+		const timer = setInterval(async () => {
+			const next = await load();
+			if (next.sync?.state !== "RUNNING") setSyncing(false);
+		}, 4000);
+		return () => clearInterval(timer);
+	}, [load, syncing]);
 	const updateFilter = (field, value) => setFilters((current) => ({ ...current, [field]: value, page: field === "page" ? value : 1 }));
 	const sync = async () => { setSyncing(true); await sincronizarInventarioEquipamentos(); };
 	const coverage = useMemo(() => { const items = data?.filteredItems || 0; const unknown = data?.technologies?.find((row) => row.name === "NAO_IDENTIFICADO")?.quantity || 0; return items ? Math.round((items - unknown) / items * 100) : 0; }, [data]);
