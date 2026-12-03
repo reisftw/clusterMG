@@ -5352,6 +5352,184 @@
 	font-size: clamp(11px, 1vw, 15px);
 }
 
+.acomp-patrimonio-showcase-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 120;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: rgba(3, 15, 34, 0.78);
+	backdrop-filter: blur(8px);
+}
+
+.acomp-patrimonio-showcase-card {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
+	width: min(1120px, 96vw);
+	min-height: 560px;
+	overflow: hidden;
+	border: 1px solid rgba(255, 199, 69, 0.75);
+	border-radius: 8px;
+	background:
+		radial-gradient(circle at 85% 18%, rgba(255, 194, 60, 0.2), transparent 30%),
+		linear-gradient(135deg, #071d3c 0%, #0b3860 50%, #08724f 100%);
+	box-shadow: 0 30px 80px rgba(0, 0, 0, 0.48);
+}
+
+.acomp-patrimonio-showcase-card > button {
+	position: absolute;
+	top: 18px;
+	right: 18px;
+	z-index: 4;
+	display: grid;
+	place-items: center;
+	width: 42px;
+	height: 42px;
+	border: 1px solid rgba(255, 255, 255, 0.3);
+	border-radius: 50%;
+	color: white;
+	background: rgba(3, 15, 34, 0.45);
+}
+
+.acomp-patrimonio-showcase-copy {
+	position: relative;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 18px;
+	padding: clamp(30px, 5vw, 70px);
+	color: white;
+}
+
+.acomp-patrimonio-showcase-copy > span {
+	color: #6ff0bd;
+	font-size: 0.88rem;
+	font-weight: 800;
+	text-transform: uppercase;
+}
+
+.acomp-patrimonio-showcase-copy h2 {
+	max-width: 720px;
+	margin: 0;
+	font-size: clamp(1.65rem, 3vw, 3rem);
+	line-height: 1.06;
+}
+
+.acomp-patrimonio-pending-value small,
+.acomp-patrimonio-pending-value p,
+.acomp-patrimonio-periods span,
+.acomp-patrimonio-periods small {
+	display: block;
+	color: rgba(255, 255, 255, 0.76);
+}
+
+.acomp-patrimonio-pending-value strong {
+	display: block;
+	margin: 4px 0;
+	color: #ffcf4a;
+	font-size: clamp(2.5rem, 6vw, 5.8rem);
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.acomp-patrimonio-pending-value p {
+	margin: 0;
+}
+
+.acomp-patrimonio-periods {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.acomp-patrimonio-periods article {
+	min-width: 0;
+	padding: 14px;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 8px;
+	background: rgba(255, 255, 255, 0.09);
+}
+
+.acomp-patrimonio-periods article strong {
+	display: block;
+	margin: 5px 0;
+	color: white;
+	font-size: clamp(1.15rem, 2vw, 1.8rem);
+	line-height: 1.1;
+	white-space: nowrap;
+}
+
+.acomp-patrimonio-showcase-mascot {
+	position: relative;
+	z-index: 2;
+	align-self: end;
+	width: min(500px, 43vw);
+	max-height: 540px;
+	object-fit: contain;
+	object-position: bottom right;
+}
+
+.acomp-money-rain {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.acomp-money-rain span {
+	position: absolute;
+	top: -60px;
+	left: calc((var(--money-index, 1) * 7%) - 4%);
+	padding: 7px 10px;
+	border-radius: 4px;
+	color: #0a5f41;
+	font-size: 0.78rem;
+	font-weight: 900;
+	background: #80e0a2;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+	animation: acomp-money-fall 7s linear infinite;
+	animation-delay: calc(var(--money-index, 1) * -0.47s);
+}
+
+.acomp-money-rain span:nth-child(1) { --money-index: 1; }
+.acomp-money-rain span:nth-child(2) { --money-index: 2; }
+.acomp-money-rain span:nth-child(3) { --money-index: 3; }
+.acomp-money-rain span:nth-child(4) { --money-index: 4; }
+.acomp-money-rain span:nth-child(5) { --money-index: 5; }
+.acomp-money-rain span:nth-child(6) { --money-index: 6; }
+.acomp-money-rain span:nth-child(7) { --money-index: 7; }
+.acomp-money-rain span:nth-child(8) { --money-index: 8; }
+.acomp-money-rain span:nth-child(9) { --money-index: 9; }
+.acomp-money-rain span:nth-child(10) { --money-index: 10; }
+.acomp-money-rain span:nth-child(11) { --money-index: 11; }
+.acomp-money-rain span:nth-child(12) { --money-index: 12; }
+.acomp-money-rain span:nth-child(13) { --money-index: 13; }
+.acomp-money-rain span:nth-child(14) { --money-index: 14; }
+
+@keyframes acomp-money-fall {
+	0% { transform: translate3d(0, -10%, 0) rotate(-8deg); opacity: 0; }
+	10% { opacity: 0.82; }
+	100% { transform: translate3d(45px, 760px, 0) rotate(18deg); opacity: 0; }
+}
+
+@media (max-width: 760px) {
+	.acomp-patrimonio-showcase-overlay { padding: 10px; }
+	.acomp-patrimonio-showcase-card { grid-template-columns: 1fr; min-height: 0; }
+	.acomp-patrimonio-showcase-copy { padding: 34px 22px 250px; }
+	.acomp-patrimonio-periods { grid-template-columns: 1fr; }
+	.acomp-patrimonio-showcase-mascot { position: absolute; right: -24px; bottom: -20px; width: 300px; max-height: 270px; opacity: 0.9; }
+	.acomp-patrimonio-pending-value strong { font-size: clamp(2.1rem, 12vw, 3.8rem); white-space: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.acomp-money-rain span { animation: none; display: none; }
+}
+
 .acomp-realtime-overlay {
 	position: fixed;
 	inset: 0;

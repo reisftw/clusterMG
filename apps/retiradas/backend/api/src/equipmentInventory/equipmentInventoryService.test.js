@@ -18,6 +18,18 @@ test("respects residual value and does not invent age", () => {
 	assert.equal(__testables.depreciationValue(1000, 20, null, new Date("2026-01-01"), 20), null);
 });
 
+test("normalizes weekly, monthly and annual recovered values", () => {
+	assert.deepEqual(__testables.normalizeRecoveryPeriods({
+		week_quantity: "3", week_value: "315.50",
+		month_quantity: 8, month_value: "1200",
+		year_quantity: "25", year_value: null,
+	}), {
+		week: { quantity: 3, value: 315.5 },
+		month: { quantity: 8, value: 1200 },
+		year: { quantity: 25, value: 0 },
+	});
+});
+
 test("classifies network assets, consumables and technologies", () => {
 	assert.equal(__testables.classifyCategory("ONT com Wi-Fi"), "ONT");
 	assert.equal(__testables.classifyCategory("Cabo drop 2FO"), "INSUMO");
