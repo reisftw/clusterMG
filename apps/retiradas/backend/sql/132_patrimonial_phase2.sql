@@ -57,7 +57,7 @@ create table if not exists patrimonial_sync_queue (
   client_id text not null,
   service_id text not null default '',
   priority integer not null default 100,
-  status text not null default 'PENDING' check (status in ('PENDING','RUNNING','COMPLETE','EMPTY','FAILED','BLOCKED')),
+  status text not null default 'PENDING' check (status in ('PENDING','RUNNING','COMPLETE','EMPTY','FAILED','BLOCKED')), -- NOSONAR: estados do dominio sao deliberadamente explicitos.
   attempts integer not null default 0,
   next_attempt_at timestamptz not null default now(),
   checkpoint jsonb not null default '{}'::jsonb,
