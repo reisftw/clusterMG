@@ -657,13 +657,26 @@ async function buildCompactDashboardDomain() {
 	};
 }
 
+function combineRecoveredMetrics(recovered = {}, storeRecovered = {}, officialTotal = 0) {
+	const classified = Number(recovered.total || 0) + Number(storeRecovered.total || 0);
+	const total = Number(officialTotal || 0) || classified;
+	return {
+		total,
+		fast: Number(recovered.fast || 0) + Number(storeRecovered.fast || 0),
+		ac: Number(recovered.ac || 0) + Number(storeRecovered.ac || 0),
+		ax: Number(recovered.ax || 0) + Number(storeRecovered.ax || 0),
+		unclassified: Math.max(total - classified, 0),
+		value: Number(recovered.value || 0) + Number(storeRecovered.value || 0),
+	};
+}
+
 async function buildDashboardResumo() {
 	const saoPauloMonth = Number(new Intl.DateTimeFormat("en-US", {
 		timeZone: "America/Sao_Paulo",
 		month: "numeric",
 	}).format(new Date()));
 	const currentMonthName = MONTHS[saoPauloMonth - 1];
-	const [feriadosRows, feriasRows, colaboradoresRows, cancellationsResult, returnedResult, recoveredResult, dashboardMonthResult] = await Promise.all([
+	const [feriadosRows, feriasRows, colaboradoresRows, cancellationsResult, returnedResult, recoveredResult, storeRecoveredResult, dashboardMonthResult] = await Promise.all([
 		listCollectionData("feriados", { limit: 300 }),
 		listCollectionData("ferias", { limit: 2000 }),
 		listCollectionData("colaboradores", { limit: 2000 }),
@@ -688,6 +701,19 @@ async function buildDashboardResumo() {
 			      date_trunc('month', now() at time zone 'America/Sao_Paulo')
 			  and (closed_at at time zone 'America/Sao_Paulo') <
 			      date_trunc('month', now() at time zone 'America/Sao_Paulo') + interval '1 month'`),
+		db.query(`select count(*) filter (where raw_excerpt->>'equipment_type' in ('FAST', 'AC', 'AX'))::int as total,
+			count(*) filter (where raw_excerpt->>'equipment_type' = 'FAST')::int as fast,
+			count(*) filter (where raw_excerpt->>'equipment_type' = 'AC')::int as ac,
+			count(*) filter (where raw_excerpt->>'equipment_type' = 'AX')::int as ax,
+			coalesce(sum(case raw_excerpt->>'equipment_type'
+				when 'FAST' then 105 when 'AC' then 150 when 'AX' then 210 else 0 end), 0)::numeric as value,
+			max(updated_at) as updated_at
+			from hubsoft_sync_records
+			where profile = 'LOJA' and active = true
+			  and (source_date at time zone 'America/Sao_Paulo') >=
+			      date_trunc('month', now() at time zone 'America/Sao_Paulo')
+			  and (source_date at time zone 'America/Sao_Paulo') <
+			      date_trunc('month', now() at time zone 'America/Sao_Paulo') + interval '1 month'`),
 		db.query(`select data, updated_at
 			from app_documents
 			where collection_path = 'dashboard' and document_id = $1
@@ -696,9 +722,10 @@ async function buildDashboardResumo() {
 	const cancellations = cancellationsResult.rows[0] || {};
 	const returned = returnedResult.rows[0] || {};
 	const recovered = recoveredResult.rows[0] || {};
+	const storeRecovered = storeRecoveredResult.rows[0] || {};
 	const dashboardMonth = dashboardMonthResult.rows[0]?.data || {};
 	const officialRecoveredTotal = Number(dashboardMonth.totalOS || 0) + Number(dashboardMonth.onnet?.totalOS || 0);
-	const classifiedRecoveredTotal = Number(recovered.total || 0);
+	const recoveredMetrics = combineRecoveredMetrics(recovered, storeRecovered, officialRecoveredTotal);
 
 	return {
 		generatedAt: new Date().toISOString(),
@@ -718,13 +745,8 @@ async function buildDashboardResumo() {
 				updatedAt: returned.updated_at || null,
 			},
 			recoveredThisMonth: {
-				total: officialRecoveredTotal || classifiedRecoveredTotal,
-				fast: Number(recovered.fast || 0),
-				ac: Number(recovered.ac || 0),
-				ax: Number(recovered.ax || 0),
-				unclassified: Math.max((officialRecoveredTotal || classifiedRecoveredTotal) - classifiedRecoveredTotal, 0),
-				value: Number(recovered.value || 0),
-				updatedAt: dashboardMonthResult.rows[0]?.updated_at || recovered.updated_at || null,
+				...recoveredMetrics,
+				updatedAt: dashboardMonthResult.rows[0]?.updated_at || recovered.updated_at || storeRecovered.updated_at || null,
 			},
 		},
 	};
@@ -946,6 +968,7 @@ async function buildSnapshotDomain(domain, { compact = false } = {}) {
 
 module.exports = {
 	__testables: {
+		combineRecoveredMetrics,
 		currentYearMap,
 		rowMonth,
 		rowYear,
