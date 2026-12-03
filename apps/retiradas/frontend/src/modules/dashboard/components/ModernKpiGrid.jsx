@@ -264,7 +264,8 @@ const ModernKpiGrid = ({
 		feriados: buildHolidayDetail(resumo?.feriadosProximos),
 		valorRecuperadoMes: (() => {
 			const recovered = resumo?.operationalMetrics?.recoveredThisMonth || {};
-			return `${Number(recovered.total || 0).toLocaleString("pt-BR")} equipamentos no total: FAST ${Number(recovered.fast || 0).toLocaleString("pt-BR")} · AC ${Number(recovered.ac || 0).toLocaleString("pt-BR")} · AX ${Number(recovered.ax || 0).toLocaleString("pt-BR")}`;
+			const unclassified = Number(recovered.unclassified || 0);
+			return `${Number(recovered.total || 0).toLocaleString("pt-BR")} equipamentos no total: FAST ${Number(recovered.fast || 0).toLocaleString("pt-BR")} · AC ${Number(recovered.ac || 0).toLocaleString("pt-BR")} · AX ${Number(recovered.ax || 0).toLocaleString("pt-BR")}${unclassified ? ` · Sem tecnologia ${unclassified.toLocaleString("pt-BR")}` : ""}`;
 		})(),
 	};
 
