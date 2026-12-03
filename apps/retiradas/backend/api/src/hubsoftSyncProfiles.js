@@ -2221,25 +2221,13 @@ function classifyOrder(row, maps) {
 	};
 }
 
-function classifyStoreAttendance(row, maps) {
-	const city = extractCity(row);
-	const cityKey = normalizeCityKey(city);
-	const agent = cityKey ? maps.agentsByCity.get(cityKey) : null;
-	if (agent) {
-		return {
-			production_channel: "AA",
-			production_owner_id: agent.ownerId || cityKey,
-			production_owner_name: agent.cidade || city,
-			classification_rule: "AUTHORIZED_AGENT_CITY",
-			classification_reason: "AUTHORIZED_AGENT_CITY",
-		};
-	}
+function classifyStoreAttendance() {
 	return {
 		production_channel: "LOJA",
 		production_owner_id: null,
 		production_owner_name: null,
 		classification_rule: "STORE_DELIVERY",
-		classification_reason: cityKey ? "NON_AGENT_CITY" : "MISSING_CITY",
+		classification_reason: "RESOLVED_STORE_ATTENDANCE",
 	};
 }
 

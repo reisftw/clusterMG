@@ -16,14 +16,15 @@ function mapsWithAgent(city) {
 	};
 }
 
-test("classifica entrega em loja de cidade AA sem alterar o canal oficial da loja", () => {
+test("mantem entrega em loja no canal LOJA mesmo em cidade com agente autorizado", () => {
 	const classification = __testables.classifyStoreAttendance(
 		{ cidade: "FORMIGA" },
 		mapsWithAgent("FORMIGA"),
 	);
 
-	assert.equal(classification.production_channel, "AA");
-	assert.equal(classification.production_owner_name, "FORMIGA");
+	assert.equal(classification.production_channel, "LOJA");
+	assert.equal(classification.production_owner_name, null);
+	assert.equal(classification.classification_reason, "RESOLVED_STORE_ATTENDANCE");
 });
 
 test("mantem entrega de cidade sem AA apenas como loja", () => {
