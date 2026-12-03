@@ -1042,6 +1042,7 @@ const RECOVERY_CUSTODY_CTE = `with latest_movement_state as (
 	select distinct on (upper(trim(m.serie)))
 		upper(trim(m.serie)) as serial_key,
 		case
+			when upper(coalesce(m.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO') then 'WAREHOUSE'
 			when lower(coalesce(m.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'estoque' then 'WAREHOUSE'
 			when lower(coalesce(m.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'tecnico' then 'TECHNICIAN_BAG'
 			when upper(coalesce(m.observacao_raw, '')) like '%RETORNO AO ESTOQUE%' then 'WAREHOUSE'
@@ -1245,7 +1246,7 @@ async function getSummary(query = {}) {
 			limit 1
 		 ) recovery on true
 		 where upper(coalesce(movement.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
-		   and lower(coalesce(movement.raw_payload->>'status', '')) = 'rejeitado'
+		   and recovery.closed_at is not null
 		   and coalesce(recovery.closed_at, movement.emitido_em) >= ($1::date::timestamp at time zone '${TIME_ZONE}')
 		   and coalesce(recovery.closed_at, movement.emitido_em) < (($2::date + interval '1 day')::timestamp at time zone '${TIME_ZONE}')`,
 		[base.startDate, base.endDate],
@@ -1456,15 +1457,18 @@ function mapWarehouseMovement(row = {}) {
 }
 
 function movementCustody(row = {}) {
+	const operation = cleanText(row.tipo_operacao).toUpperCase();
 	const destination = cleanText(row.raw_payload?.item?.estoque_local_destino?.prefixo).toLowerCase();
 	const observation = cleanText(row.observacao_raw).toUpperCase();
+	if (["DEVOLUÇÃO DE COMODATO", "DEVOLUCAO DE COMODATO"].includes(operation)) return "WAREHOUSE";
 	if (destination === "estoque" || observation.includes("RETORNO AO ESTOQUE")) return "WAREHOUSE";
 	if (destination === "tecnico" || observation.includes("OPERACAO: RETIRADA") || observation.includes("OPERAÇÃO: RETIRADA")) return "TECHNICIAN_BAG";
 	return "UNKNOWN";
 }
 
 const WAREHOUSE_MOVEMENT_SQL = `(
-	lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'estoque'
+	upper(coalesce(movement.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
+	or lower(coalesce(movement.raw_payload #>> '{item,estoque_local_destino,prefixo}', '')) = 'estoque'
 	or upper(coalesce(movement.observacao_raw, '')) like '%RETORNO AO ESTOQUE%'
 )`;
 
@@ -1479,7 +1483,6 @@ async function listWarehouseMovements(query = {}) {
 		? `and coalesce(config.categoria, 'UNKNOWN') = $${params.push(equipment)}`
 		: "";
 	const where = `upper(coalesce(movement.tipo_operacao, '')) in ('DEVOLUÇÃO DE COMODATO', 'DEVOLUCAO DE COMODATO')
-		and lower(coalesce(movement.raw_payload->>'status', '')) = 'rejeitado'
 		and ${WAREHOUSE_MOVEMENT_SQL}
 		and recovery.os_number is not null
 		and coalesce(recovery.closed_at, movement.emitido_em) >= ($1::date::timestamp at time zone '${TIME_ZONE}')

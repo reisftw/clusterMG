@@ -3,11 +3,12 @@
 	ArrowUp,
 	CalendarCheck,
 	CalendarClock,
+	CircleDollarSign,
 	ClipboardList,
-	Clock3,
 	Minus,
+	PackageCheck,
 	TrendingUp,
-	Users,
+	XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { buscarAgendamentosDominio } from "../../agendamentos/services/agendamentosService";
@@ -27,38 +28,39 @@ const KPI_CONFIG = [
 		},
 	},
 	{
-		key: "pendente",
-		label: "Pendentes",
-		helper: "Aguardando ação",
-		icon: Clock3,
-		iconClass: "bg-orange-50 text-orange-500",
+		key: "canceladosHoje",
+		label: "Cancelados do dia",
+		helper: "Clientes cancelados hoje",
+		icon: XCircle,
+		iconClass: "bg-red-50 text-red-600",
 		trend: {
-			value: "8%",
-			text: "vs mês anterior",
-			tone: "green",
-			icon: ArrowDown,
+			value: "",
+			text: "Atualização automática",
+			tone: "neutral",
+			icon: Minus,
 		},
 	},
 	{
-		key: "aguardando",
-		label: "Aguardando agendamento",
-		helper: "Para agendar",
-		icon: CalendarClock,
-		iconClass: "bg-blue-50 text-blue-600",
+		key: "devolvidosEstoqueD1",
+		label: "Devolvidos ao estoque",
+		helper: "Equipamentos conciliados ontem",
+		icon: PackageCheck,
+		iconClass: "bg-emerald-50 text-emerald-600",
 		trend: {
-			value: "5%",
-			text: "vs mês anterior",
-			tone: "green",
-			icon: ArrowDown,
+			value: "",
+			text: "Conciliação do Playground",
+			tone: "neutral",
+			icon: Minus,
 		},
 	},
 	{
-		key: "ferias",
-		label: "Colaboradores em férias",
-		helper: "No período",
-		icon: Users,
-		iconClass: "bg-violet-50 text-violet-600",
-		trend: { value: "", text: "Sem alteração", tone: "neutral", icon: Minus },
+		key: "valorRecuperadoMes",
+		label: "Valores recuperados no mês",
+		helper: "O.S. técnicas fechadas",
+		icon: CircleDollarSign,
+		iconClass: "bg-emerald-50 text-emerald-700",
+		format: "currency",
+		trend: { value: "", text: "Atualização automática", tone: "neutral", icon: Minus },
 	},
 	{
 		key: "visitas",
@@ -251,13 +253,19 @@ const ModernKpiGrid = ({
 
 	const values = {
 		...mapaKpis,
-		ferias: resumo?.tecnicosEmFerias ?? 0,
+		canceladosHoje: resumo?.operationalMetrics?.cancellationsToday?.total ?? 0,
+		devolvidosEstoqueD1: resumo?.operationalMetrics?.returnedToStockYesterday?.total ?? 0,
+		valorRecuperadoMes: resumo?.operationalMetrics?.recoveredThisMonth?.value ?? 0,
 		visitas: resumo?.visitasNoMes ?? 0,
 		feriados: resumo?.feriadosProximos?.length ?? 0,
 		agendamentosMes: agendamentosMesValue,
 	};
 	const details = {
 		feriados: buildHolidayDetail(resumo?.feriadosProximos),
+		valorRecuperadoMes: (() => {
+			const recovered = resumo?.operationalMetrics?.recoveredThisMonth || {};
+			return `${Number(recovered.total || 0).toLocaleString("pt-BR")} equipamentos no total: FAST ${Number(recovered.fast || 0).toLocaleString("pt-BR")} · AC ${Number(recovered.ac || 0).toLocaleString("pt-BR")} · AX ${Number(recovered.ax || 0).toLocaleString("pt-BR")}`;
+		})(),
 	};
 
 	return (
@@ -285,8 +293,13 @@ const KpiCard = ({
 	trend,
 	value,
 	detail,
+	format,
 }) => {
 	const TrendIcon = trend.icon;
+	const formattedValue = format === "currency"
+		? Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+		: Number(value || 0).toLocaleString("pt-BR");
+	const valueSize = formattedValue.length > 15 ? "text-xl" : formattedValue.length > 11 ? "text-2xl" : "text-4xl";
 
 	return (
 		<article className="flex min-h-[172px] flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-card transition-shadow hover:shadow-md">
@@ -302,12 +315,12 @@ const KpiCard = ({
 			</div>
 
 			<div className="mt-4">
-				<p className="text-4xl font-black leading-none text-slate-950">
-					{Number(value || 0).toLocaleString("pt-BR")}
+				<p className={`${valueSize} break-words font-black leading-tight text-slate-950`}>
+					{formattedValue}
 				</p>
 				<p className="mt-2 text-xs font-semibold text-slate-500">{helper}</p>
 				{detail ? (
-					<p className="mt-1 truncate text-xs font-extrabold text-slate-700" title={detail}>
+					<p className="mt-1 text-xs font-extrabold leading-relaxed text-slate-700" title={detail}>
 						{detail}
 					</p>
 				) : null}

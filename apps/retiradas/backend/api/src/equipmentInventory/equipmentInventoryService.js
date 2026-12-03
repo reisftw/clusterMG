@@ -349,7 +349,8 @@ async function reconcilePatrimonialEvents(values) {
 		join unique_assets matched on matched.service_id=s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'
 		join movimentacoes_estoque movement on movement.id=s.movement_id
 		where s.return_status='MATCHED'
-		  and (lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
+		  and (upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
+		    or lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
 		    or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%')
 		on conflict(event_key) do nothing
 	`);
@@ -369,7 +370,8 @@ async function reconcilePatrimonialEvents(values) {
 		), movement_events as (
 			select movement.*,eligible.os_number,eligible.technician_name,eligible.city_name,eligible.equipment_unit_value,
 				case
-					when lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
+					when upper(coalesce(movement.tipo_operacao,'')) in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
+					  or lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='estoque'
 					  or upper(coalesce(movement.observacao_raw,'')) like '%RETORNO AO ESTOQUE%' then 'RECOVERED_STORE'
 					when lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))='tecnico'
 					  or upper(coalesce(movement.observacao_raw,'')) like '%OPERACAO: RETIRADA%'

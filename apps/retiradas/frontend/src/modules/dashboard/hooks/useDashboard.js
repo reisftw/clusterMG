@@ -117,6 +117,7 @@ export const useDashboard = () => {
 			tecnicosEmFerias,
 			visitasNoMes,
 			proximoAniversariante,
+			operationalMetrics: dados.operationalMetrics || {},
 		};
 	}, [dados]);
 

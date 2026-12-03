@@ -71,6 +71,7 @@ export const carregarDadosDashboard = async (force = false) => {
 		feriados: Array.isArray(feriados)
 			? sortByDate(feriados.map(normalizeHoliday))
 			: [],
+		operationalMetrics: dashboardDataSnapshot?.operationalMetrics || {},
 	};
 
 	return {
