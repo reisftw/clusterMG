@@ -360,7 +360,7 @@ function orderLookupDays(candidates = [], today = saoPauloDay()) {
 			days.add(date.toISOString().slice(0, 10));
 		}
 	}
-	return [...days].sort();
+	return [...days].sort((left, right) => left.localeCompare(right));
 }
 
 function hubsoftDayRange(value, endOfDay = false) {

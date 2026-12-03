@@ -2243,7 +2243,7 @@ function recordFor(profile, row, maps) {
 	if (isMeta) {
 		classification = classifyOrder(row, maps);
 	} else if (isStoreProfile(profile)) {
-		classification = classifyStoreAttendance(row, maps);
+		classification = classifyStoreAttendance();
 	}
 	const hubsoftNumber = cleanText(
 		row.numero_ordem_servico || row.protocolo || row.id_atendimento,
