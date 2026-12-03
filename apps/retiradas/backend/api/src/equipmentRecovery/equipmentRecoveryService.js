@@ -1,4 +1,5 @@
 const db = require("../db");
+const movimentacoesRepository = require("../movimentacoesRepository");
 const metrics = require("../metrics");
 const {
 	classifyEquipmentByServiceSpeed,
@@ -725,7 +726,8 @@ async function applyMovementMatches(snapshots) {
 			[JSON.stringify(allocations.slice(offset, offset + 1000))],
 		);
 	}
-	return { matched, probable };
+	const movementsReconciled = await movimentacoesRepository.reconcileClosedOrdersFromRecovery();
+	return { matched, probable, movementsReconciled: movementsReconciled.updated };
 }
 
 async function runReprocessCore(jobId, query = {}) {
