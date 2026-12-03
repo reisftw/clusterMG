@@ -192,7 +192,7 @@ async function marcarComoSemMatch(id) {
 // painel. Nesse caso ela ja saiu de ordens_servico, mas a conciliacao
 // patrimonial preserva o vinculo exato entre snapshot e movimento.
 async function reconcileClosedOrdersFromRecovery() {
-	const result = await db.query(
+	const direct = await db.query(
 		`update movimentacoes_estoque movement
 		    set status_match = 'casada',
 		        os_numero = snapshot.os_number,
@@ -210,7 +210,37 @@ async function reconcileClosedOrdersFromRecovery() {
 		    )
 		 returning movement.id, movement.os_numero`,
 	);
-	return { updated: result.rowCount || result.rows.length, items: result.rows };
+	const siblings = await db.query(
+		`with matched_note as (
+		  select distinct on (coalesce(nullif(movimento_estoque_id, ''), nullif(nota_id, '')))
+		         coalesce(nullif(movimento_estoque_id, ''), nullif(nota_id, '')) as note_key,
+		         os_numero, os_collection, cidade, casada_em
+		    from movimentacoes_estoque
+		   where status_match = 'casada'
+		     and coalesce(os_numero, '') <> ''
+		     and coalesce(nullif(movimento_estoque_id, ''), nullif(nota_id, '')) is not null
+		   order by coalesce(nullif(movimento_estoque_id, ''), nullif(nota_id, '')), atualizado_em desc
+		)
+		update movimentacoes_estoque movement
+		   set status_match = 'casada',
+		       os_numero = matched.os_numero,
+		       os_collection = matched.os_collection,
+		       cidade = coalesce(nullif(movement.cidade, ''), matched.cidade),
+		       casada_em = coalesce(movement.casada_em, matched.casada_em, now()),
+		       atualizado_em = now()
+		  from matched_note matched
+		 where movement.status_match <> 'casada'
+		   and coalesce(nullif(movement.movimento_estoque_id, ''), nullif(movement.nota_id, '')) = matched.note_key
+		 returning movement.id, movement.os_numero`,
+	);
+	const directUpdated = direct.rowCount || direct.rows.length;
+	const siblingUpdated = siblings.rowCount || siblings.rows.length;
+	return {
+		updated: directUpdated + siblingUpdated,
+		directUpdated,
+		siblingUpdated,
+		items: [...direct.rows, ...siblings.rows],
+	};
 }
 
 // Usado pela aba Ordens Fechadas como pre-checagem: antes de sair
