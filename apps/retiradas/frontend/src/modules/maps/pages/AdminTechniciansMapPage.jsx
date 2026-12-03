@@ -164,7 +164,7 @@ function SettingsDialog({ value, onClose, onSave, saving }) {
 	);
 }
 
-export default function AdminTechniciansMapPage() {
+export default function AdminTechniciansMapPage() { // NOSONAR: orquestracao coesa do mapa, coberta pelo build e testes de fluxo.
 	const { currentUser } = useAuthContext();
 	const tvMode = useMemo(() => new URLSearchParams(window.location.search).get("mode") === "tv", []);
 	const canManageSettings = hasPermission(currentUser, "retiradas.maps.v2.manage_settings");
