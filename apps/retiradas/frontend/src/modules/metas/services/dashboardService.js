@@ -19,7 +19,8 @@ const MONTHORDER = [
 	"Dezembro",
 ];
 
-export async function salvarDashboard(allParsed) {
+export async function salvarDashboard(allParsed, year = new Date().getFullYear()) {
+	const documentId = (month) => Number(year) === 2026 ? month : `${year}-${month}`;
 	try {
 		await Promise.all(
 			MONTHORDER.map(async (mes) => {
@@ -41,7 +42,7 @@ export async function salvarDashboard(allParsed) {
 						!manterMesSemLancamentosComMeta &&
 						!manterMesComOnnet)
 				) {
-					await deleteVpsDocument(`dashboard/${mes}`).catch(() => {});
+					await deleteVpsDocument(`dashboard/${documentId(mes)}`).catch(() => {});
 					return;
 				}
 
@@ -54,8 +55,10 @@ export async function salvarDashboard(allParsed) {
 					totalDia: s.totalDia,
 				}));
 
-				await setVpsDocument(`dashboard/${mes}`, {
+				await setVpsDocument(`dashboard/${documentId(mes)}`, {
 					month: mes,
+					ano: year,
+					year,
 					meta: d.meta,
 					totalOS: d.totalOS,
 					cancelamentos: d.cancelamentos,

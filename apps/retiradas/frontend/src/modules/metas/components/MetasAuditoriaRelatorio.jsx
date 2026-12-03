@@ -39,7 +39,12 @@ function EvIcon({ atual, anterior }) {
 	return <Minus size={14} className="text-gray-400" />;
 }
 
-const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
+const MetasAuditoriaRelatorio = ({
+	cidade,
+	mes,
+	year = new Date().getFullYear(),
+	onClose,
+}) => {
 	const [historico, setHistorico] = useState([]);
 	const [loadingHist, setLoadingHist] = useState(true);
 
@@ -51,7 +56,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 					"../services/metasAuditoriaService"
 				);
 				const key = normalizaTexto(cidade.cidade).replace(/\s+/g, "_");
-				const hist = await buscarHistoricoCidade(key);
+				const hist = await buscarHistoricoCidade(key, false, year);
 				setHistorico(hist);
 			} catch (e) {
 				console.error(e);
@@ -60,7 +65,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 			}
 		};
 		carregar();
-	}, [cidade]);
+	}, [cidade, year]);
 
 	const gerarPDF = async () => {
 		const pdf = new jsPDF({
@@ -87,7 +92,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 			14,
 			22,
 		);
-		pdf.text(`Referencia: ${mes} 2026`, 14, 28);
+		pdf.text(`Referencia: ${mes} ${year}`, 14, 28);
 		await addClusterLogo(pdf, { width: 24, height: 12, y: 7, marginRight: 12 });
 
 		pdf.setFillColor(...corRgb);
@@ -130,7 +135,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 		pdf.setTextColor(30, 58, 138);
 		pdf.setFont("helvetica", "bold");
 		pdf.setFontSize(11);
-		pdf.text(`Desempenho — ${mes} 2026`, 14, y);
+		pdf.text(`Desempenho — ${mes} ${year}`, 14, y);
 		y += 4;
 
 		autoTable(pdf, {
@@ -274,7 +279,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 		);
 		pdf.text("Pagina 1", 196, 290, { align: "right" });
 
-		pdf.save(`Auditoria_${cidade.cidade.replace(/\s+/g, "_")}_${mes}_2026.pdf`);
+		pdf.save(`Auditoria_${cidade.cidade.replace(/\s+/g, "_")}_${mes}_${year}.pdf`);
 	};
 
 	const crit = cidade.critica;
@@ -293,7 +298,7 @@ const MetasAuditoriaRelatorio = ({ cidade, mes, onClose }) => {
 							{cidade.cidade}
 						</h2>
 						<p className="text-xs text-gray-400">
-							{mes} 2026 — Relatorio de Auditoria
+							{mes} {year} — Relatorio de Auditoria
 						</p>
 					</div>
 					<div className="flex items-center gap-2">

@@ -1,5 +1,6 @@
 const db = require("../../db");
 const documents = require("../../documents");
+const monthlyDocuments = require("../../monthlyDocuments");
 const regionaisRepository = require("../../regionaisRepository");
 const { broadcastRealtime } = require("../../realtime");
 const hubsoftSyncProfiles = require("../../hubsoftSyncProfiles");
@@ -352,6 +353,7 @@ function getAgentMetaPercent(monthName) {
 
 async function rebuildAgentCancellationTargetsForCompetencia(competencia) {
 	const normalizedCompetencia = parseCompetencia(competencia);
+	const year = Number(normalizedCompetencia.slice(0, 4));
 	const sourceCompetencia = addMonth(normalizedCompetencia, -1);
 	const monthName = monthNameFromCompetencia(normalizedCompetencia);
 	if (!monthName) return null;
@@ -380,7 +382,7 @@ async function rebuildAgentCancellationTargetsForCompetencia(competencia) {
 		});
 	}
 	const currentDoc =
-		(await documents.getDocument(`dashboardagentes/${monthName}`).catch(() => null))
+		(await documents.getDocument(monthlyDocuments.path("dashboardagentes", monthName, year)).catch(() => null))
 			?.data || {};
 	const byCity = new Map();
 	for (const city of currentDoc.cidades || []) {
@@ -434,6 +436,8 @@ async function rebuildAgentCancellationTargetsForCompetencia(competencia) {
 	const payload = {
 		...currentDoc,
 		month: monthName,
+		ano: year,
+		year,
 		metaSazonal: metaPercent,
 		metaModeLabel: "Meta sazonal",
 		cidades: normalizedCities,
@@ -456,13 +460,7 @@ async function rebuildAgentCancellationTargetsForCompetencia(competencia) {
 		updatedAt: nowIso,
 	};
 	await documents.upsertDocument(
-		{
-			path: `dashboardagentes/${monthName}`,
-			collectionPath: "dashboardagentes",
-			documentId: monthName,
-			parentPath: null,
-			data: payload,
-		},
+		monthlyDocuments.descriptor("dashboardagentes", monthName, year, payload),
 		{ audit: false },
 	);
 	return {

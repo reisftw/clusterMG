@@ -17,20 +17,27 @@ import {
 import { normalizeMetasBaseConfig } from "../constants/metasBaseConfig";
 
 const COL = "metas";
-const METAS_MAX = 24;
+const METAS_MAX = 60;
+const LEGACY_YEAR = 2026;
 const MONTH_ALIASES = {
 	Marco: "Março",
 	Março: "Marco",
 };
 const CACHE_KEYS = {
-	todas: "metas:todas",
-	mes: (mes) => `metas:${mes}`,
+	todas: (ano) => `metas:todas:${ano}`,
+	mes: (mes, ano) => `metas:${ano}:${mes}`,
 	ultimaAtualizacao: "metas:ultima-atualizacao",
 	forcaTarefa: "metas:forca-tarefa",
 	metasBase: "metas:configuracao-bases",
 	feriadosLegacy: (ano) => `metas:feriados:${ano}`,
 	feriados: (ano) => `metas:feriados:nacionais-v2:${ano}`,
 };
+
+const documentId = (mes, ano) => Number(ano) === LEGACY_YEAR ? mes : `${ano}-${mes}`;
+const recordYear = (item) => Number(item?.ano || item?.year) ||
+	(Number(String(item?.id || "").match(/^(20\d{2})-/)?.[1]) || LEGACY_YEAR);
+const recordMonth = (item) => item?.mes || item?.month ||
+	String(item?.id || "").replace(/^20\d{2}-/, "");
 
 export const DEFAULT_FORCA_TAREFA_CONFIG = Object.freeze({
 	ativa: false,
@@ -70,13 +77,14 @@ function withMonthAliases(metas = {}) {
 
 export const buscarTodasMetas = async (
 	force = false,
-	{ allowFallback = true, preferLive = false } = {},
+	{ allowFallback = true, preferLive = false, year = new Date().getFullYear() } = {},
 ) => {
 	if (!preferLive) {
 		const staticMetas = await getInternalSnapshotSlice(
 			SNAPSHOT_DOMAINS.DASHBOARD,
 			(payload) =>
-				payload?.metas?.all ?? payload?.painel?.retiradas?.result ?? null,
+				payload?.metas?.years?.[year] ?? payload?.painel?.retiradas?.years?.[year] ??
+					(year === LEGACY_YEAR ? payload?.metas?.all ?? payload?.painel?.retiradas?.result : null),
 			{ force },
 		);
 		if (staticMetas && typeof staticMetas === "object") {
@@ -89,11 +97,11 @@ export const buscarTodasMetas = async (
 	}
 
 	const { data } = await getOrLoadCachedValue(
-		CACHE_KEYS.todas,
+		CACHE_KEYS.todas(year),
 		async () => {
 			const metas = await listVpsDocuments(COL, { limit: METAS_MAX });
-			return metas.reduce((acc, item) => {
-				acc[item.id] = item;
+			return metas.filter((item) => recordYear(item) === Number(year)).reduce((acc, item) => {
+				acc[recordMonth(item)] = item;
 				return acc;
 			}, {});
 		},
@@ -103,14 +111,16 @@ export const buscarTodasMetas = async (
 	return withMonthAliases(data || {});
 };
 
-export const buscarMetaMes = async (mes) => {
+export const buscarMetaMes = async (mes, year = new Date().getFullYear()) => {
 	const { data } = await getOrLoadCachedValue(
-		CACHE_KEYS.mes(mes),
+		CACHE_KEYS.mes(mes, year),
 		async () => {
-			const direct = await getVpsDocument(`${COL}/${mes}`).catch(() => null);
+			const direct = await getVpsDocument(`${COL}/${documentId(mes, year)}`).catch(() => null);
 			if (direct) return direct;
 			const alias = MONTH_ALIASES[mes];
-			return alias ? getVpsDocument(`${COL}/${alias}`).catch(() => null) : null;
+			return alias
+				? getVpsDocument(`${COL}/${documentId(alias, year)}`).catch(() => null)
+				: null;
 		},
 		{ ttlMs: 10 * 60 * 1000 },
 	);
@@ -119,7 +129,8 @@ export const buscarMetaMes = async (mes) => {
 };
 
 export const invalidateMetasCache = () => {
-	invalidateCache(CACHE_KEYS.todas);
+	const currentYear = new Date().getFullYear();
+	[LEGACY_YEAR, currentYear, currentYear + 1].forEach((year) => invalidateCache(CACHE_KEYS.todas(year)));
 	invalidateCache(CACHE_KEYS.ultimaAtualizacao);
 	invalidateCache(CACHE_KEYS.forcaTarefa);
 	invalidateCache(CACHE_KEYS.metasBase);
@@ -136,10 +147,12 @@ export const invalidateMetasCache = () => {
 		"Outubro",
 		"Novembro",
 		"Dezembro",
-	].forEach((mes) => invalidateCache(CACHE_KEYS.mes(mes)));
+	].forEach((mes) => [LEGACY_YEAR, currentYear, currentYear + 1].forEach((year) => invalidateCache(CACHE_KEYS.mes(mes, year))));
 };
 
 export const salvarMetaMes = async (mes, dados, options = {}) => {
+	const year = Number(options.year || dados?.ano || dados?.year) || new Date().getFullYear();
+	const id = documentId(mes, year);
 	const mesAtual = options.mesAtual ?? null;
 	const temMetaPreenchida = dados && Number(dados.meta) > 0;
 	const manterMesVazioAtual =
@@ -159,18 +172,20 @@ export const salvarMetaMes = async (mes, dados, options = {}) => {
 			!manterMesVazioAtual &&
 			!manterMesSemLancamentosComMeta)
 	) {
-		await deleteVpsDocument(`${COL}/${mes}`).catch(() => {});
-		invalidateCache(CACHE_KEYS.todas);
-		invalidateCache(CACHE_KEYS.mes(mes));
+		await deleteVpsDocument(`${COL}/${id}`).catch(() => {});
+		invalidateCache(CACHE_KEYS.todas(year));
+		invalidateCache(CACHE_KEYS.mes(mes, year));
 		return;
 	}
 
-	await setVpsDocument(`${COL}/${mes}`, {
+	await setVpsDocument(`${COL}/${id}`, {
 		...dados,
+		ano: year,
+		year,
 		updatedAt: new Date().toISOString(),
 	});
-	invalidateCache(CACHE_KEYS.todas);
-	invalidateCache(CACHE_KEYS.mes(mes));
+	invalidateCache(CACHE_KEYS.todas(year));
+	invalidateCache(CACHE_KEYS.mes(mes, year));
 };
 
 export const salvarUltimaAtualizacao = async (txt) => {
@@ -268,7 +283,7 @@ export const salvarMetasBaseConfig = async (config) => {
 		body: JSON.stringify({ config: normalized }),
 	});
 	invalidateCache(CACHE_KEYS.metasBase);
-	invalidateCache(CACHE_KEYS.todas);
+	invalidateMetasCache();
 	return normalizeMetasBaseConfig(result?.config || normalized);
 };
 
@@ -288,13 +303,13 @@ export const buscarFeriadosNacionais = async (ano) => {
 
 export const buscarFeriados = async (
 	force = false,
-	{ allowFallback = true } = {},
+	{ allowFallback = true, year = new Date().getFullYear() } = {},
 ) => {
 	if (!allowFallback) {
 		return new Set();
 	}
 
-	const ano = new Date().getFullYear();
+	const ano = Number(year) || new Date().getFullYear();
 	invalidateCache(CACHE_KEYS.feriadosLegacy(ano));
 	const { data } = await getOrLoadCachedValue(
 		CACHE_KEYS.feriados(ano),

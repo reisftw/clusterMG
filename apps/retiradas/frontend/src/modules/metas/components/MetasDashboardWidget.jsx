@@ -79,7 +79,7 @@ const MetasDashboardWidget = () => {
 							Meta do mes
 						</p>
 						<p className="text-sm font-bold text-gray-900">
-							{metaMes.mes} 2026
+							{metaMes.mes} {metaMes.ano || metaMes.year || new Date().getFullYear()}
 						</p>
 					</div>
 				</div>

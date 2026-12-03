@@ -15,11 +15,12 @@ import "./PainelPublico.css";
 
 export default function PainelPublico({ initialTab = "retiradas" }) {
 	const [month, setMonth] = useState(() => obterMesAtual() || "Janeiro");
+	const [year, setYear] = useState(() => new Date().getFullYear());
 	const activeTab = initialTab;
 
-	const retiradas = useRetiradas(activeTab === "retiradas");
-	const agentes = useAgentes(activeTab === "agentes");
-	const cidades = useCancellationCities(activeTab === "cidades");
+	const retiradas = useRetiradas(activeTab === "retiradas", { year });
+	const agentes = useAgentes(activeTab === "agentes", { year });
+	const cidades = useCancellationCities(activeTab === "cidades", year);
 	const mapaOS = useMapaOS(activeTab === "mapa");
 
 	const displayMonth = month;
@@ -35,6 +36,9 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 			<HeaderPainel
 				month={displayMonth}
 				onMonthChange={setMonth}
+				year={year}
+				onYearChange={setYear}
+				availableYears={[2026, new Date().getFullYear(), new Date().getFullYear() + 1]}
 				activeTab={activeTab}
 				fbStatusRetiradas={retiradas.fbStatus}
 				fbStatusAgentes={agentes.fbStatus}
@@ -75,6 +79,7 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 							<TabAgentes
 								allData={agentes.allData}
 								month={displayMonth}
+								year={year}
 								lastUpdate={agentes.lastUpdate}
 							/>
 						</div>

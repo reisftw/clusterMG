@@ -70,14 +70,14 @@ const FILTROS = [
 	{ id: "sem", label: "Sem retirada" },
 ];
 
-const MetasAuditoria = () => {
+const MetasAuditoria = ({ year = new Date().getFullYear() }) => {
 	const mesAtual = MESES[new Date().getMonth()];
 	const [mes, setMes] = useState(mesAtual);
 	const [filtro, setFiltro] = useState("todos");
 	const [busca, setBusca] = useState("");
 	const [cidadeSel, setCidadeSel] = useState(null);
 
-	const { cidades, loading, carregar } = useMetasAuditoria(mes);
+	const { cidades, loading, carregar } = useMetasAuditoria(mes, year);
 
 	const cidadesFiltradas = cidades.filter((c) => {
 		const matchBusca = c.cidade.toLowerCase().includes(busca.toLowerCase());
@@ -155,7 +155,7 @@ const MetasAuditoria = () => {
 				>
 					{MESES.map((m) => (
 						<option key={m} value={m}>
-							{m} 2026
+							{m} {year}
 						</option>
 					))}
 				</select>
@@ -292,6 +292,7 @@ const MetasAuditoria = () => {
 				<MetasAuditoriaRelatorio
 					cidade={cidadeSel}
 					mes={mes}
+					year={year}
 					onClose={() => setCidadeSel(null)}
 				/>
 			)}

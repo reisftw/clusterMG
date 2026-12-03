@@ -796,6 +796,7 @@ function SectionEditingModal({
 
 export default function MetasLancamentoManual({
 	month,
+	selectedYear = new Date().getFullYear(),
 	allData,
 	agentesData,
 	metasBaseConfig,
@@ -803,7 +804,7 @@ export default function MetasLancamentoManual({
 	saving,
 	canManage,
 }) {
-	const [year, setYear] = useState(new Date().getFullYear());
+	const year = selectedYear;
 	const initialState = useMemo(
 		() => buildInitialState(allData, agentesData, month),
 		[agentesData, allData, month],
@@ -1211,14 +1212,9 @@ export default function MetasLancamentoManual({
 						<span className="text-xs font-bold text-gray-600">Ano</span>
 						<input
 							type="number"
-							min="2020"
-							max="2100"
 							value={year}
-							onChange={(event) => {
-								markDirty();
-								setYear(Number(event.target.value) || year);
-							}}
-							className="input-field bg-white"
+							readOnly
+							className="input-field bg-slate-100"
 						/>
 					</label>
 					<label className="space-y-1.5">

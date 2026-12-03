@@ -32,12 +32,11 @@ function formatSaldoDiaLabel(util, saldoDia) {
 	return saldoDia >= 0 ? `+${saldoDia}` : String(saldoDia);
 }
 
-function isDiaUtil(mes, dia, feriadosSet) {
+function isDiaUtil(mes, dia, feriadosSet, year) {
 	const mIdx = MESES.indexOf(mes);
 	if (mIdx < 0) return true;
 	const m = mIdx + 1;
-	const ano = new Date().getFullYear();
-	const dt = new Date(ano, m - 1, dia);
+	const dt = new Date(year, m - 1, dia);
 	if (dt.getDay() === 0 || dt.getDay() === 6) return false;
 	const key = `${String(m).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 	return !feriadosSet.has(key);
@@ -81,7 +80,7 @@ function styleSaldoMesCell(data, saldoRecalc) {
 	}
 }
 
-async function gerarPDF(dados, feriadosSet) {
+async function gerarPDF(dados, feriadosSet, year) {
 	const { default: jsPDF } = await import("jspdf");
 	const { default: autoTable } = await import("jspdf-autotable");
 
@@ -96,7 +95,7 @@ async function gerarPDF(dados, feriadosSet) {
 	doc.setTextColor(255, 255, 255);
 	doc.setFontSize(14);
 	doc.setFont("helvetica", "bold");
-	doc.text("Retirada FTTH · Relatorio 2026", 14, 10);
+	doc.text(`Retirada FTTH · Relatorio ${year}`, 14, 10);
 	doc.setFontSize(8);
 	doc.setFont("helvetica", "normal");
 	doc.text(`Gerado em ${dataGeracao}`, 14, 17);
@@ -175,13 +174,14 @@ async function gerarPDF(dados, feriadosSet) {
 		doc.setTextColor(255, 255, 255);
 		doc.setFontSize(12);
 		doc.setFont("helvetica", "bold");
-		doc.text(`${mes} 2026 · Detalhamento`, 14, 11);
+		doc.text(`${mes} ${year} · Detalhamento`, 14, 11);
 
 		y = 24;
 
 		// KPIs
 		const { diasUteis, metaDiariaMedia, metaPorDia } = buildMetaDiariaSchedule({
 			month: mes,
+			year,
 			meta: m.meta,
 			feriadosSet,
 		});
@@ -311,8 +311,8 @@ async function gerarPDF(dados, feriadosSet) {
 
 			const saldoRecalc = m.saldoDiario.map((r) => ({
 				...r,
-				util: isDiaUtil(mes, r.dia, feriadosSet),
-				metaDia: isDiaUtil(mes, r.dia, feriadosSet)
+				util: isDiaUtil(mes, r.dia, feriadosSet, year),
+				metaDia: isDiaUtil(mes, r.dia, feriadosSet, year)
 					? metaPorDia.get(Number(r.dia)) || 0
 					: 0,
 			}));
@@ -366,23 +366,23 @@ async function gerarPDF(dados, feriadosSet) {
 		doc.setTextColor(150, 150, 150);
 		doc.setFontSize(7);
 		doc.setFont("helvetica", "normal");
-		doc.text("Retirada FTTH 2026 · Sistema de Gestao", 14, H - 3);
+		doc.text(`Retirada FTTH ${year} · Sistema de Gestao`, 14, H - 3);
 		doc.text(`Pagina ${i} de ${totalPages}`, W - 14, H - 3, { align: "right" });
 	}
 
 	doc.save(
-		`Relatorio_FTTH_2026_${dataGeracao.replace(/[/:]/g, "-").replace(" ", "_")}.pdf`,
+		`Relatorio_FTTH_${year}_${dataGeracao.replace(/[/:]/g, "-").replace(" ", "_")}.pdf`,
 	);
 }
 
-const MetasExportPDF = ({ allData, feriadosSet = new Set() }) => {
+const MetasExportPDF = ({ allData, feriadosSet = new Set(), year = new Date().getFullYear() }) => {
 	const [loading, setLoading] = useState(false);
 
 	const handleExport = async () => {
 		if (!allData || Object.keys(allData).length === 0) return;
 		setLoading(true);
 		try {
-			await gerarPDF(allData, feriadosSet);
+			await gerarPDF(allData, feriadosSet, year);
 		} catch (e) {
 			console.error("[MetasExportPDF] Erro ao gerar PDF:", e);
 		} finally {

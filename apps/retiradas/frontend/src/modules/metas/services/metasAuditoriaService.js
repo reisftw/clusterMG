@@ -15,9 +15,13 @@ const MAX_CIDADES_MES = 300;
 
 const CACHE_KEYS = {
 	agentes: "metas-auditoria:agentes",
-	auditoria: (mes) => `metas-auditoria:mes:${mes}`,
-	historico: (cidadeKey) => `metas-auditoria:historico:${cidadeKey}`,
+	auditoria: (mes, year) => `metas-auditoria:mes:${year}:${mes}`,
+	historico: (cidadeKey, year) => `metas-auditoria:historico:${year}:${cidadeKey}`,
 };
+
+function monthPath(mes, year) {
+	return Number(year) === 2026 ? mes : `${year}-${mes}`;
+}
 
 const CITY_DISPLAY_ALIASES = {
 	AGUIANIL: "Aguanil",
@@ -99,36 +103,47 @@ export const buscarAgentes = async (force = false) => {
 	return data || {};
 };
 
-export const salvarAuditoriaAgentes = async (mes, cidades) => {
+export const salvarAuditoriaAgentes = async (
+	mes,
+	cidades,
+	year = new Date().getFullYear(),
+) => {
+	const path = monthPath(mes, year);
 	const batch = cidades.map((cidade) => {
 		const cidadeNome = normalizaCidade(cidade.cidade);
 		const key = normalizaTexto(cidadeNome).replace(/\s+/g, "_");
-		return setVpsDocument(`${COL}/${mes}/cidades/${key}`, {
+		return setVpsDocument(`${COL}/${path}/cidades/${key}`, {
 			...cidade,
 			cidade: cidadeNome,
 			mes,
+			ano: year,
+			year,
 			savedAt: new Date().toISOString(),
 		});
 	});
 
 	await Promise.all(batch);
-	invalidateCache(CACHE_KEYS.auditoria(mes));
+	invalidateCache(CACHE_KEYS.auditoria(mes, year));
 
 	cidades.forEach((cidade) => {
 		const key = normalizaTexto(normalizaCidade(cidade.cidade)).replace(
 			/\s+/g,
 			"_",
 		);
-		invalidateCache(CACHE_KEYS.historico(key));
+		invalidateCache(CACHE_KEYS.historico(key, year));
 	});
 };
 
-export const buscarAuditoriaAgentes = async (mes, force = false) => {
+export const buscarAuditoriaAgentes = async (
+	mes,
+	force = false,
+	year = new Date().getFullYear(),
+) => {
 	try {
 		const { data } = await getOrLoadCachedValue(
-			CACHE_KEYS.auditoria(mes),
+			CACHE_KEYS.auditoria(mes, year),
 			async () => {
-				const cidades = await listVpsDocuments(`${COL}/${mes}/cidades`, {
+				const cidades = await listVpsDocuments(`${COL}/${monthPath(mes, year)}/cidades`, {
 					limit: MAX_CIDADES_MES,
 				});
 				return deduplicarCidadesAuditoria(cidades);
@@ -143,7 +158,11 @@ export const buscarAuditoriaAgentes = async (mes, force = false) => {
 	}
 };
 
-export const buscarHistoricoCidade = async (cidadeKey, force = false) => {
+export const buscarHistoricoCidade = async (
+	cidadeKey,
+	force = false,
+	year = new Date().getFullYear(),
+) => {
 	const meses = [
 		"Janeiro",
 		"Fevereiro",
@@ -160,13 +179,13 @@ export const buscarHistoricoCidade = async (cidadeKey, force = false) => {
 	];
 
 	const { data } = await getOrLoadCachedValue(
-		CACHE_KEYS.historico(cidadeKey),
+		CACHE_KEYS.historico(cidadeKey, year),
 		async () => {
 			const resultados = [];
 
 			for (const mes of meses) {
 				const item = await getVpsDocument(
-					`${COL}/${mes}/cidades/${cidadeKey}`,
+					`${COL}/${monthPath(mes, year)}/cidades/${cidadeKey}`,
 				).catch(() => null);
 				if (item) resultados.push({ mes, ...item });
 			}

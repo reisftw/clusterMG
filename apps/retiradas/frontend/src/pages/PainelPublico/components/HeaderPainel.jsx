@@ -4,7 +4,7 @@ import { Building2 } from "lucide-react";
 import { ROUTES } from "../../../router/routes";
 import { resolveVpsDate } from "../../../services/vpsDate";
 
-const MESES_2026 = [
+const MESES = [
 	"Janeiro",
 	"Fevereiro",
 	"Março",
@@ -53,6 +53,9 @@ function formatLastUpdate(rawLastUpdate) {
 export default function HeaderPainel({
 	month,
 	onMonthChange,
+	year,
+	onYearChange,
+	availableYears = [],
 	activeTab,
 	fbStatusRetiradas,
 	fbStatusAgentes,
@@ -153,17 +156,28 @@ export default function HeaderPainel({
 					</button>
 				</div>
 
-				<select
-					className="month-selector"
-					value={month}
-					onChange={(e) => onMonthChange(e.target.value)}
-				>
-					{MESES_2026.map((m) => (
-						<option key={m} value={m}>
-							{m} 2026
-						</option>
-					))}
-				</select>
+				<div className="flex items-center gap-2">
+					<select
+						className="month-selector"
+						value={month}
+						onChange={(e) => onMonthChange(e.target.value)}
+						aria-label="Mês do painel"
+					>
+						{MESES.map((m) => (
+							<option key={m} value={m}>{m}</option>
+						))}
+					</select>
+					<select
+						className="month-selector"
+						value={year}
+						onChange={(e) => onYearChange(Number(e.target.value))}
+						aria-label="Ano do painel"
+					>
+						{[...new Set(availableYears)].sort((a, b) => b - a).map((item) => (
+							<option key={item} value={item}>{item}</option>
+						))}
+					</select>
+				</div>
 				<span className="header-avatar" aria-label="Usuario AD">
 					AD
 				</span>

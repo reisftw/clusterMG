@@ -124,10 +124,12 @@ export default function RelatoriosPage() {
 	);
 	const [metasData, setMetasData] = useState({});
 	const mesInputId = useId();
+	const anoInputId = useId();
+	const [anoSelecionado, setAnoSelecionado] = useState(new Date().getFullYear());
 	const [loading, setLoading] = useState(true);
 	const [activeLoading, setActiveLoading] = useState("");
 
-	const agentes = useAgentes(true);
+	const agentes = useAgentes(true, { year: anoSelecionado });
 	const mapa = useMapaOS();
 	const match = useMatchOS();
 
@@ -137,7 +139,7 @@ export default function RelatoriosPage() {
 		async function loadData() {
 			setLoading(true);
 			try {
-				const metas = await buscarTodasMetas(true);
+				const metas = await buscarTodasMetas(true, { year: anoSelecionado });
 				if (!active) return;
 				setMetasData(metas || {});
 			} finally {
@@ -149,7 +151,7 @@ export default function RelatoriosPage() {
 		return () => {
 			active = false;
 		};
-	}, []);
+	}, [anoSelecionado]);
 
 	const dadosMes = metasData[mesSelecionado] || null;
 	const dadosAgentesMes = agentes.allData?.[mesSelecionado] || null;
@@ -193,25 +195,39 @@ export default function RelatoriosPage() {
 						</p>
 					</div>
 
-					<div className="w-full max-w-xs rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
+					<div className="grid w-full max-w-xs grid-cols-2 gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
+						<label htmlFor={anoInputId} className="block">
+							<span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-white/70">Ano</span>
+							<select
+								id={anoInputId}
+								value={anoSelecionado}
+								onChange={(event) => setAnoSelecionado(Number(event.target.value))}
+								className="mt-2 w-full rounded-xl border border-white/15 bg-white/10 px-3 py-3 text-sm font-semibold text-white outline-none"
+							>
+								{[2026, new Date().getFullYear(), new Date().getFullYear() + 1]
+									.filter((year, index, years) => years.indexOf(year) === index)
+									.sort((a, b) => b - a)
+									.map((year) => <option key={year} value={year} className="text-slate-900">{year}</option>)}
+							</select>
+						</label>
 						<label
 							htmlFor={mesInputId}
-							className="block text-[11px] font-bold uppercase tracking-[0.14em] text-white/70"
+							className="block"
 						>
-							Mês base
+							<span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-white/70">Mês base</span>
+							<select
+								id={mesInputId}
+								value={mesSelecionado}
+								onChange={(event) => setMesSelecionado(event.target.value)}
+								className="mt-2 w-full rounded-xl border border-white/15 bg-white/10 px-3 py-3 text-sm font-semibold text-white outline-none"
+							>
+								{MESES.map((mes) => (
+									<option key={mes} value={mes} className="text-slate-900">
+										{mes}
+									</option>
+								))}
+							</select>
 						</label>
-						<select
-							id={mesInputId}
-							value={mesSelecionado}
-							onChange={(event) => setMesSelecionado(event.target.value)}
-							className="mt-2 w-full rounded-xl border border-white/15 bg-white/10 px-3 py-3 text-sm font-semibold text-white outline-none"
-						>
-							{MESES.map((mes) => (
-								<option key={mes} value={mes} className="text-slate-900">
-									{mes}
-								</option>
-							))}
-						</select>
 					</div>
 				</div>
 			</section>
@@ -256,12 +272,12 @@ export default function RelatoriosPage() {
 					loadingKey="tecnicos"
 					onPdf={() =>
 						runExport("tecnicos:pdf", () =>
-							exportTecnicosPdf(mesSelecionado, dadosMes),
+							exportTecnicosPdf(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 					onXlsx={() =>
 						runExport("tecnicos:xlsx", () =>
-							exportTecnicosXlsx(mesSelecionado, dadosMes),
+							exportTecnicosXlsx(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 				/>
@@ -276,12 +292,12 @@ export default function RelatoriosPage() {
 					loadingKey="regionais"
 					onPdf={() =>
 						runExport("regionais:pdf", () =>
-							exportRegionaisPdf(mesSelecionado, dadosMes),
+							exportRegionaisPdf(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 					onXlsx={() =>
 						runExport("regionais:xlsx", () =>
-							exportRegionaisXlsx(mesSelecionado, dadosMes),
+							exportRegionaisXlsx(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 				/>
@@ -296,12 +312,12 @@ export default function RelatoriosPage() {
 					loadingKey="entregas"
 					onPdf={() =>
 						runExport("entregas:pdf", () =>
-							exportEntregaMesPdf(mesSelecionado, dadosMes),
+							exportEntregaMesPdf(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 					onXlsx={() =>
 						runExport("entregas:xlsx", () =>
-							exportEntregaMesXlsx(mesSelecionado, dadosMes),
+							exportEntregaMesXlsx(mesSelecionado, dadosMes, anoSelecionado),
 						)
 					}
 				/>
@@ -316,12 +332,12 @@ export default function RelatoriosPage() {
 					loadingKey="agentes"
 					onPdf={() =>
 						runExport("agentes:pdf", () =>
-							exportAgentesPdf(mesSelecionado, dadosAgentesMes),
+							exportAgentesPdf(mesSelecionado, dadosAgentesMes, anoSelecionado),
 						)
 					}
 					onXlsx={() =>
 						runExport("agentes:xlsx", () =>
-							exportAgentesXlsx(mesSelecionado, dadosAgentesMes),
+							exportAgentesXlsx(mesSelecionado, dadosAgentesMes, anoSelecionado),
 						)
 					}
 				/>

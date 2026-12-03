@@ -738,7 +738,7 @@ function AgentsLegalRiskRanking({ items = [], intFmt, pctFmt }) {
 	);
 }
 
-export default function TabAgentes({ allData, month, lastUpdate }) {
+export default function TabAgentes({ allData, month, year = new Date().getFullYear(), lastUpdate }) {
 	const dataMonthKey = useMemo(
 		() => resolveMonthKey(allData, month),
 		[allData, month],
@@ -1448,7 +1448,7 @@ export default function TabAgentes({ allData, month, lastUpdate }) {
 					<button
 						type="button"
 						className="btn-meta-mensal"
-						onClick={() => gerarPDFMetaMensal(dataMonthKey, filteredCities)}
+						onClick={() => gerarPDFMetaMensal(dataMonthKey, filteredCities, year)}
 						disabled={!filteredCities.length}
 					>
 						Meta Mensal
@@ -1476,6 +1476,7 @@ export default function TabAgentes({ allData, month, lastUpdate }) {
 				<CityModal
 					cidade={selectedCity}
 					month={dataMonthKey}
+					year={year}
 					allData={allData}
 					onClose={() => setSelectedCity(null)}
 				/>

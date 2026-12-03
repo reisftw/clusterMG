@@ -58,8 +58,11 @@ const MONTHORDER = [
 ];
 
 const CACHE_KEYS = {
-	todos: "metas-dashboard-agentes:todos",
+	todos: (year) => `metas-dashboard-agentes:todos:${year}`,
 };
+
+const LEGACY_YEAR = 2026;
+const documentId = (month, year) => Number(year) === LEGACY_YEAR ? month : `${year}-${month}`;
 
 function normalizeDashboardAgenteRow(row = {}) {
 	const cidade = normalizaCidade(row.cidade || row.nome || row.name);
@@ -78,13 +81,13 @@ function normalizeDashboardAgenteRow(row = {}) {
 	};
 }
 
-export async function buscarTodosDashboardAgentes(force = false) {
+export async function buscarTodosDashboardAgentes(force = false, year = new Date().getFullYear()) {
 	const { data } = await getOrLoadCachedValue(
-		CACHE_KEYS.todos,
+		CACHE_KEYS.todos(year),
 		async () => {
 			const entries = await Promise.all(
 				MONTHORDER.map(async (mes) => {
-					const doc = await getVpsDocument(`dashboardagentes/${mes}`).catch(
+					const doc = await getVpsDocument(`dashboardagentes/${documentId(mes, year)}`).catch(
 						() => null,
 					);
 					// Extraido pra achado javascript:S3358 (ternario aninhado).
@@ -106,17 +109,18 @@ export async function buscarTodosDashboardAgentes(force = false) {
 }
 
 export function invalidateDashboardAgentesCache() {
-	invalidateCache(CACHE_KEYS.todos);
+	const currentYear = new Date().getFullYear();
+	[LEGACY_YEAR, currentYear, currentYear + 1].forEach((year) => invalidateCache(CACHE_KEYS.todos(year)));
 }
 
-export async function salvarDashboardAgentes(agentesData) {
+export async function salvarDashboardAgentes(agentesData, year = new Date().getFullYear()) {
 	try {
 		await Promise.all(
 			MONTHORDER.map(async (mes) => {
 				const cidades = agentesData[mes];
 
 				if (!cidades || cidades.length === 0) {
-					await deleteVpsDocument(`dashboardagentes/${mes}`).catch(() => {});
+					await deleteVpsDocument(`dashboardagentes/${documentId(mes, year)}`).catch(() => {});
 					return;
 				}
 
@@ -156,8 +160,10 @@ export async function salvarDashboardAgentes(agentesData) {
 					cidadesNorm.reduce((s, c) => s + (c.daily[i] || 0), 0),
 				);
 
-				await setVpsDocument(`dashboardagentes/${mes}`, {
+				await setVpsDocument(`dashboardagentes/${documentId(mes, year)}`, {
 					month: mes,
+					ano: year,
+					year,
 					cidades: cidadesNorm,
 					cidadesRanking,
 					dayCount,
@@ -178,6 +184,6 @@ export async function salvarDashboardAgentes(agentesData) {
 	} finally {
 		invalidateCache(buildCacheKey(["painel-publico", "agentes"]));
 		invalidateCache(buildCacheKey(["painel-publico", "agentes", "v2"]));
-		invalidateCache(CACHE_KEYS.todos);
+		invalidateDashboardAgentesCache();
 	}
 }
