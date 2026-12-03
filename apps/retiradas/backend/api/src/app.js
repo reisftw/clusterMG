@@ -6086,22 +6086,20 @@ function createApp() {
 		app.locals.tecnicosBolsaAuditoriaTimer = timer;
 	}
 
-	// Varredura automatica de Movimentacoes (devolucao de comodato -> baixa
-	// de O.S. no mapa/match). Mesmo padrao de polling do
-	// tecnicosBolsaAuditoriaTimer acima: roda a cada minuto so pra checar se
-	// ja passou do horario configurado (padrao 03:00) e ainda nao rodou hoje.
+	// Varredura incremental de Movimentacoes. O polling leve verifica a cada
+	// minuto e a propria rotina limita a execucao pesada a uma vez por hora.
 	if (!app.locals.movimentacoesScanTimer) {
 		const timer = setInterval(
 			() => {
 				movimentacoesEntregas
-					.runDailyIfDue({
+					.runHourlyIfDue({
 						uid: "system",
 						role: "admin",
 						profile: { nome: "Rotina automática", role: "admin" },
 					})
 					.catch((error) => {
 						console.error(
-							"[movimentacoesEntregas] Falha na rotina diaria:",
+							"[movimentacoesEntregas] Falha na rotina horaria:",
 							error?.message || error,
 						);
 					});

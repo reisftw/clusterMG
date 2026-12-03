@@ -444,10 +444,12 @@ async function getScanJob(jobId) {
 	return movimentacoesRepository.getScanJob(jobId);
 }
 
-// Chamado por um setInterval periodico (mesmo padrao de
-// tecnicosBolsaAuditoria.runDailyIfDue) — dispara a varredura uma vez por
-// dia, no horario configurado (padrao 03:00).
-async function runDailyIfDue(user = {}) {
+const HOURLY_SCAN_INTERVAL_MS = 60 * 60 * 1000;
+
+// A consulta usa uma sobreposicao de 48 horas e e idempotente. Assim uma
+// nota que entrou atrasada no Playground ou uma O.S. encerrada poucos
+// minutos antes volta a ser conciliada sem esperar a rotina do dia seguinte.
+async function runHourlyIfDue(user = {}) {
 	const config = await movimentacoesRepository.readConfig();
 	if (!config.enabled) {
 		return { ok: true, skipped: true, reason: "Rotina desativada." };
@@ -465,7 +467,6 @@ async function runDailyIfDue(user = {}) {
 		formatter.formatToParts(new Date()).map((part) => [part.type, part.value]),
 	);
 	const today = `${parts.year}-${parts.month}-${parts.day}`;
-	const currentTime = `${parts.hour}:${parts.minute}`;
 	if (!config.historicalRecovery2026At) {
 		if (await movimentacoesRepository.hasActiveScanJob?.()) {
 			return { ok: true, skipped: true, reason: "Recuperacao historica em andamento." };
@@ -480,11 +481,12 @@ async function runDailyIfDue(user = {}) {
 		});
 		return { ok: true, jobId: job.id, recovery: `2026-01-01/${recoveryEnd}` };
 	}
-	if (config.lastRunDate === today || currentTime < config.dailyScanTime) {
+	const lastRunAt = config.lastSuccessAt || config.lastRunAt;
+	if (lastRunAt && Date.now() - new Date(lastRunAt).getTime() < HOURLY_SCAN_INTERVAL_MS) {
 		return {
 			ok: true,
 			skipped: true,
-			reason: "Fora da janela ou rotina já executada hoje.",
+			reason: "Rotina horária já executada.",
 		};
 	}
 	if (await movimentacoesRepository.hasActiveScanJob?.()) {
@@ -494,8 +496,11 @@ async function runDailyIfDue(user = {}) {
 	return { ok: true, jobId: job.id };
 }
 
+const runDailyIfDue = runHourlyIfDue;
+
 module.exports = {
 	getScanJob,
 	runDailyIfDue,
+	runHourlyIfDue,
 	runScan,
 };

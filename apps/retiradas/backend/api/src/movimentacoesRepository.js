@@ -188,6 +188,31 @@ async function marcarComoSemMatch(id) {
 	return result.rows[0] ? mapMovimentacao(result.rows[0]) : null;
 }
 
+// A O.S. pode ser encerrada pelo tecnico antes de a devolucao chegar ao
+// painel. Nesse caso ela ja saiu de ordens_servico, mas a conciliacao
+// patrimonial preserva o vinculo exato entre snapshot e movimento.
+async function reconcileClosedOrdersFromRecovery() {
+	const result = await db.query(
+		`update movimentacoes_estoque movement
+		    set status_match = 'casada',
+		        os_numero = snapshot.os_number,
+		        os_collection = 'equipment_recovery_snapshots',
+		        casada_em = coalesce(movement.casada_em, snapshot.calculated_at, now()),
+		        cidade = coalesce(nullif(movement.cidade, ''), nullif(snapshot.city_name, '')),
+		        atualizado_em = now()
+		   from equipment_recovery_snapshots snapshot
+		  where snapshot.movement_id = movement.id
+		    and snapshot.return_status = 'MATCHED'
+		    and coalesce(snapshot.os_number, '') <> ''
+		    and (
+		      movement.status_match <> 'casada'
+		      or coalesce(movement.os_numero, '') <> snapshot.os_number
+		    )
+		 returning movement.id, movement.os_numero`,
+	);
+	return { updated: result.rowCount || result.rows.length, items: result.rows };
+}
+
 // Usado pela aba Ordens Fechadas como pre-checagem: antes de sair
 // consultando o Portal de Movimentacoes ao vivo (lento, ver
 // movimentacoesOrdensFechadas.js), confere se o cliente ja aparece no que
@@ -742,6 +767,7 @@ module.exports = {
 	listMovimentacoes,
 	marcarComoCasada,
 	marcarComoSemMatch,
+	reconcileClosedOrdersFromRecovery,
 	readConfig,
 	normalizeDateRange,
 	saveConfig,
