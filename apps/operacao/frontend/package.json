@@ -15,7 +15,7 @@
 		"lucide-react": "^0.556.0",
 		"react": "^19.2.0",
 		"react-dom": "^19.2.0",
-		"react-router-dom": "^7.9.5",
+		"react-router-dom": "^7.18.7",
 		"xlsx": "file:../../../ops/vm-migration/vendor/xlsx-0.20.3.tgz"
 	},
 	"devDependencies": {
