@@ -1204,32 +1204,61 @@ async function loadClientOrders(clients = []) {
 	return byClient;
 }
 
-async function listClients(query = {}) {
-	const page = Math.max(parseInt(query.page, 10) || 1, 1);
-	const pageSize = Math.min(Math.max(parseInt(query.pageSize, 10) || 25, 10), 100);
-	const where = ["eligible=true", "status<>'STALE'"]; const params = [];
-	const exact = { regional: "regional", city: "city", neighborhood: "neighborhood", technology: "technology", category: "category", status: "status" };
-	for (const [field, column] of Object.entries(exact)) if (query[field]) { params.push(query[field]); where.push(`${column}=$${params.length}`); }
-	if (query.search) { params.push(`%${String(query.search).trim()}%`); where.push(`concat_ws(' ',client_name,client_code,client_id,contract_id,service_order_id,city,regional,neighborhood) ilike $${params.length}`); }
-	if (query.model) { params.push(`%${String(query.model).trim()}%`); where.push(`model_name ilike $${params.length}`); }
-	if (query.manufacturer) { params.push(`%${String(query.manufacturer).trim()}%`); where.push(`manufacturer ilike $${params.length}`); }
-	if (query.contract) { params.push(String(query.contract)); where.push(`contract_id=$${params.length}`); }
-	if (query.serviceOrder) { params.push(String(query.serviceOrder)); where.push(`service_order_id=$${params.length}`); }
-	if (String(query.onlyUnknown) === "true") where.push("technology='NAO_IDENTIFICADO'");
-	if (query.aging) {
-		const agingRanges = {
-			ATE_7: [0, 7], "8_A_15": [8, 15], "16_A_30": [16, 30], "31_A_60": [31, 60],
-			"61_A_90": [61, 90], "91_A_180": [91, 180], ACIMA_180: [181, null],
-		};
-		if (query.aging === "SEM_DATA") where.push("order_opened_at is null");
-		else if (agingRanges[query.aging]) {
-			const [minimum, maximum] = agingRanges[query.aging];
-			params.push(minimum); where.push(`current_date-order_opened_at::date >= $${params.length}`);
-			if (maximum !== null) { params.push(maximum); where.push(`current_date-order_opened_at::date <= $${params.length}`); }
-		}
+const CLIENT_AGING_RANGES = {
+	ATE_7: [0, 7],
+	"8_A_15": [8, 15],
+	"16_A_30": [16, 30],
+	"31_A_60": [31, 60],
+	"61_A_90": [61, 90],
+	"91_A_180": [91, 180],
+	ACIMA_180: [181, null],
+};
+
+function addClientFilter(params, clauses, value, expression, transform = String) {
+	if (value === undefined || value === null || value === "") return;
+	params.push(transform(value));
+	clauses.push(`${expression} $${params.length}`);
+}
+
+function addClientAgingFilter(query, params, where) {
+	if (query.aging === "SEM_DATA") {
+		where.push("order_opened_at is null");
+		return;
 	}
-	const having = []; if (query.minValue !== undefined && query.minValue !== "") { params.push(number(query.minValue)); having.push(`sum(current_value) >= $${params.length}`); }
-	if (query.maxValue !== undefined && query.maxValue !== "") { params.push(number(query.maxValue)); having.push(`sum(current_value) <= $${params.length}`); }
+	const range = CLIENT_AGING_RANGES[query.aging];
+	if (!range) return;
+	const [minimum, maximum] = range;
+	params.push(minimum);
+	where.push(`current_date-order_opened_at::date >= $${params.length}`);
+	if (maximum === null) return;
+	params.push(maximum);
+	where.push(`current_date-order_opened_at::date <= $${params.length}`);
+}
+
+function buildClientFilters(query) {
+	const where = ["eligible=true", "status<>'STALE'"];
+	const having = [];
+	const params = [];
+	const exact = { regional: "regional", city: "city", neighborhood: "neighborhood", technology: "technology", category: "category", status: "status" };
+	for (const [field, column] of Object.entries(exact)) {
+		addClientFilter(params, where, query[field], `${column}=`);
+	}
+	addClientFilter(params, where, query.search, "concat_ws(' ',client_name,client_code,client_id,contract_id,service_order_id,city,regional,neighborhood) ilike", (value) => `%${String(value).trim()}%`);
+	addClientFilter(params, where, query.model, "model_name ilike", (value) => `%${String(value).trim()}%`);
+	addClientFilter(params, where, query.manufacturer, "manufacturer ilike", (value) => `%${String(value).trim()}%`);
+	addClientFilter(params, where, query.contract, "contract_id=");
+	addClientFilter(params, where, query.serviceOrder, "service_order_id=");
+	if (String(query.onlyUnknown) === "true") where.push("technology='NAO_IDENTIFICADO'");
+	addClientAgingFilter(query, params, where);
+	addClientFilter(params, having, query.minValue, "sum(current_value) >=", number);
+	addClientFilter(params, having, query.maxValue, "sum(current_value) <=", number);
+	return { where, having, params };
+}
+
+async function listClients(query = {}) {
+	const page = Math.max(Number.parseInt(query.page, 10) || 1, 1);
+	const pageSize = Math.min(Math.max(Number.parseInt(query.pageSize, 10) || 25, 10), 100);
+	const { where, having, params } = buildClientFilters(query);
 	const clause = `where ${where.join(" and ")}`; const havingClause = having.length ? `having ${having.join(" and ")}` : "";
 	const grouped = `select coalesce(nullif(client_id,''),client_code) id,client_code code,max(client_name) name,max(regional) regional,max(city) city,
 		max(neighborhood) neighborhood,count(*)::int equipment,count(*) filter(where technology='AX')::int ax,
@@ -1295,30 +1324,55 @@ async function monitoring() {
 		queue,assets:{total:number(row.total),eligible,unknown:number(row.unknown),withoutValue:number(row.without_value),classificationCoverage:eligible?((eligible-number(row.unknown))/eligible)*100:0,valuationCoverage:eligible?((eligible-number(row.without_value))/eligible)*100:0}};
 }
 
+function bulkUnitValue(input, current) {
+	if (input.unitValue !== undefined) return Math.max(number(input.unitValue), 0);
+	if (input.adjustPercent !== undefined) return current.unitValue * (1 + number(input.adjustPercent) / 100);
+	return current.unitValue;
+}
+
+function matchesBulkFilters(group, input, values, keys) {
+	if (keys.size && !keys.has(group.key)) return false;
+	if (input.category && group.type !== input.category) return false;
+	if (input.technology && group.technology !== input.technology) return false;
+	if (input.onlyUnknown && group.technology !== "NAO_IDENTIFICADO") return false;
+	return !(input.onlyWithoutValue && number(values[group.key]?.unitValue));
+}
+
+function nextBulkConfig(group, input, values, actor) {
+	const current = { ...defaultConfigFor(group, values[group.key] || {}, values), ...(values[group.key] || {}) };
+	return {
+		current,
+		next: {
+			...current,
+			unitValue: bulkUnitValue(input, current),
+			...(input.category ? { manualCategory: input.category } : {}),
+			...(input.technology ? { manualTechnology: input.technology } : {}),
+			...(input.annualDepreciationPercent !== undefined ? { annualDepreciationPercent: number(input.annualDepreciationPercent) } : {}),
+			...(input.residualPercent !== undefined ? { residualPercent: number(input.residualPercent) } : {}),
+			updatedBy: actor,
+			updatedAt: new Date().toISOString(),
+		},
+	};
+}
+
 async function bulkUpdate(input, user) {
 	const snapshot = (await documents.getDocument(SNAPSHOT_PATH))?.data || { groups: [] };
 	const values = await loadValues(); const keys = new Set((input.keys || []).map(String));
 	const groups = (snapshot.groups || []).map((group) => {
 		const item = effectiveItem(normalizeNetworkItem(group.items?.[0] || { model: group.model, type: group.type }), values);
 		return { ...group, key: item.catalogKey || group.key || keyFor(group.model), type: item.type, technology: item.technology };
-	}).filter((group) => (!keys.size || keys.has(group.key)) && (!input.category || group.type === input.category) && (!input.technology || group.technology === input.technology) && (!input.onlyUnknown || group.technology === "NAO_IDENTIFICADO") && (!input.onlyWithoutValue || !number(values[group.key]?.unitValue)));
+	}).filter((group) => matchesBulkFilters(group, input, values, keys));
 	const before = groups.reduce((sum, group) => sum + number(defaultConfigFor(group, values[group.key] || {}, values).unitValue) * number(group.quantity), 0);
 	const projected = groups.reduce((sum, group) => {
 		const current = defaultConfigFor(group, values[group.key] || {}, values);
-		const unit = input.unitValue !== undefined ? Math.max(number(input.unitValue),0) : input.adjustPercent !== undefined ? current.unitValue * (1 + number(input.adjustPercent)/100) : current.unitValue;
+		const unit = bulkUnitValue(input, current);
 		return sum + unit * number(group.quantity);
 	}, 0);
 	const preview = { models: groups.length, equipment: groups.reduce((sum, group) => sum + number(group.quantity),0), previousValue: before, projectedValue: projected, difference: projected-before };
 	if (input.preview !== false) return preview;
 	const actor = user?.email || user?.uid || "sistema"; const client = await db.connect();
 	try { await client.query("begin"); for (const group of groups) {
-		const current = { ...defaultConfigFor(group, values[group.key] || {}, values), ...(values[group.key] || {}) };
-		const next = { ...current,
-			...(input.unitValue !== undefined ? { unitValue: Math.max(number(input.unitValue),0) } : {}),
-			...(input.adjustPercent !== undefined ? { unitValue: current.unitValue * (1 + number(input.adjustPercent)/100) } : {}),
-			...(input.category ? { manualCategory: input.category } : {}), ...(input.technology ? { manualTechnology: input.technology } : {}),
-			...(input.annualDepreciationPercent !== undefined ? { annualDepreciationPercent: number(input.annualDepreciationPercent) } : {}),
-			...(input.residualPercent !== undefined ? { residualPercent: number(input.residualPercent) } : {}), updatedBy: actor, updatedAt: new Date().toISOString() };
+		const { current, next } = nextBulkConfig(group, input, values, actor);
 		await client.query(`insert into patrimonial_model_values(source_key,unit_value,annual_depreciation_percent,residual_percent,manual_category,manual_technology,updated_at,updated_by)
 			values($1,$2,$3,$4,$5,$6,now(),$7) on conflict(source_key) do update set unit_value=excluded.unit_value,
 			annual_depreciation_percent=excluded.annual_depreciation_percent,residual_percent=excluded.residual_percent,

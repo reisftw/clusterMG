@@ -8,7 +8,7 @@ create table if not exists patrimonial_model_values (
   market_label text not null default '',
   effective_from timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  updated_by text not null default 'sistema'
+  updated_by text not null default 'sistema' -- NOSONAR: valor padrao de auditoria repetido intencionalmente entre tabelas.
 );
 
 create table if not exists patrimonial_value_history (
@@ -27,7 +27,7 @@ create index if not exists patrimonial_value_history_source_idx
 
 create table if not exists patrimonial_policies (
   policy_key text primary key,
-  scope_type text not null check (scope_type in ('TECHNOLOGY','CATEGORY','MODEL')),
+  scope_type text not null check (scope_type in ('TECHNOLOGY','CATEGORY','MODEL')), -- NOSONAR: valores do dominio tambem compoem as sementes abaixo.
   scope_value text not null,
   unit_value numeric(14,2) not null default 0 check (unit_value >= 0),
   annual_depreciation_percent numeric(6,3) not null check (annual_depreciation_percent between 0 and 100),
@@ -36,18 +36,18 @@ create table if not exists patrimonial_policies (
   effective_from timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  updated_by text not null default 'sistema'
+  updated_by text not null default 'sistema' -- NOSONAR: valor padrao de auditoria repetido intencionalmente entre tabelas.
 );
 
 insert into patrimonial_policies
   (policy_key, scope_type, scope_value, unit_value, annual_depreciation_percent, residual_percent)
 values
-  ('technology:AX', 'TECHNOLOGY', 'AX', 210, 15, 20),
-  ('technology:AC', 'TECHNOLOGY', 'AC', 150, 20, 20),
-  ('technology:FAST', 'TECHNOLOGY', 'FAST', 105, 25, 10),
-  ('technology:BRIDGE', 'TECHNOLOGY', 'BRIDGE', 0, 20, 20),
-  ('category:UNIFI', 'CATEGORY', 'UNIFI', 0, 15, 20),
-  ('category:FONTE', 'CATEGORY', 'FONTE', 0, 25, 10)
+  ('technology:AX', 'TECHNOLOGY', 'AX', 210, 15, 20), -- NOSONAR: matriz de sementes explicita.
+  ('technology:AC', 'TECHNOLOGY', 'AC', 150, 20, 20), -- NOSONAR
+  ('technology:FAST', 'TECHNOLOGY', 'FAST', 105, 25, 10), -- NOSONAR
+  ('technology:BRIDGE', 'TECHNOLOGY', 'BRIDGE', 0, 20, 20), -- NOSONAR
+  ('category:UNIFI', 'CATEGORY', 'UNIFI', 0, 15, 20), -- NOSONAR
+  ('category:FONTE', 'CATEGORY', 'FONTE', 0, 25, 10) -- NOSONAR
 on conflict (policy_key) do nothing;
 
 create table if not exists patrimonial_asset_events (
@@ -63,7 +63,7 @@ create table if not exists patrimonial_asset_events (
   valuation_snapshot jsonb not null default '{}'::jsonb,
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
-  created_by text not null default 'sistema'
+  created_by text not null default 'sistema' -- NOSONAR: valor padrao de auditoria repetido intencionalmente entre tabelas.
 );
 
 create index if not exists patrimonial_asset_events_asset_idx

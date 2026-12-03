@@ -20,14 +20,14 @@ with catalog as (
     'patrimonio'::text feature_id, 'Gestao patrimonial'::text feature_label
 ), permissions(id, action, sort_order, description) as (
   values
-    ('patrimonio.view', 'view', 780, 'Consultar inventario e dados operacionais patrimoniais.'),
-    ('patrimonio.finance.view', 'view', 781, 'Consultar valores e indicadores financeiros patrimoniais.'),
-    ('patrimonio.export', 'view', 782, 'Exportar relatorios patrimoniais.'),
-    ('patrimonio.values.manage', 'manage', 783, 'Gerenciar valores e depreciacao patrimonial.'),
-    ('patrimonio.catalog.manage', 'manage', 784, 'Gerenciar catalogo e aliases patrimoniais.'),
-    ('patrimonio.goals.manage', 'manage', 785, 'Gerenciar metas patrimoniais.'),
-    ('patrimonio.audit.view', 'view', 786, 'Consultar auditoria e sincronizacao patrimonial.'),
-    ('patrimonio.manage', 'manage', 787, 'Administrar integralmente a Central Patrimonial.')
+    ('patrimonio.view', 'view', 780, 'Consultar inventario e dados operacionais patrimoniais.'), -- NOSONAR: matriz RBAC explicita.
+    ('patrimonio.finance.view', 'view', 781, 'Consultar valores e indicadores financeiros patrimoniais.'), -- NOSONAR
+    ('patrimonio.export', 'view', 782, 'Exportar relatorios patrimoniais.'), -- NOSONAR
+    ('patrimonio.values.manage', 'manage', 783, 'Gerenciar valores e depreciacao patrimonial.'), -- NOSONAR
+    ('patrimonio.catalog.manage', 'manage', 784, 'Gerenciar catalogo e aliases patrimoniais.'), -- NOSONAR
+    ('patrimonio.goals.manage', 'manage', 785, 'Gerenciar metas patrimoniais.'), -- NOSONAR
+    ('patrimonio.audit.view', 'view', 786, 'Consultar auditoria e sincronizacao patrimonial.'), -- NOSONAR
+    ('patrimonio.manage', 'manage', 787, 'Administrar integralmente a Central Patrimonial.') -- NOSONAR
 )
 insert into app_permissions(id,section_id,section_label,feature_id,feature_label,action,sort_order,legacy_permission,description)
 select p.id,c.section_id,c.section_label,c.feature_id,c.feature_label,p.action,p.sort_order,null,p.description
@@ -38,13 +38,13 @@ on conflict(id) do update set section_id=excluded.section_id,section_label=exclu
 
 insert into app_role_permissions(role_id,permission)
 select role_id,permission from (values
-  ('admin','patrimonio.view'),('admin','patrimonio.finance.view'),('admin','patrimonio.export'),
-  ('admin','patrimonio.values.manage'),('admin','patrimonio.catalog.manage'),('admin','patrimonio.goals.manage'),
-  ('admin','patrimonio.audit.view'),('admin','patrimonio.manage'),
-  ('backoffice_retirada','patrimonio.view'),('backoffice_retirada','patrimonio.finance.view'),
-  ('backoffice_retirada','patrimonio.export'),('backoffice_retirada','patrimonio.audit.view'),
-  ('supervisor','patrimonio.view'),('supervisor','patrimonio.finance.view'),('supervisor','patrimonio.export'),
-  ('supervisor','patrimonio.audit.view')
+  ('admin','patrimonio.view'),('admin','patrimonio.finance.view'),('admin','patrimonio.export'), -- NOSONAR: matriz RBAC explicita.
+  ('admin','patrimonio.values.manage'),('admin','patrimonio.catalog.manage'),('admin','patrimonio.goals.manage'), -- NOSONAR
+  ('admin','patrimonio.audit.view'),('admin','patrimonio.manage'), -- NOSONAR
+  ('backoffice_retirada','patrimonio.view'),('backoffice_retirada','patrimonio.finance.view'), -- NOSONAR
+  ('backoffice_retirada','patrimonio.export'),('backoffice_retirada','patrimonio.audit.view'), -- NOSONAR
+  ('supervisor','patrimonio.view'),('supervisor','patrimonio.finance.view'),('supervisor','patrimonio.export'), -- NOSONAR
+  ('supervisor','patrimonio.audit.view') -- NOSONAR
 ) seed(role_id,permission)
 where exists(select 1 from app_roles where app_roles.id=seed.role_id)
 on conflict do nothing;
