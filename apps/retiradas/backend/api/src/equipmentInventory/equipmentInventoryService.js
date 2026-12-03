@@ -303,6 +303,7 @@ async function reconcilePatrimonialEvents(values) {
 	await client.query(`delete from patrimonial_asset_events event
 		using movimentacoes_estoque movement
 		where event.source_type='STOCK_MOVEMENT' and event.event_type='RECOVERED_STORE' and event.source_id=movement.id
+		  and upper(coalesce(movement.tipo_operacao,'')) not in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
 		  and lower(coalesce(movement.raw_payload#>>'{item,estoque_local_destino,prefixo}',''))<>'estoque'
 		  and upper(coalesce(movement.observacao_raw,'')) not like '%RETORNO AO ESTOQUE%'`);
 	await client.query(`update patrimonial_assets asset set status='PENDING',recovered_at=null,updated_at=now()
@@ -402,6 +403,15 @@ async function reconcilePatrimonialEvents(values) {
 			depreciated_value=case when coalesce(patrimonial_asset_events.depreciated_value,0)=0 then excluded.depreciated_value else patrimonial_asset_events.depreciated_value end,
 			valuation_snapshot=case when patrimonial_asset_events.valuation_snapshot='{}'::jsonb then excluded.valuation_snapshot else patrimonial_asset_events.valuation_snapshot end
 	`);
+	await client.query(`delete from patrimonial_asset_events custody
+		where custody.event_type='TECHNICIAN_CUSTODY'
+		  and exists (
+			select 1 from patrimonial_asset_events recovered
+			where recovered.event_type='RECOVERED_STORE'
+			  and recovered.source_type=custody.source_type
+			  and recovered.source_id=custody.source_id
+			  and recovered.asset_identity=custody.asset_identity
+		  )`);
 	const recoveredAssets = await client.query(`with latest_recovery as (
 		select distinct on (asset_identity) asset_identity,event_type,occurred_at
 		from patrimonial_asset_events
