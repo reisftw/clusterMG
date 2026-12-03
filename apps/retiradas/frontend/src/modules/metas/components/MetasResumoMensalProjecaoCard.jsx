@@ -1,6 +1,6 @@
 ﻿import { AlertTriangle, CheckCircle } from "lucide-react";
 
-const MetasResumoMensalProjecaoCard = ({ mes, projecao }) => {
+const MetasResumoMensalProjecaoCard = ({ mes, projecao, year }) => {
 	if (!projecao) return null;
 
 	const {
@@ -30,7 +30,7 @@ const MetasResumoMensalProjecaoCard = ({ mes, projecao }) => {
 					<p className="text-xs font-semibold uppercase text-gray-400">
 						Projecao de Fechamento
 					</p>
-					<p className="text-sm font-bold text-gray-900">{mes} 2026</p>
+					<p className="text-sm font-bold text-gray-900">{mes} {year}</p>
 				</div>
 			</div>
 

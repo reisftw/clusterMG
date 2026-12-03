@@ -38,7 +38,10 @@ export function getCriticidade(pct, total) {
 	return { label: "Extremamente critica", cor: "red", nivel: 0 };
 }
 
-export const useMetasAuditoria = (mesSelecionado) => {
+export const useMetasAuditoria = (
+	mesSelecionado,
+	year = new Date().getFullYear(),
+) => {
 	const [cidades, setCidades] = useState([]);
 	const [agentes, setAgentes] = useState({});
 	const [loading, setLoading] = useState(true);
@@ -47,7 +50,7 @@ export const useMetasAuditoria = (mesSelecionado) => {
 		setLoading(true);
 		try {
 			const [dadosMes, mapa] = await Promise.all([
-				buscarAuditoriaMes(mesSelecionado),
+				buscarAuditoriaMes(mesSelecionado, false, year),
 				buscarAgentes(),
 			]);
 
@@ -71,7 +74,7 @@ export const useMetasAuditoria = (mesSelecionado) => {
 		} finally {
 			setLoading(false);
 		}
-	}, [mesSelecionado]);
+	}, [mesSelecionado, year]);
 
 	useEffect(() => {
 		carregar();
@@ -79,8 +82,8 @@ export const useMetasAuditoria = (mesSelecionado) => {
 
 	const buscarHistorico = useCallback(async (cidade) => {
 		const key = normalizaTexto(cidade).replace(/\s+/g, "_");
-		return buscarHistoricoCidade(key);
-	}, []);
+		return buscarHistoricoCidade(key, false, year);
+	}, [year]);
 
 	return { cidades, agentes, loading, carregar, buscarHistorico };
 };

@@ -243,16 +243,15 @@ function findMonthlyLayout(ws, fallbackCfg) {
 	};
 }
 
-export function diasUteis(mes, feriadosExtras = []) {
+export function diasUteis(mes, feriadosExtras = [], year = new Date().getFullYear()) {
 	const idx = MONTHORDER.indexOf(mes);
 	if (idx < 0) return 22;
 	const m = idx + 1;
-	const ano = new Date().getFullYear();
-	const diasNoMes = new Date(ano, m, 0).getDate();
+	const diasNoMes = new Date(year, m, 0).getDate();
 	const todosFeriados = [...FERIADOS_FIXOS, ...feriadosExtras];
 	let count = 0;
 	for (let d = 1; d <= diasNoMes; d++) {
-		const dt = new Date(ano, m - 1, d);
+		const dt = new Date(year, m - 1, d);
 		if (dt.getDay() === 0 || dt.getDay() === 6) continue;
 		const key = String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
 		if (todosFeriados.includes(key)) continue;
@@ -261,12 +260,11 @@ export function diasUteis(mes, feriadosExtras = []) {
 	return count;
 }
 
-export function isDiaUtil(mes, dia, feriadosExtras = []) {
+export function isDiaUtil(mes, dia, feriadosExtras = [], year = new Date().getFullYear()) {
 	const idx = MONTHORDER.indexOf(mes);
 	if (idx < 0) return true;
 	const m = idx + 1;
-	const ano = new Date().getFullYear();
-	const dt = new Date(ano, m - 1, dia);
+	const dt = new Date(year, m - 1, dia);
 	if (dt.getDay() === 0 || dt.getDay() === 6) return false;
 	const key = String(m).padStart(2, "0") + "-" + String(dia).padStart(2, "0");
 	const todosFeriados = [...FERIADOS_FIXOS, ...feriadosExtras];
@@ -323,6 +321,7 @@ function buildOnnetRegionais(
 function buildOnnetSaldoDiario({
 	dayCount,
 	mes,
+	year,
 	feriadosExtras,
 	regionais,
 	lojaDaily,
@@ -333,7 +332,7 @@ function buildOnnetSaldoDiario({
 	let saldoMes = 0;
 	for (let index = 0; index < dayCount; index++) {
 		const diaNum = index + 1;
-		const util = isDiaUtil(mes, diaNum, feriadosExtras);
+		const util = isDiaUtil(mes, diaNum, feriadosExtras, year);
 		const regTot = regionais.reduce(
 			(sum, item) => sum + Number(item.daily?.[index] || 0),
 			0,
@@ -361,7 +360,7 @@ function buildOnnetSaldoDiario({
 	return saldoDiarioCalculado;
 }
 
-function parseOnnetMonth(wb, mes, feriadosExtras = []) {
+function parseOnnetMonth(wb, mes, feriadosExtras = [], year = new Date().getFullYear()) {
 	const sheetName = ONNET_SHEET_BY_MONTH[mes];
 	const ws = sheetName ? findSheet(wb, sheetName) : null;
 	if (!ws) return null;
@@ -405,6 +404,7 @@ function parseOnnetMonth(wb, mes, feriadosExtras = []) {
 
 	const { metaPorDia, metaAcumuladaPorDia } = buildMetaDiariaSchedule({
 		month: mes,
+		year,
 		meta,
 		feriadosSet: feriadosExtras,
 	});
@@ -412,6 +412,7 @@ function parseOnnetMonth(wb, mes, feriadosExtras = []) {
 	const saldoDiarioCalculado = buildOnnetSaldoDiario({
 		dayCount,
 		mes,
+		year,
 		feriadosExtras,
 		regionais,
 		lojaDaily,
@@ -488,7 +489,13 @@ function buildRawDaysFromSaldo(saldoDiario = []) {
 	}));
 }
 
-function combineMonthlyData(sempreData, onnetData, mes, feriadosExtras = []) {
+function combineMonthlyData(
+	sempreData,
+	onnetData,
+	mes,
+	feriadosExtras = [],
+	year = new Date().getFullYear(),
+) {
 	if (!sempreData && !onnetData) return null;
 	if (!sempreData) return onnetData;
 	if (!onnetData) return sempreData;
@@ -531,6 +538,7 @@ function combineMonthlyData(sempreData, onnetData, mes, feriadosExtras = []) {
 
 	const { metaPorDia, metaAcumuladaPorDia } = buildMetaDiariaSchedule({
 		month: mes,
+		year,
 		meta,
 		feriadosSet: feriadosExtras,
 	});
@@ -539,7 +547,7 @@ function combineMonthlyData(sempreData, onnetData, mes, feriadosExtras = []) {
 		.sort((a, b) => a.dia - b.dia)
 		.filter((item) => Number(item.totalDia || 0) > 0)
 		.map((item) => {
-			const util = isDiaUtil(mes, item.dia, feriadosExtras);
+			const util = isDiaUtil(mes, item.dia, feriadosExtras, year);
 			const metaDia = util ? metaPorDia.get(item.dia) || 0 : 0;
 			saldoMes += Number(item.totalDia || 0) - metaDia;
 			return {
@@ -672,6 +680,7 @@ function buildAgenteLojaDaily(wsMonth, cfg) {
 function buildSempreSaldoDiario({
 	cfg,
 	mes,
+	year,
 	feriadosExtras,
 	technicians,
 	regionais,
@@ -685,7 +694,7 @@ function buildSempreSaldoDiario({
 	let saldoMes = 0;
 	for (let d = 0; d < numDays; d++) {
 		const diaNum = d + 1;
-		const util = isDiaUtil(mes, diaNum, feriadosExtras);
+		const util = isDiaUtil(mes, diaNum, feriadosExtras, year);
 		const tecTot = technicians.reduce((s, t) => s + (t.daily[d] || 0), 0);
 		const regTot = regionais.reduce((s, r) => s + (r.daily[d] || 0), 0);
 		const agDia = agenteDai[d] || 0;
@@ -725,7 +734,7 @@ function buildMultasDiarias(wsMult) {
 	return multasDiarias;
 }
 
-function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras) {
+function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras, year) {
 	const wsMonth = findSheet(wb, mes);
 	const dRow = DASHROW[mes];
 	if (!dRow) return null;
@@ -746,6 +755,7 @@ function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras) {
 		metaAcumuladaPorDia,
 	} = buildMetaDiariaSchedule({
 		month: mes,
+		year,
 		meta,
 		feriadosSet: feriadosExtras,
 	});
@@ -771,6 +781,7 @@ function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras) {
 	const saldoDiarioCalculado = buildSempreSaldoDiario({
 		cfg,
 		mes,
+		year,
 		feriadosExtras,
 		technicians,
 		regionais,
@@ -816,7 +827,7 @@ function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras) {
 				: `Faltam ${Math.max(0, meta - totalOS).toFixed(0)} O.S`,
 	};
 
-	const onnet = parseOnnetMonth(wb, mes, feriadosExtras);
+	const onnet = parseOnnetMonth(wb, mes, feriadosExtras, year);
 	return {
 		...sempreData,
 		...(onnet
@@ -827,24 +838,49 @@ function buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras) {
 						onnet,
 						mes,
 						feriadosExtras,
+						year,
 					),
 				}
 			: {}),
 	};
 }
 
-export function parseMetasWorkbook(wb, feriadosExtras = []) {
+export function parseMetasWorkbook(
+	wb,
+	feriadosExtras = [],
+	year = new Date().getFullYear(),
+) {
 	const result = {};
 
 	const wsDash = findSheet(wb, "DASHBOARD");
 	const wsMult = findSheet(wb, "MULTAS");
 
 	MONTHORDER.forEach((mes) => {
-		const monthResult = buildMetasMonthResult(wb, wsDash, wsMult, mes, feriadosExtras);
+		const monthResult = buildMetasMonthResult(
+			wb,
+			wsDash,
+			wsMult,
+			mes,
+			feriadosExtras,
+			year,
+		);
 		if (monthResult) result[mes] = monthResult;
 	});
 
 	return result;
+}
+
+function stampParsedYear(records, year) {
+	return Object.fromEntries(Object.entries(records || {}).map(([month, record]) => [
+		month,
+		{
+			...record,
+			ano: year,
+			year,
+			onnet: record?.onnet ? { ...record.onnet, ano: year, year } : record?.onnet,
+			onnetSempre: record?.onnetSempre ? { ...record.onnetSempre, ano: year, year } : record?.onnetSempre,
+		},
+	]));
 }
 
 // Extraido do forEach de salvarLancamentoManual (achado javascript:S3776,
@@ -1118,6 +1154,7 @@ export const useMetas = () => {
 	const [lastUpdate, setLastUpdate] = useState(null);
 	const mesAtual = MONTHORDER[new Date().getMonth()];
 	const [mesSelecionado, setMesSelecionado] = useState(mesAtual);
+	const [anoSelecionado, setAnoSelecionado] = useState(new Date().getFullYear());
 	const [feriadosExtras, setFeriadosExtras] = useState([]);
 	const [forcaTarefaConfig, setForcaTarefaConfig] = useState(null);
 	const [metasBaseConfig, setMetasBaseConfig] = useState(() =>
@@ -1131,24 +1168,24 @@ export const useMetas = () => {
 
 	const buscarFeriadosVps = useCallback(async () => {
 		try {
-			const feriadosSet = await buscarFeriados();
+			const feriadosSet = await buscarFeriados(false, { year: anoSelecionado });
 			return Array.from(feriadosSet);
 		} catch (e) {
 			logger.warn("[useMetas] Erro ao buscar feriados:", e);
 			return [];
 		}
-	}, []);
+	}, [anoSelecionado]);
 
 	const carregar = useCallback(async () => {
 		const requestVersion = dataVersionRef.current;
 		setLoading(true);
-		const agentesPromise = buscarTodosDashboardAgentes().catch((error) => {
+		const agentesPromise = buscarTodosDashboardAgentes(false, anoSelecionado).catch((error) => {
 			logger.warn("[useMetas] Erro ao carregar agentes:", error);
 			return null;
 		});
 		try {
 			const [dados, lu, extras, forcaConfig, baseConfig] = await Promise.all([
-				buscarTodasMetas(false, { preferLive: true }),
+				buscarTodasMetas(false, { preferLive: true, year: anoSelecionado }),
 				buscarUltimaAtualizacao(),
 				buscarFeriadosVps(),
 				buscarForcaTarefaConfig(),
@@ -1156,9 +1193,7 @@ export const useMetas = () => {
 			]);
 			if (requestVersion !== dataVersionRef.current) return;
 			const normalizedBaseConfig = normalizeMetasBaseConfig(baseConfig);
-			if (dados && Object.keys(dados).length > 0) {
-				setAllData(applyMetasBaseConfigToAllData(dados, normalizedBaseConfig));
-			}
+			setAllData(applyMetasBaseConfigToAllData(dados || {}, normalizedBaseConfig));
 			if (lu) setLastUpdate(lu);
 			setFeriadosExtras(extras);
 			setForcaTarefaConfig(forcaConfig);
@@ -1171,8 +1206,8 @@ export const useMetas = () => {
 
 		const agentes = await agentesPromise;
 		if (requestVersion !== dataVersionRef.current || !agentes) return;
-		setAgentesData(agentes);
-	}, [buscarFeriadosVps]);
+		setAgentesData(agentes || {});
+	}, [anoSelecionado, buscarFeriadosVps]);
 
 	useEffect(() => {
 		carregar();
@@ -1213,7 +1248,7 @@ export const useMetas = () => {
 					preferLive: true,
 				});
 				const parsed = applyMetasBaseConfigToAllData(
-					parseMetasWorkbook(wb, extras),
+					stampParsedYear(parseMetasWorkbook(wb, extras, anoSelecionado), anoSelecionado),
 					baseConfig,
 				);
 				setAllData(parsed);
@@ -1227,6 +1262,7 @@ export const useMetas = () => {
 					parsed,
 					agentesData,
 					lastUpdate: txt,
+					year: anoSelecionado,
 				});
 
 				if (uploadVersion !== dataVersionRef.current) return;
@@ -1247,7 +1283,7 @@ export const useMetas = () => {
 				}
 			}
 		},
-		[buscarFeriadosVps],
+		[anoSelecionado, buscarFeriadosVps],
 	);
 
 	const salvarForcaTarefa = useCallback(async (config) => {
@@ -1360,6 +1396,7 @@ export const useMetas = () => {
 						manualLaunchAudit: null,
 						partialMonths: [mes],
 						preserveMissingAgentes: true,
+						year: ano,
 					});
 
 					if (uploadVersion !== dataVersionRef.current) return null;
@@ -1453,6 +1490,7 @@ export const useMetas = () => {
 						: null,
 					partialMonths: [mes],
 					preserveMissingAgentes: true,
+					year: ano,
 				});
 
 				if (uploadVersion !== dataVersionRef.current) return null;
@@ -1487,6 +1525,8 @@ export const useMetas = () => {
 		lastUpdate,
 		mesSelecionado,
 		setMesSelecionado,
+		anoSelecionado,
+		setAnoSelecionado,
 		processarPlanilha,
 		forcaTarefaConfig,
 		agentesData,

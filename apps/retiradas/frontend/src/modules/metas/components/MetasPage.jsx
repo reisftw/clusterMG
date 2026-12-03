@@ -812,6 +812,8 @@ const MetasPage = () => {
 		lastUpdate,
 		mesSelecionado,
 		setMesSelecionado,
+		anoSelecionado,
+		setAnoSelecionado,
 		processarPlanilha,
 		feriadosExtras,
 		forcaTarefaConfig,
@@ -866,13 +868,24 @@ const MetasPage = () => {
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<h1 className="text-xl font-bold text-gray-900">
-						Retirada FTTH · 2026
+						Retirada FTTH · {anoSelecionado}
 					</h1>
 					{lastUpdate && (
 						<p className="text-xs text-gray-400 mt-0.5">{lastUpdate}</p>
 					)}
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
+					<select
+						value={anoSelecionado}
+						onChange={(event) => setAnoSelecionado(Number(event.target.value))}
+						className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 outline-none focus:border-blue-400"
+						aria-label="Ano das metas"
+					>
+						{[2026, new Date().getFullYear(), new Date().getFullYear() + 1]
+							.filter((year, index, years) => years.indexOf(year) === index)
+							.sort((a, b) => b - a)
+							.map((year) => <option key={year} value={year}>{year}</option>)}
+					</select>
 					{podeGerenciar && (
 						<button
 							type="button"
@@ -897,6 +910,7 @@ const MetasPage = () => {
 						allData={allDataFonte}
 						dadosMes={dadosMesFonte}
 						feriadosSet={feriadosSet}
+						year={anoSelecionado}
 					/>
 				</div>
 			</div>
@@ -1044,8 +1058,9 @@ const MetasPage = () => {
 					)}
 					{aba === "lancamento" && (
 						<MetasLancamentoManual
-							key={mesSelecionado}
+							key={`${anoSelecionado}-${mesSelecionado}`}
 							month={mesSelecionado}
+							selectedYear={anoSelecionado}
 							allData={allData}
 							agentesData={agentesData}
 							metasBaseConfig={metasBaseConfig}
@@ -1067,7 +1082,7 @@ const MetasPage = () => {
 							agentesData={agentesData}
 						/>
 					)}
-					{aba === "auditoria" && <MetasAuditoria />}
+					{aba === "auditoria" && <MetasAuditoria year={anoSelecionado} />}
 				</>
 			)}
 

@@ -1001,12 +1001,14 @@ function formatMetaBaseSummary(label, data = {}) {
 
 async function buildTeamMetasSummary() {
 	const { monthName } = getCurrentRanges();
+	const year = new Date().getFullYear();
+	const documentId = year === 2026 ? monthName : `${year}-${monthName}`;
 	const row = await documents
-		.getDocument(`metas/${monthName}`)
+		.getDocument(`metas/${documentId}`)
 		.catch(() => null);
 	const data = row?.data || {};
 	return [
-		`🎯 Metas atuais - ${monthName}`,
+		`🎯 Metas atuais - ${monthName}/${year}`,
 		"",
 		formatMetaBaseSummary("SEMPRE", data),
 		"",

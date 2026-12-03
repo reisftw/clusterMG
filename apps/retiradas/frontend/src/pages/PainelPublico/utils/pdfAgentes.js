@@ -172,7 +172,7 @@ function buildThreeMonthAlertHtml({ mesesComDados, mesesAbaixoCount }) {
     </div>`;
 }
 
-export async function gerarPDFMetaMensal(month, cidades = []) {
+export async function gerarPDFMetaMensal(month, cidades = [], year = new Date().getFullYear()) {
 	const linhas = [...cidades]
 		.map((cidade) => {
 			const cancelamentos = normalizarNumero(cidade.cancelamentos);
@@ -214,7 +214,7 @@ export async function gerarPDFMetaMensal(month, cidades = []) {
 	pdf.text("Meta Mensal - Agentes Autorizados", 14, 13);
 	pdf.setFont("helvetica", "normal");
 	pdf.setFontSize(9);
-	pdf.text(`${month} 2026 | Gerado em ${dataGeracao}`, 14, 22);
+	pdf.text(`${month} ${year} | Gerado em ${dataGeracao}`, 14, 22);
 
 	if (logoDataUrl) {
 		pdf.setFillColor(255, 255, 255);
@@ -327,10 +327,15 @@ export async function gerarPDFMetaMensal(month, cidades = []) {
 	const nomeMes = String(month || "mes")
 		.normalize("NFD")
 		.replace(/[\u0300-\u036f]/g, "");
-	pdf.save(`Meta_Mensal_Agentes_${nomeMes}_2026.pdf`);
+	pdf.save(`Meta_Mensal_Agentes_${nomeMes}_${year}.pdf`);
 }
 
-export function gerarPDFCidade(cidadeNome, month, allData) {
+export function gerarPDFCidade(
+	cidadeNome,
+	month,
+	allData,
+	year = new Date().getFullYear(),
+) {
 	const d = allData[month];
 	if (!d) return;
 	const c = d.cidades.find((x) => x.nome === cidadeNome);
@@ -360,7 +365,7 @@ export function gerarPDFCidade(cidadeNome, month, allData) {
 <div class="one-page-report" style="font-family:Arial,sans-serif;color:#1A2340;font-size:10.5px;background:#fff;padding:0">
   ${reportHeaderHtml({
 		title: c.nome,
-		subtitle: `${month} 2026 · Relatório individual de performance`,
+		subtitle: `${month} ${year} · Relatório individual de performance`,
 		badge: status.text,
 		dataGeracao,
 	})}
@@ -414,7 +419,12 @@ export function gerarPDFCidade(cidadeNome, month, allData) {
 	imprimirHtml(conteudo, PRINT_ONE_PAGE_OPTIONS);
 }
 
-export function gerarRelatorio3Meses(cidadeNome, mesAtual, allData) {
+export function gerarRelatorio3Meses(
+	cidadeNome,
+	mesAtual,
+	allData,
+	year = new Date().getFullYear(),
+) {
 	const dataGeracao = formatarDataGeracao(new Date(), {
 		incluirPreposicao: true,
 	});
@@ -429,7 +439,7 @@ export function gerarRelatorio3Meses(cidadeNome, mesAtual, allData) {
 		if (!dadosMes) {
 			blocosHtml += `
         <div class="avoid-break" style="border:1px solid #DDE3EE;border-radius:10px;padding:10px;margin-bottom:7px;opacity:.55;background:#F8FAFC">
-          <div style="font-size:13px;font-weight:900;color:#003087;margin-bottom:3px">${m} 2026</div>
+          <div style="font-size:13px;font-weight:900;color:#003087;margin-bottom:3px">${m} ${year}</div>
           <div style="font-size:10px;color:#6B7897;font-weight:800">Sem dados disponíveis para este mês.</div>
         </div>`;
 			return;
@@ -439,7 +449,7 @@ export function gerarRelatorio3Meses(cidadeNome, mesAtual, allData) {
 		if (!cidadeM) {
 			blocosHtml += `
         <div class="avoid-break" style="border:1px solid #DDE3EE;border-radius:10px;padding:10px;margin-bottom:7px;opacity:.55;background:#F8FAFC">
-          <div style="font-size:13px;font-weight:900;color:#003087;margin-bottom:3px">${m} 2026</div>
+          <div style="font-size:13px;font-weight:900;color:#003087;margin-bottom:3px">${m} ${year}</div>
           <div style="font-size:10px;color:#6B7897;font-weight:800">Cidade não encontrada nos dados deste mês.</div>
         </div>`;
 			return;
@@ -457,7 +467,7 @@ export function gerarRelatorio3Meses(cidadeNome, mesAtual, allData) {
 		blocosHtml += `
       <div class="avoid-break" style="border:1px solid ${atingiu ? "#00875A" : "#DE350B"};border-radius:10px;padding:9px 10px;margin-bottom:7px;background:${atingiu ? "#F0FFF7" : "#FFF8F7"}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <div style="font-size:13px;font-weight:900;color:#003087">${m} 2026</div>
+          <div style="font-size:13px;font-weight:900;color:#003087">${m} ${year}</div>
           <div style="background:${status.bg};color:${status.color};border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900">${status.text}</div>
         </div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:7px">
@@ -538,7 +548,7 @@ export function gerarPDFInsightAgente(cidadeNome, insight) {
 <div class="one-page-report" style="font-family:Arial,sans-serif;color:#1A2340;background:#fff;padding:0;font-size:10px">
   ${reportHeaderHtml({
 		title: cidadeNome,
-		subtitle: "Histórico desde Janeiro/2026 · Base para acionamento jurídico",
+		subtitle: "Histórico anual · Base para acionamento jurídico",
 		badge: "Insight jurídico",
 		dataGeracao,
 	})}

@@ -18,6 +18,7 @@ const {
 	invalidatePublicDashboardCache,
 } = require("./publicDashboard");
 const { randomId } = require("./secureRandom");
+const monthlyDocuments = require("./monthlyDocuments");
 
 const DIARIO_AFTER_HOURS_HORARIO = "23:59";
 const DIARIO_CADASTRO_HORARIOS = [
@@ -2869,7 +2870,7 @@ async function applyOnnetStockManualEntriesToRecord(record = {}, month, year) {
 
 async function refreshOnnetStockAccountingForMonth({ month, year, user = {} }) {
 	const nowIso = new Date().toISOString();
-	const currentDoc = (await documents.getDocument(`metas/${month}`).catch(() => null))?.data || {
+	const currentDoc = (await documents.getDocument(monthlyDocuments.path("metas", month, year)).catch(() => null))?.data || {
 		mes: month,
 		month,
 		ano: year,
@@ -2889,20 +2890,8 @@ async function refreshOnnetStockAccountingForMonth({ month, year, user = {} }) {
 		onnetStockUpdatedAt: nowIso,
 		updatedAt: nowIso,
 	};
-	await documents.upsertDocument({
-		path: `metas/${month}`,
-		collectionPath: "metas",
-		documentId: month,
-		parentPath: null,
-		data: nextMonth,
-	});
-	await documents.upsertDocument({
-		path: `dashboard/${month}`,
-		collectionPath: "dashboard",
-		documentId: month,
-		parentPath: null,
-		data: buildDashboardPayload(month, nextMonth, nowIso),
-	});
+	await documents.upsertDocument(monthlyDocuments.descriptor("metas", month, year, nextMonth));
+	await documents.upsertDocument(monthlyDocuments.descriptor("dashboard", month, year, buildDashboardPayload(month, nextMonth, nowIso)));
 	const config =
 		(await documents.getDocument("config/metas").catch(() => null))?.data || {};
 	await documents.upsertDocument({
@@ -3464,7 +3453,7 @@ async function persistHubsoftMetaRecords({
 	const dayCount = getDaysInMetaMonth(month, year);
 	const dayIndex = day - 1;
 	const nowIso = new Date().toISOString();
-	const currentDoc = (await documents.getDocument(`metas/${month}`).catch(() => null))?.data || {
+	const currentDoc = (await documents.getDocument(monthlyDocuments.path("metas", month, year)).catch(() => null))?.data || {
 		mes: month,
 		month,
 		ano: year,
@@ -3472,7 +3461,7 @@ async function persistHubsoftMetaRecords({
 		onnet: { mes: month, month, ano: year, year, origem: "ONNET" },
 	};
 	const currentAgents =
-		(await documents.getDocument(`dashboardagentes/${month}`).catch(() => null))?.data || {
+		(await documents.getDocument(monthlyDocuments.path("dashboardagentes", month, year)).catch(() => null))?.data || {
 			month,
 			cidades: [],
 		};
@@ -3554,27 +3543,9 @@ async function persistHubsoftMetaRecords({
 		? { audit: false, broadcast: false, normalized: false }
 		: undefined;
 
-	await documents.upsertDocument({
-		path: `metas/${month}`,
-		collectionPath: "metas",
-		documentId: month,
-		parentPath: null,
-		data: { ...nextMonth, updatedAt: nowIso },
-	}, writeOptions);
-	await documents.upsertDocument({
-		path: `dashboard/${month}`,
-		collectionPath: "dashboard",
-		documentId: month,
-		parentPath: null,
-		data: buildDashboardPayload(month, nextMonth, nowIso),
-	}, writeOptions);
-	await documents.upsertDocument({
-		path: `dashboardagentes/${month}`,
-		collectionPath: "dashboardagentes",
-		documentId: month,
-		parentPath: null,
-		data: { ...nextAgents, updatedAt: nowIso },
-	}, writeOptions);
+	await documents.upsertDocument(monthlyDocuments.descriptor("metas", month, year, { ...nextMonth, updatedAt: nowIso }), writeOptions);
+	await documents.upsertDocument(monthlyDocuments.descriptor("dashboard", month, year, buildDashboardPayload(month, nextMonth, nowIso)), writeOptions);
+	await documents.upsertDocument(monthlyDocuments.descriptor("dashboardagentes", month, year, { ...nextAgents, updatedAt: nowIso }), writeOptions);
 	const config =
 		(await documents.getDocument("config/metas").catch(() => null))?.data || {};
 	await documents.upsertDocument(
@@ -3659,6 +3630,7 @@ async function persistMetasImport(payload = {}, user = {}) {
 		? new Set(payload.partialMonths.map((month) => String(month || "").trim()).filter(Boolean))
 		: null;
 	const preserveMissingAgentes = payload.preserveMissingAgentes === true;
+	const payloadYear = monthlyDocuments.normalizeYear(payload.year);
 	const nowIso = new Date().toISOString();
 
 	for (const month of MONTHORDER) {
@@ -3666,34 +3638,23 @@ async function persistMetasImport(payload = {}, user = {}) {
 			continue;
 		}
 		const data = parsed[month];
+		const year = monthlyDocuments.normalizeYear(data?.ano || data?.year || payloadYear);
 		if (!shouldKeepMonth(data)) {
-			await documents.deleteDocument(`metas/${month}`);
-			await documents.deleteDocument(`dashboard/${month}`);
+			await documents.deleteDocument(monthlyDocuments.path("metas", month, year));
+			await documents.deleteDocument(monthlyDocuments.path("dashboard", month, year));
 			if (!preserveMissingAgentes || Object.hasOwn(agentesData, month)) {
-				await documents.deleteDocument(`dashboardagentes/${month}`);
+				await documents.deleteDocument(monthlyDocuments.path("dashboardagentes", month, year));
 			}
 			continue;
 		}
 
-		await documents.upsertDocument({
-			path: `metas/${month}`,
-			collectionPath: "metas",
-			documentId: month,
-			parentPath: null,
-			data: {
+		await documents.upsertDocument(monthlyDocuments.descriptor("metas", month, year, {
 				...data,
 				planilhaCarregada: data.planilhaCarregada === true,
 				temLancamentos: Number(data.totalOS) > 0,
 				updatedAt: nowIso,
-			},
-		});
-		await documents.upsertDocument({
-			path: `dashboard/${month}`,
-			collectionPath: "dashboard",
-			documentId: month,
-			parentPath: null,
-			data: buildDashboardPayload(month, data, nowIso),
-		});
+			}));
+		await documents.upsertDocument(monthlyDocuments.descriptor("dashboard", month, year, buildDashboardPayload(month, data, nowIso)));
 		await syncDiarioFromMetaRecord(
 			data.onnetSempre || data,
 			month,
@@ -3706,7 +3667,7 @@ async function persistMetasImport(payload = {}, user = {}) {
 		}
 		const cities = dedupeAgentCities(agentesData[month]);
 		if (!cities.length) {
-			await documents.deleteDocument(`dashboardagentes/${month}`);
+			await documents.deleteDocument(monthlyDocuments.path("dashboardagentes", month, year));
 		} else {
 			const normalizedCities = cities.map((city) => ({
 				nome: normalizeCity(city.cidade),
@@ -3746,12 +3707,7 @@ async function persistMetasImport(payload = {}, user = {}) {
 				),
 			);
 
-			await documents.upsertDocument({
-				path: `dashboardagentes/${month}`,
-				collectionPath: "dashboardagentes",
-				documentId: month,
-				parentPath: null,
-				data: {
+			await documents.upsertDocument(monthlyDocuments.descriptor("dashboardagentes", month, year, {
 					month,
 					cidades: normalizedCities,
 					cidadesRanking: [...normalizedCities].sort(
@@ -3769,8 +3725,7 @@ async function persistMetasImport(payload = {}, user = {}) {
 							? "Meta atingida!"
 							: `Faltam ${Math.max(0, Math.round(totalFalta))} retiradas`,
 					updatedAt: nowIso,
-				},
-			});
+				}));
 		}
 	}
 

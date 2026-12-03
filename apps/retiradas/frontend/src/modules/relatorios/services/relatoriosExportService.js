@@ -91,11 +91,11 @@ function buildPdfShell({ title, subtitle, sections }) {
     </div>`;
 }
 
-function monthFileName(prefix, month, extension) {
-	return `${prefix}-${slugify(month)}-2026.${extension}`;
+function monthFileName(prefix, month, year, extension) {
+	return `${prefix}-${slugify(month)}-${year}.${extension}`;
 }
 
-export function exportTecnicosPdf(month, monthData) {
+export function exportTecnicosPdf(month, monthData, year) {
 	const rows = (monthData?.technicians || []).map((item, index) => [
 		`${index + 1}º`,
 		item.name || "-",
@@ -106,7 +106,7 @@ export function exportTecnicosPdf(month, monthData) {
 	imprimirHtml(
 		buildPdfShell({
 			title: "Relatório de Técnicos",
-			subtitle: `${month} 2026 · desempenho individual de retirada`,
+			subtitle: `${month} ${year} · desempenho individual de retirada`,
 			sections: [
 				buildMetaHtmlTable(
 					"Técnicos do mês",
@@ -119,7 +119,7 @@ export function exportTecnicosPdf(month, monthData) {
 	);
 }
 
-export async function exportTecnicosXlsx(month, monthData) {
+export async function exportTecnicosXlsx(month, monthData, year) {
 	const workbook = new ExcelJS.Workbook();
 	const sheet = workbook.addWorksheet("Técnicos");
 	sheet.addRow(["Posição", "Técnico", "Total O.S", "% da meta individual"]);
@@ -135,11 +135,11 @@ export async function exportTecnicosXlsx(month, monthData) {
 	sheet.columns = [{ width: 12 }, { width: 34 }, { width: 14 }, { width: 18 }];
 	await saveWorkbook(
 		workbook,
-		monthFileName("relatorio-tecnicos", month, "xlsx"),
+		monthFileName("relatorio-tecnicos", month, year, "xlsx"),
 	);
 }
 
-export function exportRegionaisPdf(month, monthData) {
+export function exportRegionaisPdf(month, monthData, year) {
 	const rows = (monthData?.regionais || []).map((item, index) => [
 		`${index + 1}º`,
 		item.name || "-",
@@ -150,7 +150,7 @@ export function exportRegionaisPdf(month, monthData) {
 	imprimirHtml(
 		buildPdfShell({
 			title: "Relatório de Regionais",
-			subtitle: `${month} 2026 · ranking por regional`,
+			subtitle: `${month} ${year} · ranking por regional`,
 			sections: [
 				buildMetaHtmlTable(
 					"Regionais do mês",
@@ -166,7 +166,7 @@ export function exportRegionaisPdf(month, monthData) {
 	);
 }
 
-export async function exportRegionaisXlsx(month, monthData) {
+export async function exportRegionaisXlsx(month, monthData, year) {
 	const workbook = new ExcelJS.Workbook();
 	const sheet = workbook.addWorksheet("Regionais");
 	sheet.addRow(["Posição", "Regional", "Total O.S", "% da meta de referência"]);
@@ -182,11 +182,11 @@ export async function exportRegionaisXlsx(month, monthData) {
 	sheet.columns = [{ width: 12 }, { width: 34 }, { width: 14 }, { width: 18 }];
 	await saveWorkbook(
 		workbook,
-		monthFileName("relatorio-regionais", month, "xlsx"),
+		monthFileName("relatorio-regionais", month, year, "xlsx"),
 	);
 }
 
-export function exportEntregaMesPdf(month, monthData) {
+export function exportEntregaMesPdf(month, monthData, year) {
 	const resumoRows = [
 		["Meta do mês", Number(monthData?.meta || 0).toLocaleString("pt-BR")],
 		[
@@ -232,7 +232,7 @@ export function exportEntregaMesPdf(month, monthData) {
 	imprimirHtml(
 		buildPdfShell({
 			title: "Entregas do Mês",
-			subtitle: `${month} 2026 · distribuição por canal`,
+			subtitle: `${month} ${year} · distribuição por canal`,
 			sections: [
 				buildMetaHtmlTable("Resumo", ["Indicador", "Valor"], resumoRows),
 				buildMetaHtmlTable(
@@ -246,7 +246,7 @@ export function exportEntregaMesPdf(month, monthData) {
 	);
 }
 
-export async function exportEntregaMesXlsx(month, monthData) {
+export async function exportEntregaMesXlsx(month, monthData, year) {
 	const workbook = new ExcelJS.Workbook();
 	const resumo = workbook.addWorksheet("Resumo");
 	resumo.addRow(["Indicador", "Valor"]);
@@ -292,11 +292,11 @@ export async function exportEntregaMesXlsx(month, monthData) {
 
 	await saveWorkbook(
 		workbook,
-		monthFileName("relatorio-entregas", month, "xlsx"),
+		monthFileName("relatorio-entregas", month, year, "xlsx"),
 	);
 }
 
-export function exportAgentesPdf(month, agentesData) {
+export function exportAgentesPdf(month, agentesData, year) {
 	const rows = (agentesData?.cidadesRanking || agentesData?.cidades || []).map(
 		(item, index) => [
 			`${index + 1}º`,
@@ -311,7 +311,7 @@ export function exportAgentesPdf(month, agentesData) {
 	imprimirHtml(
 		buildPdfShell({
 			title: "Agentes Autorizados",
-			subtitle: `${month} 2026 · desempenho por cidade`,
+			subtitle: `${month} ${year} · desempenho por cidade`,
 			sections: [
 				buildMetaHtmlTable(
 					"Cidades do mês",
@@ -324,7 +324,7 @@ export function exportAgentesPdf(month, agentesData) {
 	);
 }
 
-export async function exportAgentesXlsx(month, agentesData) {
+export async function exportAgentesXlsx(month, agentesData, year) {
 	const workbook = new ExcelJS.Workbook();
 	const sheet = workbook.addWorksheet("Agentes autorizados");
 	sheet.addRow([
@@ -350,7 +350,7 @@ export async function exportAgentesXlsx(month, agentesData) {
 	);
 	await saveWorkbook(
 		workbook,
-		monthFileName("relatorio-agentes", month, "xlsx"),
+		monthFileName("relatorio-agentes", month, year, "xlsx"),
 	);
 }
 

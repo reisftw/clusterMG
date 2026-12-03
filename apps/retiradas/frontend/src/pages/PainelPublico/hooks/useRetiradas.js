@@ -119,6 +119,7 @@ function normalizeMonthData(data) {
 }
 
 export function useRetiradas(enabled = true, options = {}) {
+	const year = Number(options.year) || new Date().getFullYear();
 	const refreshKey = options.refreshKey || "";
 	const dashboardResult = useDashboardData({
 		enabled: !options.dashboardData,
@@ -157,16 +158,19 @@ export function useRetiradas(enabled = true, options = {}) {
 	}, [enabled, refreshKey]);
 
 	const allData = useMemo(() => {
-		if (!enabled || !data?.painel?.retiradas?.result) return {};
+		if (!enabled || !data?.painel?.retiradas) return {};
+		const yearData = data.painel.retiradas.years?.[year] ||
+			(year === 2026 ? data.painel.retiradas.result : null);
+		if (!yearData) return {};
 		const configuredData = applyMetasBaseConfigToAllData(
-			data.painel.retiradas.result,
+			yearData,
 			liveBaseConfig ||
 				data?.metas?.baseConfig ||
 				data?.painel?.retiradas?.baseConfig ||
 				null,
 		);
 		return normalizeMonthData(configuredData);
-	}, [data, enabled, liveBaseConfig]);
+	}, [data, enabled, liveBaseConfig, year]);
 
 	const lastUpdate = useMemo(() => {
 		if (!data?.painel?.retiradas) return "";

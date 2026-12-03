@@ -27,7 +27,7 @@ const MetasResumoMensalMonthDetailModal = ({ detail, onClose }) => {
 							Entrega do mes
 						</p>
 						<h3 className="text-xl font-bold text-gray-900">
-							{detail.mes} 2026
+							{detail.mes} {detail.ano || detail.year || new Date().getFullYear()}
 						</h3>
 						<p className="mt-1 text-sm text-gray-500">
 							{detail.cancelamentos.toLocaleString("pt-BR")} cancelamentos,{" "}

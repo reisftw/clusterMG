@@ -795,6 +795,7 @@ describe("useMetas", () => {
 
 		expect(metasMocks.buscarTodasMetas).toHaveBeenCalledWith(false, {
 			preferLive: true,
+			year: 2026,
 		});
 	});
 

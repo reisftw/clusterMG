@@ -8,7 +8,11 @@ export const exportMetasPDF = (dados) => {
 	doc.text("Relatorio de Metas - Retirada FTTH", 14, 20);
 
 	doc.setFontSize(12);
-	doc.text(`${dados.mes} 2026`, 14, 30);
+	doc.text(
+		`${dados.mes} ${dados.ano || dados.year || new Date().getFullYear()}`,
+		14,
+		30,
+	);
 
 	// KPIs
 	doc.text(

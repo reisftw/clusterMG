@@ -30,6 +30,7 @@ const MetasResumoMensal = ({
 			{isMesAtual && dadosMesSelecionado?.totalOS > 0 ? (
 				<MetasResumoMensalProjecaoCard
 					mes={dadosMesSelecionado.mes}
+					year={dadosMesSelecionado.ano || dadosMesSelecionado.year || new Date().getFullYear()}
 					projecao={projecao}
 				/>
 			) : null}

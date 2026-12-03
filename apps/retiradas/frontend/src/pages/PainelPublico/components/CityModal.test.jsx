@@ -62,6 +62,7 @@ describe("CityModal", () => {
 			"Belo Horizonte",
 			"Janeiro",
 			{ Janeiro: { cidades: [cidade] } },
+			2026,
 		);
 
 		const btnsMes = screen.getAllByRole("button", {
@@ -72,6 +73,7 @@ describe("CityModal", () => {
 			"Belo Horizonte",
 			"Janeiro",
 			{ Janeiro: { cidades: [cidade] } },
+			2026,
 		);
 	});
 });

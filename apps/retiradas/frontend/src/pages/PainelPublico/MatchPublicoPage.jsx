@@ -119,9 +119,12 @@ export default function MatchPublicoPage() {
 							Agentes Autorizados
 						</button>
 					</div>
-					<select className="month-selector" defaultValue="Julho">
-						<option value="Julho">Julho 2026</option>
-					</select>
+					<span className="month-selector">
+						{new Intl.DateTimeFormat("pt-BR", {
+							month: "long",
+							year: "numeric",
+						}).format(new Date())}
+					</span>
 					<span className="header-avatar" aria-label="Usuario AD">
 						AD
 					</span>

@@ -60,13 +60,16 @@ function resolveFbStatus(error, loading) {
 	return loading ? "Carregando..." : "Sincronizado";
 }
 
-export function useAgentes(enabled = true) {
+export function useAgentes(enabled = true, options = {}) {
+	const year = Number(options.year) || new Date().getFullYear();
 	const { data, loading, error } = useDashboardData();
 
 	const allData = useMemo(() => {
-		if (!enabled || !data?.painel?.agentes?.result) return {};
-		return recalcPcts(data.painel.agentes.result);
-	}, [data, enabled]);
+		if (!enabled || !data?.painel?.agentes) return {};
+		const yearData = data.painel.agentes.years?.[year] ||
+			(year === 2026 ? data.painel.agentes.result : null);
+		return yearData ? recalcPcts(yearData) : {};
+	}, [data, enabled, year]);
 
 	const lastUpdate = useMemo(
 		() => data?.painel?.agentes?.meta?.lastUpdate || "",

@@ -5,7 +5,7 @@ import {
 	gerarRelatorio3Meses,
 } from "../utils/pdfAgentes";
 
-const MONTHS_2026 = [
+const MONTHS = [
 	"Janeiro",
 	"Fevereiro",
 	"Marco",
@@ -35,7 +35,13 @@ function formatSigned(value) {
 	return "0";
 }
 
-export default function CityModal({ cidade, month, allData, onClose }) {
+export default function CityModal({
+	cidade,
+	month,
+	year = new Date().getFullYear(),
+	allData,
+	onClose,
+}) {
 	const [showInsight, setShowInsight] = useState(false);
 	useEffect(() => {
 		function onKey(e) {
@@ -47,7 +53,7 @@ export default function CityModal({ cidade, month, allData, onClose }) {
 
 	const insight = useMemo(() => {
 		const cityKey = normalizeName(cidade?.nome);
-		const meses = MONTHS_2026.map((mes) => {
+		const meses = MONTHS.map((mes) => {
 			const record = allData?.[mes];
 			const row = (record?.cidades || []).find(
 				(item) => normalizeName(item.nome || item.cidade) === cityKey,
@@ -155,7 +161,7 @@ export default function CityModal({ cidade, month, allData, onClose }) {
 				<div className="city-modal-header">
 					<div>
 						<h2>{cidade.nome}</h2>
-						<p>{month} de 2026</p>
+						<p>{month} de {year}</p>
 						<div className={`status-big ${statusCls()}`}>{statusLabel()}</div>
 					</div>
 					<button
@@ -284,14 +290,14 @@ export default function CityModal({ cidade, month, allData, onClose }) {
 							type="button"
 							className="btn-gerar-pdf"
 							style={{ background: "var(--blue)" }}
-							onClick={() => gerarRelatorio3Meses(cidade.nome, month, allData)}
+							onClick={() => gerarRelatorio3Meses(cidade.nome, month, allData, year)}
 						>
 							📊 Relatório 3 Meses
 						</button>
 						<button
 							type="button"
 							className="btn-gerar-pdf"
-							onClick={() => gerarPDFCidade(cidade.nome, month, allData)}
+							onClick={() => gerarPDFCidade(cidade.nome, month, allData, year)}
 						>
 							📄 Relatório do Mês
 						</button>

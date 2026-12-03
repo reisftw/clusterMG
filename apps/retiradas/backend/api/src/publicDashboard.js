@@ -59,6 +59,37 @@ function rowsToDocumentMap(rows = []) {
 	return map;
 }
 
+function rowYear(row = {}) {
+	const value = Number(row?.data?.ano || row?.data?.year);
+	if (Number.isInteger(value) && value >= 2020 && value <= 2100) return value;
+	const match = String(row.documentId || "").match(/^(20\d{2})-/);
+	return match ? Number(match[1]) : 2026;
+}
+
+function rowMonth(row = {}) {
+	return (
+		row?.data?.mes ||
+		row?.data?.month ||
+		String(row.documentId || "").replace(/^20\d{2}-/, "")
+	);
+}
+
+function rowsToYearMaps(rows = []) {
+	return rows.reduce((years, row) => {
+		const year = rowYear(row);
+		const month = rowMonth(row);
+		if (!month) return years;
+		if (!years[year]) years[year] = {};
+		years[year][month] = row.data || {};
+		return years;
+	}, {});
+}
+
+function currentYearMap(years = {}) {
+	const currentYear = new Date().getFullYear();
+	return years[currentYear] || years[2026] || {};
+}
+
 function pickDefined(source = {}, keys = []) {
 	return keys.reduce((acc, key) => {
 		if (source[key] !== undefined) acc[key] = source[key];
@@ -524,14 +555,16 @@ function normalizeHoliday(item = {}) {
 
 async function buildMetasSlice() {
 	const [metasRows, config, feriadosRows, auditoriaRows] = await Promise.all([
-		listCollectionData("metas", { limit: 36 }),
+		listCollectionData("metas", { limit: 60 }),
 		getDocumentData("config/metas"),
 		listCollectionData("feriados", { limit: 300 }),
 		Promise.resolve(null),
 	]);
 
+	const years = rowsToYearMaps(metasRows);
 	return {
-		all: rowsToDocumentMap(metasRows),
+		all: currentYearMap(years),
+		years,
 		lastUpdate: config?.lastUpdate || null,
 		forcaTarefa: config?.forcaTarefa || null,
 		baseConfig: config?.baseConfig || null,
@@ -551,13 +584,14 @@ async function buildMetasSlice() {
 async function buildDashboardDomain() {
 	const [dashboardRows, feriadosRows, feriasRows, colaboradoresRows, metas] =
 		await Promise.all([
-			listCollectionData("dashboard", { limit: 36 }),
+			listCollectionData("dashboard", { limit: 60 }),
 			listCollectionData("feriados", { limit: 300 }),
 			listCollectionData("ferias", { limit: 2000 }),
 			listCollectionData("colaboradores", { limit: 2000 }),
 			buildMetasSlice(),
 		]);
 
+	const dashboardYears = rowsToYearMaps(dashboardRows);
 	return {
 		domain: "dashboard",
 		generatedAt: new Date().toISOString(),
@@ -574,7 +608,8 @@ async function buildDashboardDomain() {
 		metas,
 		painel: {
 			retiradas: {
-				result: rowsToDocumentMap(dashboardRows),
+				result: currentYearMap(dashboardYears),
+				years: dashboardYears,
 				meta: { generatedAt: new Date().toISOString() },
 				baseConfig: metas.baseConfig || null,
 				feriados: feriadosRows.map((row) => normalizeHoliday(row.data)),
@@ -748,8 +783,8 @@ async function buildPublicDashboard({
 		matchOSRaw,
 		agentesMatchOSRaw,
 	] = await Promise.all([
-		listCollectionData("dashboard", { limit: 36 }),
-		listCollectionData("dashboardagentes", { limit: 36 }),
+		listCollectionData("dashboard", { limit: 60 }),
+		listCollectionData("dashboardagentes", { limit: 60 }),
 		listCollectionData("feriados", { limit: 300 }),
 		getDocumentData("config/metas"),
 		getDocumentData("public_dashboard/mapa_os"),
@@ -766,6 +801,8 @@ async function buildPublicDashboard({
 		? agentesMatchOSFull
 		: compactMatchSlice(agentesMatchOSFull);
 
+	const dashboardYears = rowsToYearMaps(dashboardRows);
+	const agentesYears = rowsToYearMaps(agentesRows);
 	return {
 		generatedAt: new Date().toISOString(),
 		mapa,
@@ -778,7 +815,8 @@ async function buildPublicDashboard({
 		},
 		painel: {
 			retiradas: {
-				result: compactDashboardResult(rowsToDocumentMap(dashboardRows)),
+				result: compactDashboardResult(currentYearMap(dashboardYears)),
+				years: Object.fromEntries(Object.entries(dashboardYears).map(([year, records]) => [year, compactDashboardResult(records)])),
 				meta: {
 					generatedAt: new Date().toISOString(),
 					lastUpdate: config?.lastUpdate || null,
@@ -786,7 +824,8 @@ async function buildPublicDashboard({
 				feriados: feriadosRows.map((row) => normalizeHoliday(row.data)),
 			},
 			agentes: {
-				result: rowsToDocumentMap(agentesRows),
+				result: currentYearMap(agentesYears),
+				years: agentesYears,
 				meta: { generatedAt: new Date().toISOString() },
 			},
 			forcaTarefa: config?.forcaTarefa || null,
@@ -906,6 +945,12 @@ async function buildSnapshotDomain(domain, { compact = false } = {}) {
 }
 
 module.exports = {
+	__testables: {
+		currentYearMap,
+		rowMonth,
+		rowYear,
+		rowsToYearMaps,
+	},
 	buildAcompanhamentoResumo,
 	buildDashboardResumo,
 	buildCompactDashboardDomain,
