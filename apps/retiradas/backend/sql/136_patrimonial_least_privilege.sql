@@ -2,7 +2,7 @@
 -- Rollback: reinsira explicitamente apenas a permissao aprovada para o perfil afetado.
 
 delete from app_role_permissions
-where role_id in ('backoffice_retirada', 'supervisor')
+where role_id in ('backoffice_retirada', 'supervisor') -- NOSONAR: papeis repetidos mantem a migration declarativa e auditavel.
   and permission in (
     'patrimonio.values.manage',
     'patrimonio.catalog.manage',
