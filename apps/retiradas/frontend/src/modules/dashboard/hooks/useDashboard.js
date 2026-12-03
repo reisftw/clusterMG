@@ -43,7 +43,7 @@ export const useDashboard = () => {
 
 	useEffect(() => {
 		carregar();
-		return subscribeRealtimeTopics(
+		const unsubscribe = subscribeRealtimeTopics(
 			["dashboard", "metas", "mapa", "match", "acompanhamento"],
 			(event) => {
 				const topic = String(event?.topic || "");
@@ -64,6 +64,14 @@ export const useDashboard = () => {
 			},
 			{ debounceMs: 250 },
 		);
+		const hourlyRefresh = window.setInterval(
+			() => carregar(false, { silent: true }),
+			60 * 60 * 1000,
+		);
+		return () => {
+			unsubscribe();
+			window.clearInterval(hourlyRefresh);
+		};
 	}, [carregar]);
 
 	const resumo = useMemo(() => {
@@ -117,6 +125,7 @@ export const useDashboard = () => {
 			tecnicosEmFerias,
 			visitasNoMes,
 			proximoAniversariante,
+			operationalMetrics: dados.operationalMetrics || {},
 		};
 	}, [dados]);
 

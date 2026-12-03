@@ -52,7 +52,6 @@ import {
 	UserCog,
 	UserSquare2,
 	Users,
-	Wallet,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -84,6 +83,54 @@ const NAV_ITEMS = [
 			"estoque.equipamentos.view",
 			"estoque.equipamentos.manage",
 		],
+	},
+	{
+		label: "Visão patrimonial",
+		path: ROUTES.PATRIMONIO_VISAO_GERAL,
+		icon: LayoutDashboard,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Clientes patrimoniais",
+		path: ROUTES.PATRIMONIO_CLIENTES,
+		icon: Users,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Movimentações patrimoniais",
+		path: ROUTES.PATRIMONIO_MOVIMENTACOES,
+		icon: History,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Mapa patrimonial",
+		path: ROUTES.PATRIMONIO_MAPA,
+		icon: MapPinned,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Inteligência patrimonial",
+		path: ROUTES.PATRIMONIO_INTELIGENCIA,
+		icon: Target,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Administração patrimonial",
+		path: ROUTES.PATRIMONIO_ADMINISTRACAO,
+		icon: ShieldCheck,
+		permission: ["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Relatórios patrimoniais",
+		path: ROUTES.PATRIMONIO_RELATORIOS,
+		icon: FileText,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
+	},
+	{
+		label: "Equipamentos recuperados",
+		path: ROUTES.PATRIMONIO_RECUPERADOS,
+		icon: PackageCheck,
+		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
 		label: "Onnet",
@@ -782,6 +829,14 @@ const MODERN_MENU_ORDER = [
 	ROUTES.ATENDIMENTO_LOGS,
 	ROUTES.ATENDIMENTO_MENSAGENS,
 	ROUTES.ESTOQUE_EQUIPAMENTOS,
+	ROUTES.PATRIMONIO_VISAO_GERAL,
+	ROUTES.PATRIMONIO_CLIENTES,
+	ROUTES.PATRIMONIO_MOVIMENTACOES,
+	ROUTES.PATRIMONIO_MAPA,
+	ROUTES.PATRIMONIO_INTELIGENCIA,
+	ROUTES.PATRIMONIO_ADMINISTRACAO,
+	ROUTES.PATRIMONIO_RELATORIOS,
+	ROUTES.PATRIMONIO_RECUPERADOS,
 	ROUTES.ESTOQUE_CONSULTA,
 	ROUTES.ESTOQUE_ONNET,
 	ROUTES.ACERTO_ESTOQUE,
@@ -853,8 +908,19 @@ const TECNICOS_AUDITORIA_PATHS = [
 
 const TECNICOS_EMPRESAS_PATHS = [ROUTES.EMPRESAS_TECNICOS];
 
-const LOGISTICA_ESTOQUE_PATHS = [
+const LOGISTICA_EQUIPAMENTOS_PATHS = [
 	ROUTES.ESTOQUE_EQUIPAMENTOS,
+	ROUTES.PATRIMONIO_VISAO_GERAL,
+	ROUTES.PATRIMONIO_CLIENTES,
+	ROUTES.PATRIMONIO_MOVIMENTACOES,
+	ROUTES.PATRIMONIO_MAPA,
+	ROUTES.PATRIMONIO_INTELIGENCIA,
+	ROUTES.PATRIMONIO_ADMINISTRACAO,
+	ROUTES.PATRIMONIO_RELATORIOS,
+	ROUTES.PATRIMONIO_RECUPERADOS,
+];
+
+const LOGISTICA_ESTOQUE_PATHS = [
 	ROUTES.ESTOQUE_CONSULTA,
 	ROUTES.ESTOQUE_ONNET,
 	ROUTES.ACERTO_ESTOQUE,
@@ -893,8 +959,6 @@ const CLIENTE_MENSAGERIA_PATHS = [
 	ROUTES.MENSAGERIA,
 ];
 
-const DIRECT_MENU_DUPLICATE_PATHS = new Set();
-
 const ATENDIMENTO_PATHS = [
 	ROUTES.ATENDIMENTO_CASOS,
 	ROUTES.ATENDIMENTO_TECNICOS,
@@ -903,6 +967,22 @@ const ATENDIMENTO_PATHS = [
 	ROUTES.ATENDIMENTO_TEMPLATES,
 	ROUTES.ATENDIMENTO_LOGS,
 	ROUTES.ATENDIMENTO_MENSAGENS,
+];
+
+const LOJA_PATHS = [
+	ROUTES.ENTREGA_LOJA,
+	ROUTES.LOJA_NOVA_ENTREGA,
+	ROUTES.LOJA_MINHAS_ENTREGAS,
+	ROUTES.LOJA_ENTREGAS,
+	ROUTES.LOJA_HISTORICO,
+	ROUTES.LOJA_PROTOCOLOS,
+	ROUTES.LOJA_LOJAS,
+];
+
+const DEVELOPMENT_PATHS = [
+	ROUTES.RETORNINHO,
+	...LOJA_PATHS,
+	...ATENDIMENTO_PATHS,
 ];
 
 const MENU_GROUPS = [
@@ -919,12 +999,6 @@ const MENU_GROUPS = [
 		paths: [ROUTES.AGENDAMENTOS],
 	},
 	{
-		id: "atendimento",
-		label: "Atendimento",
-		icon: MessagesSquare,
-		paths: ATENDIMENTO_PATHS,
-	},
-	{
 		id: "mensageria",
 		label: "Mensageria",
 		icon: MessageCircle,
@@ -935,18 +1009,6 @@ const MENU_GROUPS = [
 		label: "Tentativas",
 		icon: Phone,
 		paths: [ROUTES.TENTATIVAS],
-	},
-	{
-		id: "retorninho",
-		label: "Retorninho",
-		icon: Bot,
-		paths: [ROUTES.RETORNINHO],
-	},
-	{
-		id: "loja",
-		label: "Loja",
-		icon: Building2,
-		paths: [ROUTES.ENTREGA_LOJA, ROUTES.LOJA_NOVA_ENTREGA, ROUTES.LOJA_MINHAS_ENTREGAS, ROUTES.LOJA_ENTREGAS, ROUTES.LOJA_HISTORICO, ROUTES.LOJA_PROTOCOLOS, ROUTES.LOJA_LOJAS],
 	},
 	{
 		id: "ordens_servico",
@@ -981,6 +1043,14 @@ const MENU_GROUPS = [
 		paths: [
 			ROUTES.LOGISTICA,
 			ROUTES.ESTOQUE_EQUIPAMENTOS,
+			ROUTES.PATRIMONIO_VISAO_GERAL,
+			ROUTES.PATRIMONIO_CLIENTES,
+			ROUTES.PATRIMONIO_MOVIMENTACOES,
+			ROUTES.PATRIMONIO_MAPA,
+			ROUTES.PATRIMONIO_INTELIGENCIA,
+			ROUTES.PATRIMONIO_ADMINISTRACAO,
+			ROUTES.PATRIMONIO_RELATORIOS,
+			ROUTES.PATRIMONIO_RECUPERADOS,
 			ROUTES.ESTOQUE_CONSULTA,
 			ROUTES.ESTOQUE_ONNET,
 			ROUTES.ACERTO_ESTOQUE,
@@ -1021,6 +1091,7 @@ const MENU_GROUPS = [
 		label: "Configuração",
 		icon: Settings,
 		paths: [
+			...DEVELOPMENT_PATHS,
 			ROUTES.CONFIGURACOES_GERAIS,
 			ROUTES.NOTIFICACOES,
 			ROUTES.PUSH_SETTINGS,
@@ -1427,7 +1498,13 @@ function LogisticaGroupItems({
 	const estoqueItems = group.items.filter((item) =>
 		LOGISTICA_ESTOQUE_PATHS.includes(item.path),
 	);
-	const nestedPaths = new Set(LOGISTICA_ESTOQUE_PATHS);
+	const equipamentosItems = group.items.filter((item) =>
+		LOGISTICA_EQUIPAMENTOS_PATHS.includes(item.path),
+	);
+	const nestedPaths = new Set([
+		...LOGISTICA_EQUIPAMENTOS_PATHS,
+		...LOGISTICA_ESTOQUE_PATHS,
+	]);
 	const directItems = group.items.filter((item) => !nestedPaths.has(item.path));
 	const isActive = (items) =>
 		items.some((item) => isMenuPathActive(pathname, item));
@@ -1450,6 +1527,22 @@ function LogisticaGroupItems({
 					</NavLink>
 				);
 			})}
+			<AdminNestedSection
+				title="Equipamentos"
+				icon={PackageSearch}
+				items={equipamentosItems}
+				open={Boolean(clickedGroups.logistica_equipamentos)}
+				active={isActive(equipamentosItems)}
+				toggleKey="logistica_equipamentos"
+				labelFormatter={(label) => label}
+				setClickedGroups={setClickedGroups}
+				nestedButtonClass={nestedButtonClass}
+				submenuClass={submenuClass}
+				submenuWrapClass={submenuWrapClass}
+				onNavigate={onNavigate}
+				displayLabel={displayLabel}
+				labelClass="min-w-0 flex-1 whitespace-normal break-words text-left leading-4"
+			/>
 			<AdminNestedSection
 				title="Estoque"
 				icon={Boxes}
@@ -1550,6 +1643,40 @@ function ClienteGroupItems({
 	);
 }
 
+function ConfigurationGroupItems({
+	group,
+	pathname,
+	clickedGroups,
+	setClickedGroups,
+	isModernLayout,
+	nestedButtonClass,
+	submenuClass,
+	onNavigate,
+	displayLabel,
+}) {
+	const submenuWrapClass = getSubmenuWrapClass(isModernLayout);
+	const developmentItems = group.items.filter((item) => DEVELOPMENT_PATHS.includes(item.path));
+	const directItems = group.items.filter((item) => !DEVELOPMENT_PATHS.includes(item.path));
+	return <>
+		{directItems.map((item) => { const ChildIcon = item.icon; return <NavLink key={item.path} to={item.path} onClick={onNavigate} className={submenuClass}><ChildIcon size={15} className="shrink-0" /><span className="truncate">{displayLabel(item.label, item.path)}</span></NavLink>; })}
+		<AdminNestedSection
+			title="Desenvolvimento"
+			icon={Bot}
+			items={developmentItems}
+			open={Boolean(clickedGroups.configuracao_desenvolvimento)}
+			active={developmentItems.some((item) => isMenuPathActive(pathname, item))}
+			toggleKey="configuracao_desenvolvimento"
+			labelFormatter={(label) => label}
+			setClickedGroups={setClickedGroups}
+			nestedButtonClass={nestedButtonClass}
+			submenuClass={submenuClass}
+			submenuWrapClass={submenuWrapClass}
+			onNavigate={onNavigate}
+			displayLabel={displayLabel}
+		/>
+	</>;
+}
+
 // Extraido de MenuGroup (achado javascript:S3776, docs/SONARQUBE-MAP.md)
 // — substitui a cadeia de ternarios encadeados (administrativo/tecnicos/
 // fallback) por uma tabela de despacho; os 2 componentes ja recebem
@@ -1559,6 +1686,7 @@ const GROUP_ITEMS_COMPONENTS = {
 	tecnicos: TecnicosGroupItems,
 	logistica: LogisticaGroupItems,
 	cliente: ClienteGroupItems,
+	configuracao: ConfigurationGroupItems,
 };
 
 function MenuGroup({
@@ -1828,9 +1956,7 @@ function useSidebarMenuItems({ currentUser, isModernLayout }) {
 	const otherMenuItems = useMemo(
 		() =>
 			menuItems.filter(
-				(item) =>
-					!groupedPaths.has(item.path) ||
-					DIRECT_MENU_DUPLICATE_PATHS.has(item.path),
+				(item) => !groupedPaths.has(item.path),
 			),
 		[groupedPaths, menuItems],
 	);

@@ -37,9 +37,6 @@ const Diario = lazy(() => import("../modules/diario/components/DiarioPage"));
 const AcertoEstoque = lazy(
 	() => import("../modules/acertoEstoque/components/AcertoEstoquePage"),
 );
-const EstoqueIntegrado = lazy(
-	() => import("../modules/estoqueIntegrado/components/EstoqueIntegradoPage"),
-);
 const EstoqueConsulta = lazy(
 	() => import("../modules/estoqueIntegrado/components/EstoqueConsultaPage"),
 );
@@ -97,6 +94,33 @@ const Colaboradores = lazy(
 const Ferias = lazy(() => import("../modules/ferias/components/FeriasPage"));
 const Equipamentos = lazy(
 	() => import("../modules/equipamentos/components/EquipamentosPage"),
+);
+const ClientePatrimonial = lazy(
+	() => import("../modules/equipamentos/components/ClientePatrimonialPage"),
+);
+const ClientesPatrimoniais = lazy(
+	() => import("../modules/equipamentos/components/ClientesPatrimoniaisPage"),
+);
+const PatrimonioAnalytics = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioAnalyticsPage"),
+);
+const PatrimonioMovements = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioMovementsPage"),
+);
+const PatrimonioMap = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioMapPage"),
+);
+const PatrimonioIntelligence = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioIntelligencePage"),
+);
+const PatrimonioAdmin = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioAdminPage"),
+);
+const PatrimonioReports = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioReportsPage"),
+);
+const PatrimonioRecovered = lazy(
+	() => import("../modules/equipamentos/components/PatrimonioRecoveredPage"),
 );
 const Ferramentas = lazy(
 	() => import("../modules/ferramentas/components/FerramentasPage"),
@@ -644,7 +668,7 @@ const AppRouter = () => (
 										"estoque.equipamentos.manage",
 									]}
 								>
-									<EstoqueIntegrado />
+									<Equipamentos />
 								</ProtectedRoute>
 							}
 						/>
@@ -658,9 +682,55 @@ const AppRouter = () => (
 										"estoque.equipamentos.manage",
 									]}
 								>
-									<EstoqueIntegrado />
+									<Equipamentos />
 								</ProtectedRoute>
 							}
+						/>
+						<Route
+							path="/estoque/equipamentos/cliente/:identifier"
+							element={
+								<ProtectedRoute
+									requiredPermission={[
+										"view_estoque_integrado",
+										"estoque.equipamentos.view",
+										"estoque.equipamentos.manage",
+									]}
+								>
+									<ClientePatrimonial />
+								</ProtectedRoute>
+							}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_CLIENTES}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><ClientesPatrimoniais /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_VISAO_GERAL}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioAnalytics /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_MOVIMENTACOES}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioMovements /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_MAPA}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioMap /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_INTELIGENCIA}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioIntelligence /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_ADMINISTRACAO}
+							element={<ProtectedRoute requiredPermission={["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage"]}><PatrimonioAdmin /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_RELATORIOS}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioReports /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.PATRIMONIO_RECUPERADOS}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioRecovered /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.ESTOQUE_ONNET}

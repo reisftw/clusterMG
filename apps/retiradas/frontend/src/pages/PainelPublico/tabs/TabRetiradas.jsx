@@ -401,7 +401,8 @@ function getRegionalStatus(item) {
 }
 
 function RegionalGoalsTable({ items = [] }) {
-	const rows = items.slice(0, 7);
+	const [showAll, setShowAll] = useState(false);
+	const rows = showAll ? items : items.slice(0, 7);
 
 	return (
 		<div className="regional-goals-wrap">
@@ -451,9 +452,9 @@ function RegionalGoalsTable({ items = [] }) {
 					})}
 				</tbody>
 			</table>
-			<button type="button" className="regional-goals-action">
-				Ver todas as regionais
-			</button>
+			{items.length > 7 && <button type="button" className="regional-goals-action" onClick={() => setShowAll((current) => !current)}>
+				{showAll ? "Mostrar menos" : "Ver todas as regionais"}
+			</button>}
 		</div>
 	);
 }

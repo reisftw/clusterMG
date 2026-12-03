@@ -19,6 +19,7 @@ import {
 	Trophy,
 	Upload,
 	Volume2,
+	Wallet,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,6 +33,7 @@ import {
 } from "../../modules/mapas/components/OperationalPanels";
 import { useAgenda } from "../../modules/agenda/hooks/useAgenda";
 import { buscarAgendamentosDominio } from "../../modules/agendamentos/services/agendamentosService";
+import { buscarAnalyticsPatrimonial } from "../../modules/equipamentos/services/equipamentosService";
 import { useDiarioEntries } from "../../modules/diario/hooks/useDiarioEntries";
 import { getCancellationPerformance } from "../../modules/dashboard/utils/metasMetrics";
 import {
@@ -2166,6 +2168,23 @@ function FinesPanel({ data, isChristmas }) {
 	);
 }
 
+function PatrimonioOperationsPanel() {
+	const [data, setData] = useState(null);
+	useEffect(() => {
+		let active = true;
+		const load = () => buscarAnalyticsPatrimonial().then((result) => { if (active) setData(result); }).catch(() => {});
+		void load();
+		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], load);
+		return () => { active = false; unsubscribe?.(); };
+	}, []);
+	if (!data) return null;
+	return <a className="acomp-panel acomp-patrimonio-panel" href="/estoque/patrimonio">
+		<div className="acomp-panel-title"><Wallet size={17} /><h2>PATRIMÔNIO PENDENTE</h2></div>
+		<strong>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(data.summary?.currentValue || 0)}</strong>
+		<small>{new Intl.NumberFormat("pt-BR").format(data.summary?.equipment || 0)} equipamento(s) · {new Intl.NumberFormat("pt-BR").format(data.summary?.clients || 0)} cliente(s)</small>
+	</a>;
+}
+
 function AdOverlay({ image }) {
 	if (!image?.src) return null;
 	return (
@@ -2793,6 +2812,7 @@ function AcompanhamentoMainGrid({
 					<AgendaPanel eventos={dashboard.eventosAgenda} />
 					<DailyCancellationsPanel data={operationalSummary?.dailyCancellations} />
 					<FinesPanel data={diarioBoardData} isChristmas={isChristmas} />
+					<PatrimonioOperationsPanel />
 				</div>
 			) : null}
 			{sections.entregasDiarias ? (
@@ -3109,7 +3129,7 @@ export default function AcompanhamentoPage() {
 	}, []);
 	const canShowRealtimeNotice = useCallback((source, payload = {}) => {
 		if (source !== "metas") return true;
-		if (!shouldShowMetasNotice(source, payload)) return false;
+		if (!shouldShowMetasNotice()) return false;
 		const key =
 			payload?.runId ||
 			payload?.syncRunId ||
@@ -3529,7 +3549,7 @@ export default function AcompanhamentoPage() {
 				const source = data?.source || null;
 				if (
 					source === "mapa" ||
-					(source === "metas" && !shouldShowMetasNotice(source, data)) ||
+					(source === "metas" && !shouldShowMetasNotice()) ||
 					(source !== "metas" && !shouldShowAcompanhamentoNotice(data))
 				) return;
 				showRealtimeNotice(source, data);
@@ -3565,7 +3585,7 @@ export default function AcompanhamentoPage() {
 				if (
 					source &&
 					["match", "metas"].includes(source) &&
-					shouldShowMetasNotice(source, event)
+					shouldShowMetasNotice()
 				) {
 					showRealtimeNotice(source, event);
 				}

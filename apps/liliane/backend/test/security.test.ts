@@ -19,7 +19,10 @@ test("segredos são cifrados com autenticação e não aceitam adulteração", a
   const encrypted = encrypt("segredo-totp");
   assert.notEqual(encrypted, "segredo-totp");
   assert.equal(decrypt(encrypted), "segredo-totp");
-  assert.throws(() => decrypt(`${encrypted.slice(0, -1)}A`));
+  const [iv, tag, payload] = encrypted.split(".");
+  const tamperedTag = Buffer.from(tag!, "base64url");
+  tamperedTag[0] ^= 1;
+  assert.throws(() => decrypt([iv, tamperedTag.toString("base64url"), payload].join(".")));
 });
 
 test("identificador da mensagem aceita os formatos da Evolution", async () => {

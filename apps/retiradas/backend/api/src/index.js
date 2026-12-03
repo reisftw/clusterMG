@@ -9,6 +9,7 @@ const tentativasService = require("./tentativas/tentativasService");
 const tentativasAlertsService = require("./tentativas/tentativasAlertsService");
 const maintenanceService = require("./maintenanceService");
 const retorninhoService = require("./retorninho/retorninhoService");
+const equipmentInventoryService = require("./equipmentInventory/equipmentInventoryService");
 const { closeRealtimeClients } = require("./realtime");
 
 const port = Number(process.env.PORT || 3001);
@@ -24,6 +25,7 @@ const server = app.listen(port, () => {
 	maintenanceService.startWorker();
 	retorninhoService.startWorker();
 	operationalImports.startOnnetStockAccountingWorker();
+	equipmentInventoryService.startWorker();
 	operationalImports.markInterruptedImportJobs().catch((error) => {
 		console.error(
 			"[retiradas-api] Falha ao recuperar jobs de importacao:",
@@ -52,6 +54,7 @@ async function shutdown(signal) {
 	maintenanceService.stopWorker();
 	retorninhoService.stopWorker();
 	operationalImports.stopOnnetStockAccountingWorker();
+	equipmentInventoryService.stopWorker();
 	closeRealtimeClients();
 
 	const forceExit = setTimeout(() => {

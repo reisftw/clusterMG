@@ -1199,7 +1199,12 @@ const MENSAGERIA_MAP_DIFF_TERMINAL_STATUSES = new Set([
 	"ignorado",
 ]);
 
-const MENSAGERIA_EXCLUDED_OS_TYPES = new Set();
+const MENSAGERIA_EXCLUDED_OS_TYPES = new Set(
+	String(process.env.MENSAGERIA_EXCLUDED_OS_TYPES || "")
+		.split(",")
+		.map(normalizeMensageriaOrderType)
+		.filter(Boolean),
+);
 
 const MENSAGERIA_ALLOWED_OS_TYPES = new Set([
 	"CANCELAMENTO FTTH",
@@ -3471,7 +3476,7 @@ async function persistHubsoftMetaRecords({
 			month,
 			cidades: [],
 		};
-	const resolveFonte = await resolveMetaFonteByCity(records);
+	const resolveFonte = await resolveMetaFonteByCity();
 	const grouped = groupHubsoftMetaRecords({ records, resolveFonte, isStoreProfile });
 
 	const updateBase = (baseId, sourceRecord) => {

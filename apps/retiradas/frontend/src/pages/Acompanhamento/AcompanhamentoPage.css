@@ -678,6 +678,24 @@
 	overflow: hidden;
 }
 
+.acomp-patrimonio-panel {
+	display: grid;
+	gap: 4px;
+	min-height: 104px;
+	padding: 14px 16px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.acomp-patrimonio-panel strong {
+	font-size: clamp(20px, 2vw, 30px);
+	line-height: 1;
+}
+
+.acomp-patrimonio-panel small {
+	opacity: 0.78;
+}
+
 .acomp-kpi {
 	display: flex;
 	min-height: 0;

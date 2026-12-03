@@ -341,5 +341,3 @@ export function AuditPanel() {
 		</section>
 	);
 }
-
-export { RECOVERY_STATUS };

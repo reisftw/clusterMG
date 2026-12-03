@@ -8,6 +8,7 @@ const {
 	_private: {
 		findMovementMatch,
 		mapWarehouseMovement,
+		movementCustody,
 		movementDestinationTechnician,
 		movementQuantity,
 		normalizeClientName,
@@ -153,7 +154,8 @@ describe("equipmentRecoveryService", () => {
 			recovery_os_number: "014326300000123456",
 			recovery_client_name: "RENATA FERNANDES",
 			recovery_closed_at: "2026-10-28T12:00:00.000Z",
-			raw_payload: { clientId: 353721 },
+			raw_payload: { clientId: 999999 },
+			recovery_raw_snapshot: { rawExcerpt: { id_cliente: 353721 } },
 			observacao_raw: "Operacao: Retorno ao Estoque | Destino: Local de Estoque: PATROCINIO",
 			status_match: "sem_match",
 		});
@@ -163,6 +165,31 @@ describe("equipmentRecoveryService", () => {
 		expect(item.custodyAt).toBe("2026-10-28T12:00:00.000Z");
 		expect(item.equipmentUnitValue).toBe(260);
 		expect(item.hubsoftUrl).toContain("/cliente/editar/353721/ordem_servico");
+	});
+
+	it("nao cria link do cliente usando o identificador bruto da movimentacao", () => {
+		const item = mapWarehouseMovement({
+			id: "mov-sem-os",
+			parceiro_nome: "CLIENTE MOVIMENTACAO",
+			raw_payload: { clientId: 297621 },
+			observacao_raw: "Operacao: Retorno ao Estoque",
+		});
+		expect(item.hubsoftUrl).toBeNull();
+	});
+
+	it("distingue bolsa do tecnico de devolucao efetiva ao estoque", () => {
+		expect(movementCustody({
+			raw_payload: { item: { estoque_local_destino: { prefixo: "tecnico" } } },
+			observacao_raw: "Operacao: Retirada | Destino: Tecnico: JUAN SANTOS",
+		})).toBe("TECHNICIAN_BAG");
+		expect(movementCustody({
+			raw_payload: { item: { estoque_local_destino: { prefixo: "estoque" } } },
+			observacao_raw: "Operacao: Retorno ao Estoque",
+		})).toBe("WAREHOUSE");
+		expect(movementCustody({
+			raw_payload: { status: "rejeitado" },
+			observacao_raw: "DEVOLUCAO DE COMODATO",
+		})).toBe("UNKNOWN");
 	});
 
 	it("prioriza a conciliacao exata pelo numero da OS", () => {

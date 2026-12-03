@@ -2076,7 +2076,7 @@ async function recordOperationalPosition(payload, coordinates, user, options = {
 		[
 			userId(user), coordinates.latitude, coordinates.longitude, accuracy,
 			optionalNumberInRange(payload.heading, 0, 360), optionalNumberInRange(payload.speed, 0, 150),
-			text(options.consentSource || "BROWSER_GEOLOCATION", 80),
+			text(options.consentSource || "BROWSER_GEOLOCATION").slice(0, 80),
 		],
 	);
 	const recordedAt = inserted.rows[0]?.recordedAt || new Date().toISOString();
@@ -2298,7 +2298,7 @@ async function saveTechnicianPresence(payload = {}, user = {}, options = {}) {
 	const heading = optionalNumberInRange(payload.heading, 0, 360);
 	const speed = optionalNumberInRange(payload.speed, 0, 150);
 	const technicianName = userTechnicianName(user) || userName(user);
-	const consentSource = text(options.consentSource || "BROWSER_GEOLOCATION", 80);
+	const consentSource = text(options.consentSource || "BROWSER_GEOLOCATION").slice(0, 80);
 	const result = await db.query(
 		`insert into maps_technician_presence
 		 (user_id, latitude, longitude, accuracy_meters, heading_degrees, speed_mps,

@@ -623,11 +623,47 @@ async function buildCompactDashboardDomain() {
 }
 
 async function buildDashboardResumo() {
-	const [feriadosRows, feriasRows, colaboradoresRows] = await Promise.all([
+	const saoPauloMonth = Number(new Intl.DateTimeFormat("en-US", {
+		timeZone: "America/Sao_Paulo",
+		month: "numeric",
+	}).format(new Date()));
+	const currentMonthName = MONTHS[saoPauloMonth - 1];
+	const [feriadosRows, feriasRows, colaboradoresRows, cancellationsResult, returnedResult, recoveredResult, dashboardMonthResult] = await Promise.all([
 		listCollectionData("feriados", { limit: 300 }),
 		listCollectionData("ferias", { limit: 2000 }),
 		listCollectionData("colaboradores", { limit: 2000 }),
+		db.query(`select count(*)::int as total, max(updated_at) as updated_at
+			from service_order_cancellation_records
+			where data_cancelamento = (now() at time zone 'America/Sao_Paulo')::date`),
+		db.query(`select count(distinct asset_identity)::int as total, max(occurred_at) as updated_at
+			from patrimonial_asset_events
+			where event_type = 'RECOVERED_STORE'
+			  and (occurred_at at time zone 'America/Sao_Paulo')::date =
+			      (now() at time zone 'America/Sao_Paulo')::date - 1`),
+		db.query(`select count(*) filter (where equipment_type in ('FAST', 'AC', 'AX'))::int as total,
+			count(*) filter (where equipment_type = 'FAST')::int as fast,
+			count(*) filter (where equipment_type = 'AC')::int as ac,
+			count(*) filter (where equipment_type = 'AX')::int as ax,
+			coalesce(sum(equipment_unit_value) filter (
+				where equipment_type in ('FAST', 'AC', 'AX') and equipment_unit_value > 0
+			), 0)::numeric as value,
+			max(updated_at) as updated_at
+			from equipment_recovery_snapshots
+			where (closed_at at time zone 'America/Sao_Paulo') >=
+			      date_trunc('month', now() at time zone 'America/Sao_Paulo')
+			  and (closed_at at time zone 'America/Sao_Paulo') <
+			      date_trunc('month', now() at time zone 'America/Sao_Paulo') + interval '1 month'`),
+		db.query(`select data, updated_at
+			from app_documents
+			where collection_path = 'dashboard' and document_id = $1
+			limit 1`, [currentMonthName]),
 	]);
+	const cancellations = cancellationsResult.rows[0] || {};
+	const returned = returnedResult.rows[0] || {};
+	const recovered = recoveredResult.rows[0] || {};
+	const dashboardMonth = dashboardMonthResult.rows[0]?.data || {};
+	const officialRecoveredTotal = Number(dashboardMonth.totalOS || 0) + Number(dashboardMonth.onnet?.totalOS || 0);
+	const classifiedRecoveredTotal = Number(recovered.total || 0);
 
 	return {
 		generatedAt: new Date().toISOString(),
@@ -637,6 +673,25 @@ async function buildDashboardResumo() {
 			id: row.documentId,
 			...row.data,
 		})),
+		operationalMetrics: {
+			cancellationsToday: {
+				total: Number(cancellations.total || 0),
+				updatedAt: cancellations.updated_at || null,
+			},
+			returnedToStockYesterday: {
+				total: Number(returned.total || 0),
+				updatedAt: returned.updated_at || null,
+			},
+			recoveredThisMonth: {
+				total: officialRecoveredTotal || classifiedRecoveredTotal,
+				fast: Number(recovered.fast || 0),
+				ac: Number(recovered.ac || 0),
+				ax: Number(recovered.ax || 0),
+				unclassified: Math.max((officialRecoveredTotal || classifiedRecoveredTotal) - classifiedRecoveredTotal, 0),
+				value: Number(recovered.value || 0),
+				updatedAt: dashboardMonthResult.rows[0]?.updated_at || recovered.updated_at || null,
+			},
+		},
 	};
 }
 

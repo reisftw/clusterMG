@@ -301,7 +301,8 @@ function currentMapPeriod(referenceDate = todaySaoPaulo()) {
 }
 
 function normalizeBaseUrl(value) {
-	const url = cleanText(value || DEFAULT_INTERNAL_BASE_URL).replace(/\/+$/, "");
+	let url = cleanText(value || DEFAULT_INTERNAL_BASE_URL);
+	while (url.endsWith("/")) url = url.slice(0, -1);
 	if (!url) return DEFAULT_INTERNAL_BASE_URL;
 	return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
@@ -310,11 +311,29 @@ function resolveInternalBaseUrl(config = {}) {
 	const explicit = cleanText(
 		config.internalBaseUrl || process.env.HUBSOFT_INTERNAL_BASE_URL,
 	);
-	if (explicit) return normalizeBaseUrl(explicit);
-
 	const webBaseUrl = cleanText(
 		config.webBaseUrl || process.env.HUBSOFT_WEB_BASE_URL,
 	);
+	if (explicit) {
+		const normalizedExplicit = normalizeBaseUrl(explicit);
+		try {
+			const explicitUrl = new URL(normalizedExplicit);
+			const webUrl = webBaseUrl ? new URL(normalizeBaseUrl(webBaseUrl)) : null;
+			if (
+				explicitUrl.hostname === "api.hubsoft.com.br" &&
+				webUrl?.hostname &&
+				webUrl.hostname !== "hubsoft.com.br" &&
+				webUrl.hostname.endsWith(".hubsoft.com.br")
+			) {
+				explicitUrl.hostname = `api.${webUrl.hostname}`;
+				return normalizeBaseUrl(explicitUrl.toString());
+			}
+		} catch {
+			return normalizedExplicit;
+		}
+		return normalizedExplicit;
+	}
+
 	if (!webBaseUrl) return DEFAULT_INTERNAL_BASE_URL;
 	try {
 		const url = new URL(normalizeBaseUrl(webBaseUrl));
@@ -1009,7 +1028,8 @@ async function collectPaginated(
 				break;
 			} catch (error) {
 				if (attempt >= PAGE_RETRY_ATTEMPTS || ["SCHEMA_CHANGED", "FAILED_AUTH"].includes(error?.code)) throw error;
-				const backoff = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
+				const jitter = (page * 137 + attempt * 53) % 500;
+				const backoff = 1000 * 2 ** (attempt - 1) + jitter;
 				await onProgress?.({ stage: `Retentando pagina ${page} (${attempt}/${PAGE_RETRY_ATTEMPTS})`, percent: Math.min(45, 15 + page), checkpointPage: page - 1 });
 				await wait(backoff);
 			}
@@ -1569,6 +1589,8 @@ function adaptReportRow(row = {}) {
 	];
 	const telefonesUnicos = uniquePhones(telefones);
 	return {
+		id_cliente: cleanText(extractClientId(row)),
+		id_ordem_servico: cleanText(row.id_ordem_servico || row.ordem_servico?.id_ordem_servico),
 		numero_ordem_servico: cleanText(
 			row.numero_ordem_servico || row.num_os || row.numero_os,
 		),
@@ -3426,14 +3448,12 @@ async function runMapMatchScheduler(rawConfig, config) {
 
 	mapMatchSchedulerRunning = true;
 	mapMatchSchedulerStartedAt = Date.now();
-	const results = [];
 	void (async () => {
 		try {
 			const mapResult = mapDue
 				? await runMapMatchProfileWithRetry(PROFILE.MAPA)
 				: null;
 			if (mapDue) {
-				results.push({ profile: PROFILE.MAPA, result: mapResult });
 				await saveSchedulerState({ autoMapLastAttemptAt: new Date().toISOString() });
 				if ([RUN_STATUS.COMPLETE, RUN_STATUS.VALID_EMPTY_RESULT].includes(mapResult?.status)) {
 					await saveSchedulerState({
@@ -3446,7 +3466,6 @@ async function runMapMatchScheduler(rawConfig, config) {
 				? await runMapMatchProfileWithRetry(PROFILE.MATCH)
 				: null;
 			if (matchDue) {
-				results.push({ profile: PROFILE.MATCH, result: matchResult });
 				await saveSchedulerState({ autoMatchLastAttemptAt: new Date().toISOString() });
 				if ([RUN_STATUS.COMPLETE, RUN_STATUS.VALID_EMPTY_RESULT].includes(matchResult?.status)) {
 					await saveSchedulerState({

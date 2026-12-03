@@ -1,344 +1,99 @@
-﻿import { Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Building2, Calculator, ChevronLeft, ChevronRight, ExternalLink, MapPin, Package, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Spinner from "../../../components/ui/Spinner";
 import { hasPermission } from "../../../constants/roles";
 import { useAuthContext } from "../../../context/AuthContext";
-import { TIPOS_EQUIPAMENTO, useEquipamentos } from "../hooks/useEquipamentos";
-import EquipamentoModal from "./EquipamentoModal";
+import { aplicarEdicaoMassaPatrimonial, buscarCatalogoPatrimonial, buscarInventarioEquipamentos, salvarAliasPatrimonial, salvarOpcaoCatalogoPatrimonial, salvarValorEquipamento, sincronizarInventarioEquipamentos } from "../services/equipamentosService";
 
-const STATUS_BADGE = {
-	"EM USO": "bg-green-50 text-green-700 border-green-200",
-	DISPONIVEL: "bg-blue-50 text-blue-700 border-blue-200",
-	"EM MANUTENCAO": "bg-yellow-50 text-yellow-700 border-yellow-200",
-	EXTRAVIADO: "bg-red-50 text-red-600 border-red-200",
-	DESCARTADO: "bg-gray-100 text-gray-500 border-gray-200",
-};
+const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const integer = new Intl.NumberFormat("pt-BR");
+const CATEGORIES = ["ONT", "ONU", "ROTEADOR", "UNIFI", "ACCESS_POINT", "RADIO_CPE", "SWITCH", "ROUTERBOARD", "CONVERSOR_MIDIA", "FONTE", "SEGURANCA", "TV_BOX", "NAO_IDENTIFICADO"];
+const TECHNOLOGIES = ["AX", "AC", "FAST", "BRIDGE", "NAO_IDENTIFICADO"];
+const label = (value) => String(value || "").replaceAll("_", " ");
 
-const EquipamentosPage = () => {
+function SummaryCard({ icon: Icon, title, value, note }) {
+	return <div className="rounded-lg border bg-white p-4 shadow-sm"><Icon size={18} className="text-blue-600" /><p className="mt-3 text-xs font-semibold uppercase text-gray-500">{title}</p><p className="mt-1 text-2xl font-bold text-gray-950">{value}</p>{note && <p className="mt-1 text-xs text-gray-500">{note}</p>}</div>;
+}
+
+function TechnologyChart({ rows, selected, onSelect }) {
+	const max = Math.max(...rows.map((row) => row.quantity), 1);
+	return <section className="rounded-lg border bg-white p-4 shadow-sm"><div className="mb-4 flex items-center justify-between"><div><h2 className="font-bold text-gray-950">Tecnologia da carteira</h2><p className="text-xs text-gray-500">Clique em uma barra para filtrar.</p></div>{selected && <button type="button" onClick={() => onSelect("")} className="text-xs font-semibold text-blue-600">Limpar</button>}</div><div className="space-y-3">{rows.map((row) => <button key={row.name} type="button" onClick={() => onSelect(row.name === selected ? "" : row.name)} className="block w-full text-left"><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-semibold">{label(row.name)}</span><span>{integer.format(row.quantity)} · {money.format(row.configuredValue || 0)}</span></div><div className="h-3 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${row.name === selected ? "bg-orange-500" : "bg-blue-600"}`} style={{ width: `${Math.max(row.quantity / max * 100, 2)}%` }} /></div></button>)}</div></section>;
+}
+
+function LocationTable({ title, icon: Icon, rows }) {
+	return <section className="overflow-hidden rounded-lg border bg-white shadow-sm"><header className="flex items-center gap-2 border-b p-4"><Icon size={18} className="text-blue-600" /><h2 className="font-bold text-gray-950">{title}</h2></header><div className="max-h-96 overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-3">Local</th><th className="p-3 text-right">Quantidade</th><th className="p-3 text-right">Referência</th><th className="p-3 text-right">Depreciado</th></tr></thead><tbody>{rows.map((row) => <tr key={row.name} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3 text-right">{integer.format(row.quantity)}</td><td className="p-3 text-right">{money.format(row.configuredValue || 0)}</td><td className="p-3 text-right font-semibold">{money.format(row.currentValue || 0)}</td></tr>)}</tbody></table></div></section>;
+}
+
+function ValueModal({ group, catalog, canEdit, onClose, onSaved }) {
+	const [form, setForm] = useState(() => ({ unitValue: "", annualDepreciationPercent: "", residualPercent: "", marketValue: "", marketSourceUrl: "", marketLabel: "", effectiveFrom: new Date().toISOString().slice(0, 10), reason: "", manualCategory: group.type, manualTechnology: group.technology, normalizedModel: group.model, eligibility: group.items.some((item) => item.eligible), ...group.config }));
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState("");
+	const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+	const save = async (event) => { event.preventDefault(); setSaving(true); setError(""); try { await salvarValorEquipamento(group.key, form); await onSaved(); onClose(); } catch (saveError) { setError(saveError?.message || "Não foi possível salvar a configuração."); } finally { setSaving(false); } };
+	return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true"><div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-lg bg-white shadow-2xl"><header className="sticky top-0 z-10 flex items-start justify-between border-b bg-white p-5"><div><div className="flex gap-2 text-xs font-semibold uppercase text-blue-600"><span>{label(group.type)}</span><span>·</span><span>{label(group.technology)}</span></div><h3 className="mt-1 text-lg font-bold text-gray-950">{group.model}</h3><p className="mt-1 text-sm text-gray-500">{integer.format(group.quantity)} equipamento(s) · referência {money.format(group.configuredValue || 0)}</p></div><button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-gray-100" aria-label="Fechar"><X size={20} /></button></header><form onSubmit={save} className="space-y-5 p-5">
+		<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm font-medium">Categoria<select disabled={!canEdit} value={form.manualCategory || ""} onChange={set("manualCategory")} className="input-field mt-1">{(catalog || []).filter((item) => item.type === "CATEGORY" && item.active).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label><label className="text-sm font-medium">Tecnologia<select disabled={!canEdit} value={form.manualTechnology || ""} onChange={set("manualTechnology")} className="input-field mt-1">{(catalog || []).filter((item) => item.type === "TECHNOLOGY" && item.active).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label><label className="text-sm font-medium">Fabricante<input disabled={!canEdit} value={form.manufacturer || ""} onChange={set("manufacturer")} className="input-field mt-1" /></label><label className="text-sm font-medium">Modelo normalizado<input disabled={!canEdit} value={form.normalizedModel || ""} onChange={set("normalizedModel")} className="input-field mt-1" /></label></div>
+		<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm font-medium">Valor individual<input disabled={!canEdit} required type="number" min="0" step="0.01" value={form.unitValue} onChange={set("unitValue")} className="input-field mt-1" /></label><label className="text-sm font-medium">Depreciação anual (%)<input disabled={!canEdit} required type="number" min="0" max="100" step="0.01" value={form.annualDepreciationPercent} onChange={set("annualDepreciationPercent")} className="input-field mt-1" /></label><label className="text-sm font-medium">Residual mínimo (%)<input disabled={!canEdit} required type="number" min="0" max="100" step="0.01" value={form.residualPercent} onChange={set("residualPercent")} className="input-field mt-1" /></label><label className="text-sm font-medium">Vigência<input disabled={!canEdit} required type="date" value={String(form.effectiveFrom || "").slice(0, 10)} onChange={set("effectiveFrom")} className="input-field mt-1" /></label></div>
+		<div className="grid gap-4 sm:grid-cols-3"><label className="text-sm font-medium">Padrão Wi-Fi<input disabled={!canEdit} value={form.wifiStandard || ""} onChange={set("wifiStandard")} placeholder="Ex.: Wi-Fi 6" className="input-field mt-1" /></label><label className="text-sm font-medium">Ethernet<input disabled={!canEdit} value={form.ethernetCapacity || ""} onChange={set("ethernetCapacity")} placeholder="Ex.: Gigabit" className="input-field mt-1" /></label><label className="text-sm font-medium">Tecnologia óptica<input disabled={!canEdit} value={form.opticalTechnology || ""} onChange={set("opticalTechnology")} placeholder="Ex.: GPON" className="input-field mt-1" /></label></div><label className="flex items-center gap-2 text-sm font-medium"><input disabled={!canEdit} type="checkbox" checked={Boolean(form.eligibility)} onChange={(event) => setForm((current) => ({ ...current, eligibility: event.target.checked }))} /> Contabilizar como patrimônio recuperável</label>
+		<div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Valor de mercado<input disabled={!canEdit} type="number" min="0" step="0.01" value={form.marketValue} onChange={set("marketValue")} className="input-field mt-1" /></label><label className="text-sm font-medium">Descrição da referência<input disabled={!canEdit} value={form.marketLabel} onChange={set("marketLabel")} className="input-field mt-1" /></label></div><label className="block text-sm font-medium">Fonte de mercado<input disabled={!canEdit} type="url" value={form.marketSourceUrl} onChange={set("marketSourceUrl")} className="input-field mt-1" /></label>{form.marketSourceUrl && <a href={form.marketSourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600"><ExternalLink size={15} /> Consultar fonte</a>}<label className="block text-sm font-medium">Motivo da alteração<input disabled={!canEdit} value={form.reason} onChange={set("reason")} placeholder="Ex.: atualização do valor de referência" className="input-field mt-1" /></label>
+		<div className="rounded-lg border bg-gray-50 p-4 text-sm text-gray-600"><strong className="text-gray-950">Cálculo:</strong> depreciação linear mensal, limitada ao residual mínimo. Sem data confiável, o valor de referência é exibido, mas não entra como valor depreciado confirmado.</div>
+		<div><h4 className="mb-2 text-sm font-bold">Itens deste modelo</h4><div className="max-h-64 overflow-auto rounded-lg border"><table className="w-full text-sm"><thead className="sticky top-0 bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-3">Cliente</th><th className="p-3">Local</th><th className="p-3">Idade</th><th className="p-3 text-right">Referência</th><th className="p-3 text-right">Depreciado</th></tr></thead><tbody>{group.items.map((item) => <tr key={item.id} className="border-t"><td className="p-3"><a href={`/estoque/equipamentos/cliente/${encodeURIComponent(item.clientId || item.clientCode)}`} className="font-bold text-blue-700 hover:underline">{item.clientName || item.clientCode}</a><div className="text-xs text-gray-500">{item.mac || item.serial || "Sem identificador"}</div></td><td className="p-3">{item.city}<div className="text-xs text-gray-500">{item.regional}</div></td><td className="p-3">{item.entryDate ? new Date(item.entryDate).toLocaleDateString("pt-BR") : "Não identificada"}</td><td className="p-3 text-right">{money.format(item.unitValue || 0)}</td><td className="p-3 text-right font-semibold">{item.currentValue === null ? "Pendente" : money.format(item.currentValue || 0)}</td></tr>)}</tbody></table></div></div>{error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}{canEdit && <button disabled={saving} className="btn-primary w-full" type="submit">{saving ? "Salvando..." : "Salvar e recalcular patrimônio"}</button>}</form></div></div>;
+}
+
+function CatalogSettingsModal({ models, onClose, onSaved }) {
+	const [items, setItems] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState("");
+	const [draft, setDraft] = useState({ type: "TECHNOLOGY", code: "", label: "", unitValue: 0, annualDepreciationPercent: 0, residualPercent: 0, eligible: false, active: true });
+	const [alias, setAlias] = useState({ alias: "", modelKey: "" });
+	const [bulk, setBulk] = useState({ technology: "", category: "", unitValue: "", annualDepreciationPercent: "", residualPercent: "", onlyUnknown: false, onlyWithoutValue: false, reason: "" });
+	const [preview, setPreview] = useState(null);
+	const loadCatalog = useCallback(() => buscarCatalogoPatrimonial().then((result) => setItems(result.items || [])).finally(() => setLoading(false)), []);
+	useEffect(() => { const timer = setTimeout(() => { void loadCatalog(); }, 0); return () => clearTimeout(timer); }, [loadCatalog]);
+	const update = (index, field, value) => setItems((current) => current.map((item, position) => position === index ? { ...item, [field]: value } : item));
+	const save = async (item) => { setError(""); try { await salvarOpcaoCatalogoPatrimonial(item.type, item.code, item); await loadCatalog(); await onSaved(); } catch (failure) { setError(failure?.message || "Nao foi possivel salvar o catalogo."); } };
+	const create = async (event) => {
+		event.preventDefault();
+		if (!draft.code || !draft.label) return;
+		await save(draft);
+		setDraft((current) => ({ ...current, code: "", label: "" }));
+	};
+	const bulkPayload = (apply = false) => ({ ...bulk, unitValue: bulk.unitValue === "" ? undefined : Number(bulk.unitValue), annualDepreciationPercent: bulk.annualDepreciationPercent === "" ? undefined : Number(bulk.annualDepreciationPercent), residualPercent: bulk.residualPercent === "" ? undefined : Number(bulk.residualPercent), preview: !apply });
+	const previewBulk = async () => { setError(""); try { setPreview(await aplicarEdicaoMassaPatrimonial(bulkPayload(false))); } catch (failure) { setError(failure?.message || "Nao foi possivel calcular a previa."); } };
+	const applyBulk = async () => { setError(""); try { await aplicarEdicaoMassaPatrimonial(bulkPayload(true)); setPreview(null); await onSaved(); } catch (failure) { setError(failure?.message || "Nao foi possivel aplicar a edicao."); } };
+	const createAlias = async (event) => { event.preventDefault(); try { await salvarAliasPatrimonial(alias); setAlias({ alias: "", modelKey: "" }); await onSaved(); } catch (failure) { setError(failure?.message || "Nao foi possivel salvar o alias."); } };
+	return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true"><div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-lg bg-white shadow-2xl"><header className="sticky top-0 z-10 flex items-start justify-between border-b bg-white p-5"><div><p className="text-xs font-semibold uppercase tracking-widest text-blue-600">Administração patrimonial</p><h3 className="mt-1 text-xl font-bold">Tecnologias, categorias e padrões</h3><p className="text-sm text-gray-500">A hierarquia aplicada é modelo, tecnologia e categoria. Alterações recalculam a carteira sem modificar recuperações históricas.</p></div><button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-gray-100" aria-label="Fechar"><X size={20} /></button></header><div className="space-y-6 p-5">{loading ? <Spinner /> : <><form onSubmit={create} className="grid gap-3 rounded-lg border bg-gray-50 p-4 md:grid-cols-[160px_180px_1fr_auto]"><select className="input-field" value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })}><option value="TECHNOLOGY">Tecnologia</option><option value="CATEGORY">Categoria</option></select><input className="input-field" value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_") })} placeholder="CODIGO" /><input className="input-field" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} placeholder="Nome exibido" /><button type="submit" className="btn-primary inline-flex items-center justify-center gap-2"><Plus size={16} /> Criar</button></form>{["TECHNOLOGY", "CATEGORY"].map((type) => <section key={type}><h4 className="mb-2 font-bold">{type === "TECHNOLOGY" ? "Tecnologias" : "Categorias"}</h4><div className="overflow-x-auto rounded-lg border"><table className="w-full min-w-[850px] text-sm"><thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-3">Código</th><th className="p-3">Nome</th><th className="p-3">Valor padrão</th><th className="p-3">Depreciação</th><th className="p-3">Residual</th><th className="p-3">Elegível</th><th className="p-3"></th></tr></thead><tbody>{items.map((item, index) => item.type === type && <tr key={`${type}:${item.code}`} className="border-t"><td className="p-3 font-mono text-xs">{item.code}</td><td className="p-2"><input className="input-field" value={item.label} onChange={(event) => update(index, "label", event.target.value)} /></td><td className="p-2"><input className="input-field" type="number" min="0" step="0.01" value={item.unitValue} onChange={(event) => update(index, "unitValue", event.target.value)} /></td><td className="p-2"><input className="input-field" type="number" min="0" max="100" step="0.01" value={item.annualDepreciationPercent} onChange={(event) => update(index, "annualDepreciationPercent", event.target.value)} /></td><td className="p-2"><input className="input-field" type="number" min="0" max="100" step="0.01" value={item.residualPercent} onChange={(event) => update(index, "residualPercent", event.target.value)} /></td><td className="p-3 text-center"><input type="checkbox" checked={Boolean(item.eligible)} disabled={type !== "CATEGORY"} onChange={(event) => update(index, "eligible", event.target.checked)} /></td><td className="p-2"><button type="button" onClick={() => save(item)} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white"><Save size={15} /> Salvar</button></td></tr>)}</tbody></table></div></section>)}<section className="rounded-lg border p-4"><h4 className="font-bold">Associar alias de modelo</h4><form onSubmit={createAlias} className="mt-3 grid gap-3 md:grid-cols-[1fr_1.5fr_auto]"><input className="input-field" value={alias.alias} onChange={(event)=>setAlias({...alias,alias:event.target.value})} placeholder="Nome alternativo encontrado"/><select className="input-field" value={alias.modelKey} onChange={(event)=>setAlias({...alias,modelKey:event.target.value})}><option value="">Modelo de destino</option>{(models||[]).map((model)=><option key={model.key} value={model.key}>{model.model}</option>)}</select><button type="submit" className="btn-primary">Associar</button></form></section><section className="rounded-lg border p-4"><h4 className="font-bold">Edição em massa</h4><p className="text-xs text-gray-500">Calcule a prévia antes de aplicar. Personalizações fora do filtro são preservadas.</p><div className="mt-3 grid gap-3 md:grid-cols-3"><select className="input-field" value={bulk.technology} onChange={(event)=>setBulk({...bulk,technology:event.target.value})}><option value="">Todas as tecnologias</option>{items.filter((item)=>item.type==="TECHNOLOGY").map((item)=><option key={item.code} value={item.code}>{item.label}</option>)}</select><select className="input-field" value={bulk.category} onChange={(event)=>setBulk({...bulk,category:event.target.value})}><option value="">Todas as categorias</option>{items.filter((item)=>item.type==="CATEGORY").map((item)=><option key={item.code} value={item.code}>{item.label}</option>)}</select><input className="input-field" type="number" min="0" step="0.01" value={bulk.unitValue} onChange={(event)=>setBulk({...bulk,unitValue:event.target.value})} placeholder="Novo valor unitário"/><input className="input-field" type="number" min="0" max="100" step="0.01" value={bulk.annualDepreciationPercent} onChange={(event)=>setBulk({...bulk,annualDepreciationPercent:event.target.value})} placeholder="Depreciação anual %"/><input className="input-field" type="number" min="0" max="100" step="0.01" value={bulk.residualPercent} onChange={(event)=>setBulk({...bulk,residualPercent:event.target.value})} placeholder="Residual %"/><input className="input-field" value={bulk.reason} onChange={(event)=>setBulk({...bulk,reason:event.target.value})} placeholder="Motivo da alteração"/></div><div className="mt-3 flex flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={bulk.onlyUnknown} onChange={(event)=>setBulk({...bulk,onlyUnknown:event.target.checked})}/> Somente não identificados</label><label className="flex items-center gap-2"><input type="checkbox" checked={bulk.onlyWithoutValue} onChange={(event)=>setBulk({...bulk,onlyWithoutValue:event.target.checked})}/> Somente sem valor</label></div>{preview&&<div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm"><strong>{integer.format(preview.models)} modelo(s) · {integer.format(preview.equipment)} equipamento(s)</strong><div>Antes: {money.format(preview.previousValue||0)} · Depois: {money.format(preview.projectedValue||0)} · Diferença: {money.format(preview.difference||0)}</div></div>}<div className="mt-3 flex justify-end gap-2"><button type="button" onClick={previewBulk} className="rounded-lg border px-4 py-2 font-semibold">Calcular prévia</button><button type="button" onClick={applyBulk} disabled={!preview} className="btn-primary disabled:opacity-40">Aplicar alteração</button></div></section></>}{error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}</div></div></div>;
+}
+
+export default function EquipamentosPage() {
 	const { currentUser } = useAuthContext();
-	const { equipamentos, loading, carregar, criar, atualizar, excluir } =
-		useEquipamentos();
-
-	const [modal, setModal] = useState(null);
-	const [busca, setBusca] = useState("");
-	const [filtroTipo, setFiltroTipo] = useState("");
-	const [filtroStatus, setFiltroStatus] = useState("");
-	const [confirmarExcluir, setConfirmarExcluir] = useState(null);
-
-	const podeEditar = hasPermission(currentUser, "manage_equipamentos");
-
-	const lista = useMemo(
-		() =>
-			equipamentos.filter((e) => {
-				const q = busca.toLowerCase();
-				const matchBusca =
-					!busca ||
-					e.modelo?.toLowerCase().includes(q) ||
-					e.patrimonio?.toString().includes(q) ||
-					e.responsavel?.toLowerCase().includes(q);
-				const matchTipo = !filtroTipo || e.tipo === filtroTipo;
-				const matchStatus = !filtroStatus || e.status === filtroStatus;
-				return matchBusca && matchTipo && matchStatus;
-			}),
-		[equipamentos, busca, filtroTipo, filtroStatus],
-	);
-
-	const resumo = useMemo(() => {
-		const r = { "EM USO": 0, DISPONIVEL: 0, "EM MANUTENCAO": 0, EXTRAVIADO: 0 };
-		equipamentos.forEach((e) => {
-			if (r[e.status] !== undefined) r[e.status]++;
-		});
-		return r;
-	}, [equipamentos]);
-
-	const handleSalvar = async (dados) => {
-		if (dados.id) {
-			const { id, ...rest } = dados;
-			await atualizar(id, rest);
-		} else {
-			await criar(dados);
-		}
-	};
-
-	const handleExcluir = async (id) => {
-		await excluir(id);
-		setConfirmarExcluir(null);
-	};
-
+	const [data, setData] = useState(null);
+	const [loading, setLoading] = useState(true);
+	const [syncing, setSyncing] = useState(false);
+	const [selected, setSelected] = useState(null);
+	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [catalog, setCatalog] = useState([]);
+	const [filters, setFilters] = useState({ search: "", category: "", technology: "", includeComplementary: false, page: 1, pageSize: 12 });
+	const canEdit = hasPermission(currentUser, "estoque.equipamentos.manage") || hasPermission(currentUser, "manage_equipamentos");
+	const load = useCallback(async () => { const next = await buscarInventarioEquipamentos(filters); setData(next); setLoading(false); return next; }, [filters]);
+	const loadCatalog = useCallback(async () => { const next = await buscarCatalogoPatrimonial(); setCatalog(next.items || []); return next; }, []);
+	useEffect(() => { const timer = setTimeout(() => { void load(); }, 250); return () => clearTimeout(timer); }, [load]);
+	useEffect(() => { const timer = setTimeout(() => { void loadCatalog(); }, 0); return () => clearTimeout(timer); }, [loadCatalog]);
+	useEffect(() => {
+		if (!syncing) return undefined;
+		const timer = setInterval(async () => {
+			const next = await load();
+			if (next.sync?.state !== "RUNNING") setSyncing(false);
+		}, 4000);
+		return () => clearInterval(timer);
+	}, [load, syncing]);
+	const updateFilter = (field, value) => setFilters((current) => ({ ...current, [field]: value, page: field === "page" ? value : 1 }));
+	const sync = async () => { setSyncing(true); await sincronizarInventarioEquipamentos(); };
+	const coverage = useMemo(() => { const items = data?.filteredItems || 0; const unknown = data?.technologies?.find((row) => row.name === "NAO_IDENTIFICADO")?.quantity || 0; return items ? Math.round((items - unknown) / items * 100) : 0; }, [data]);
 	if (loading) return <Spinner fullScreen />;
-
-	return (
-		<div className="space-y-5">
-			{/* Header */}
-			<div className="flex items-center justify-between flex-wrap gap-3">
-				<div className="flex items-center gap-2">
-					<div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center">
-						<Package size={18} className="text-blue-600" />
-					</div>
-					<div>
-						<h2 className="text-lg font-bold text-gray-900">Equipamentos</h2>
-						<p className="text-xs text-gray-400">
-							{equipamentos.length} equipamento(s) cadastrado(s)
-						</p>
-					</div>
-				</div>
-				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						onClick={carregar}
-						className="p-2 rounded-xl border border-gray-200 text-gray-400 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition-colors"
-					>
-						<RefreshCw size={16} />
-					</button>
-					{podeEditar && (
-						<button
-							type="button"
-							onClick={() => setModal("novo")}
-							className="btn-primary flex items-center gap-2"
-						>
-							<Plus size={16} /> Novo Equipamento
-						</button>
-					)}
-				</div>
-			</div>
-
-			{/* Cards resumo */}
-			<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-				{[
-					{
-						label: "Em Uso",
-						key: "EM USO",
-						bg: "bg-green-50  border-green-100",
-						text: "text-green-700",
-					},
-					{
-						label: "Disponivel",
-						key: "DISPONIVEL",
-						bg: "bg-blue-50   border-blue-100",
-						text: "text-blue-700",
-					},
-					{
-						label: "Manutencao",
-						key: "EM MANUTENCAO",
-						bg: "bg-yellow-50 border-yellow-100",
-						text: "text-yellow-700",
-					},
-					{
-						label: "Extraviado",
-						key: "EXTRAVIADO",
-						bg: "bg-red-50    border-red-100",
-						text: "text-red-600",
-					},
-				].map(({ label, key, bg, text }) => (
-					<div key={key} className={`rounded-2xl border p-4 text-center ${bg}`}>
-						<p className={`text-2xl font-extrabold ${text}`}>{resumo[key]}</p>
-						<p className={`text-xs font-medium mt-0.5 ${text} opacity-80`}>
-							{label}
-						</p>
-					</div>
-				))}
-			</div>
-
-			{/* Filtros */}
-			<div className="flex flex-wrap gap-3">
-				<div className="relative flex-1 min-w-[200px]">
-					<Search
-						size={14}
-						className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
-					/>
-					<input
-						type="text"
-						value={busca}
-						onChange={(e) => setBusca(e.target.value)}
-						placeholder="Buscar modelo, patrimonio ou responsavel..."
-						className="input-field pl-9"
-					/>
-				</div>
-				<select
-					value={filtroTipo}
-					onChange={(e) => setFiltroTipo(e.target.value)}
-					className="input-field w-auto"
-				>
-					<option value="">Todos os tipos</option>
-					{TIPOS_EQUIPAMENTO.map((t) => (
-						<option key={t} value={t}>
-							{t}
-						</option>
-					))}
-				</select>
-				<select
-					value={filtroStatus}
-					onChange={(e) => setFiltroStatus(e.target.value)}
-					className="input-field w-auto"
-				>
-					<option value="">Todos os status</option>
-					<option value="EM USO">Em Uso</option>
-					<option value="DISPONIVEL">Disponivel</option>
-					<option value="EM MANUTENCAO">Em Manutencao</option>
-					<option value="EXTRAVIADO">Extraviado</option>
-					<option value="DESCARTADO">Descartado</option>
-				</select>
-			</div>
-
-			{/* Tabela */}
-			<div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-				<div className="overflow-x-auto">
-					<table className="w-full text-sm">
-						<thead>
-							<tr className="border-b border-gray-100 bg-gray-50">
-								{[
-									"Tipo",
-									"Modelo",
-									"Patrimonio",
-									"Responsavel",
-									"Status",
-									"Observacao",
-									...(podeEditar ? ["Acoes"] : []),
-								].map((h) => (
-									<th
-										key={h}
-										className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide"
-									>
-										{h}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{lista.length === 0 ? (
-								<tr>
-									<td
-										colSpan={podeEditar ? 7 : 6}
-										className="px-5 py-12 text-center"
-									>
-										<Package size={28} className="text-gray-200 mx-auto mb-2" />
-										<p className="text-sm text-gray-400">
-											Nenhum equipamento encontrado.
-										</p>
-									</td>
-								</tr>
-							) : (
-								lista.map((eq) => (
-									<tr
-										key={eq.id}
-										className="border-b border-gray-50 last:border-0 hover:bg-gray-50 transition-colors"
-									>
-										<td className="px-5 py-3">
-											<span className="text-xs font-semibold px-2.5 py-1 bg-gray-100 text-gray-600 rounded-lg border border-gray-200">
-												{eq.tipo}
-											</span>
-										</td>
-										<td className="px-5 py-3 font-semibold text-gray-800">
-											{eq.modelo}
-										</td>
-										<td className="px-5 py-3 font-mono text-xs text-gray-500">
-											{eq.patrimonio || "—"}
-										</td>
-										<td className="px-5 py-3">
-											{eq.responsavel ? (
-												<div className="flex items-center gap-2">
-													<div className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center shrink-0">
-														<span className="text-white text-[9px] font-bold">
-															{eq.responsavel.charAt(0).toUpperCase()}
-														</span>
-													</div>
-													<span className="text-sm text-gray-700">
-														{eq.responsavel}
-													</span>
-												</div>
-											) : (
-												<span className="text-gray-400 text-xs">—</span>
-											)}
-										</td>
-										<td className="px-5 py-3">
-											<span
-												className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${STATUS_BADGE[eq.status] ?? "bg-gray-100 text-gray-500 border-gray-200"}`}
-											>
-												{eq.status}
-											</span>
-										</td>
-										<td className="px-5 py-3 text-xs text-gray-400 italic max-w-[180px] truncate">
-											{eq.observacao || "—"}
-										</td>
-										{podeEditar && (
-											<td className="px-5 py-3">
-												<div className="flex items-center gap-1">
-													<button
-														type="button"
-														onClick={() => setModal(eq)}
-														className="p-1.5 rounded-lg text-gray-400 hover:bg-orange-50 hover:text-orange-500 transition-colors"
-													>
-														<Pencil size={14} />
-													</button>
-													<button
-														type="button"
-														onClick={() => setConfirmarExcluir(eq)}
-														className="p-1.5 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors"
-													>
-														<Trash2 size={14} />
-													</button>
-												</div>
-											</td>
-										)}
-									</tr>
-								))
-							)}
-						</tbody>
-					</table>
-				</div>
-				{lista.length > 0 && (
-					<div className="px-5 py-2.5 border-t border-gray-100 bg-gray-50/50 text-xs text-gray-400">
-						{lista.length} resultado(s) de {equipamentos.length} total
-					</div>
-				)}
-			</div>
-
-			{/* Modal novo/editar */}
-			{modal && (
-				<EquipamentoModal
-					equipamento={modal === "novo" ? null : modal}
-					onSalvar={handleSalvar}
-					onClose={() => setModal(null)}
-				/>
-			)}
-
-			{/* Modal exclusao */}
-			{confirmarExcluir && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm px-4">
-					<div className="bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 w-full max-w-sm">
-						<div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4">
-							<Trash2 size={18} className="text-red-500" />
-						</div>
-						<h3 className="text-base font-bold text-gray-900 text-center mb-1">
-							Excluir equipamento?
-						</h3>
-						<p className="text-sm text-gray-500 text-center mb-6">
-							<span className="font-semibold text-gray-700">
-								{confirmarExcluir.modelo}
-							</span>{" "}
-							sera removido permanentemente.
-						</p>
-						<div className="flex gap-3">
-							<button
-								type="button"
-								onClick={() => setConfirmarExcluir(null)}
-								className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
-							>
-								Cancelar
-							</button>
-							<button
-								type="button"
-								onClick={() => handleExcluir(confirmarExcluir.id)}
-								className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-500 hover:bg-red-600 transition-colors"
-							>
-								Excluir
-							</button>
-						</div>
-					</div>
-				</div>
-			)}
-		</div>
-	);
-};
-
-export default EquipamentosPage;
+	const pagination = data?.pagination || { page: 1, totalPages: 1, totalGroups: 0 };
+	return <div className="space-y-6"><header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-blue-600">Gestão patrimonial</p><div className="mt-1 flex items-center gap-2"><Package className="text-blue-600" /><h1 className="text-2xl font-bold">Central de patrimônio</h1></div><p className="mt-1 text-sm text-gray-500">Equipamentos recuperáveis vinculados aos clientes com O.S. aberta.</p></div>{canEdit && <div className="flex flex-col gap-2"><button type="button" onClick={sync} disabled={syncing || data?.sync?.state === "RUNNING"} className="btn-primary inline-flex items-center justify-center gap-2"><RefreshCw size={16} className={syncing ? "animate-spin" : ""} />{syncing ? "Sincronizando..." : "Sincronizar HubSoft"}</button><button type="button" onClick={() => setSettingsOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><Settings size={16} /> Configurações</button></div>}</header>
+		{data?.sync?.state === "RUNNING" && <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Lendo clientes: {integer.format(data.sync.processed || 0)} de {integer.format(data.sync.totalClients || 0)}. O último patrimônio íntegro permanece disponível.</div>}
+		{data?.incremental?.pendingClients > 0 && !data?.incremental?.externalFetchEnabled && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Snapshot preservado.</strong> {integer.format(data.incremental.pendingClients)} novo(s) cliente/serviço aguardam a API HubSoft da homologação. A conciliação local continua ativa sem recorrer a uma varredura pesada.</div>}
+		<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-7"><SummaryCard icon={Package} title="Equipamentos principais" value={integer.format(data?.filteredItems || 0)} note={`${integer.format(data?.excludedItems || 0)} insumo(s) fora dos indicadores`} /><SummaryCard icon={Calculator} title="Modelos encontrados" value={integer.format(pagination.totalGroups)} /><SummaryCard icon={Building2} title="Valor de referência" value={money.format(data?.filteredConfiguredValue || 0)} note="Carteira filtrada" /><SummaryCard icon={Calculator} title="Valor depreciado" value={money.format(data?.filteredCurrentValue || 0)} note="Somente idade identificada" /><SummaryCard icon={ShieldCheck} title="Entregas no painel" value={integer.format(data?.deliveries?.panelTotal || 0)} note={`${integer.format(data?.deliveries?.technicalTotal || 0)} técnicas · ${integer.format(data?.deliveries?.storeTotal || 0)} loja`} /><SummaryCard icon={ShieldCheck} title="Custódia identificada" value={integer.format(data?.recovered?.total || 0)} note={`${integer.format(data?.recovered?.storeTotal || 0)} estoque · ${integer.format(data?.recovered?.technicianTotal || 0)} técnico`} /><SummaryCard icon={ShieldCheck} title="Cobertura tecnológica" value={`${coverage}%`} note="AX, AC, FAST ou Bridge" /></div>
+		<section className="rounded-lg border bg-white p-4 shadow-sm"><div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_repeat(3,minmax(150px,220px))]"><label className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" /><input value={filters.search} onChange={(event) => updateFilter("search", event.target.value)} placeholder="Buscar modelo, categoria ou tecnologia..." className="input-field pl-10" /></label><select value={filters.category} onChange={(event) => updateFilter("category", event.target.value)} className="input-field"><option value="">Todas as categorias</option>{CATEGORIES.map((category) => <option key={category} value={category}>{label(category)}</option>)}</select><select value={filters.technology} onChange={(event) => updateFilter("technology", event.target.value)} className="input-field"><option value="">Todas as tecnologias</option>{TECHNOLOGIES.map((technology) => <option key={technology} value={technology}>{label(technology)}</option>)}</select><label className="flex items-center gap-2 rounded-lg border px-3 text-sm font-medium"><input type="checkbox" checked={filters.includeComplementary} onChange={(event) => updateFilter("includeComplementary", event.target.checked)} /> Incluir complementares</label></div></section>
+		<div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(340px,.6fr)]"><section><div className="mb-3 flex items-end justify-between"><div><h2 className="text-lg font-bold">Modelos da carteira</h2><p className="text-sm text-gray-500">{integer.format(pagination.totalGroups)} modelo(s) no filtro atual.</p></div><select value={filters.pageSize} onChange={(event) => updateFilter("pageSize", Number(event.target.value))} className="input-field w-auto"><option value="12">12 por página</option><option value="24">24 por página</option><option value="48">48 por página</option></select></div><div className="grid gap-3 md:grid-cols-2">{(data?.groups || []).map((group) => <button key={group.key} type="button" onClick={() => setSelected(group)} className="rounded-lg border bg-white p-4 text-left shadow-sm transition hover:border-blue-300"><div className="flex justify-between gap-3"><div><div className="flex gap-2 text-xs font-semibold uppercase text-blue-600"><span>{label(group.type)}</span><span>·</span><span>{label(group.technology)}</span></div><p className="mt-1 line-clamp-2 font-bold text-gray-950">{group.model}</p></div><strong className="text-xl">{integer.format(group.quantity)}</strong></div><div className="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm"><div><span className="block text-xs text-gray-500">Referência</span><strong>{money.format(group.configuredValue || 0)}</strong></div><div><span className="block text-xs text-gray-500">Depreciado</span><strong>{money.format(group.currentValue || 0)}</strong></div></div></button>)}</div>{!(data?.groups || []).length && <div className="rounded-lg border border-dashed p-8 text-center text-sm text-gray-500">Nenhum modelo encontrado para os filtros selecionados.</div>}<div className="mt-4 flex items-center justify-between"><span className="text-sm text-gray-500">Página {pagination.page} de {pagination.totalPages}</span><div className="flex gap-2"><button type="button" disabled={pagination.page <= 1} onClick={() => updateFilter("page", pagination.page - 1)} className="rounded-lg border p-2 disabled:opacity-40" aria-label="Página anterior"><ChevronLeft size={18} /></button><button type="button" disabled={pagination.page >= pagination.totalPages} onClick={() => updateFilter("page", pagination.page + 1)} className="rounded-lg border p-2 disabled:opacity-40" aria-label="Próxima página"><ChevronRight size={18} /></button></div></div></section><TechnologyChart rows={data?.technologies || []} selected={filters.technology} onSelect={(value) => updateFilter("technology", value)} /></div>
+		<div className="grid gap-5 xl:grid-cols-2"><LocationTable title="Patrimônio por regional" icon={Building2} rows={data?.regionals || []} /><LocationTable title="Patrimônio por cidade" icon={MapPin} rows={data?.cities || []} /></div>{data?.updatedAt && <p className="text-right text-xs text-gray-500">Última carga íntegra: {new Date(data.updatedAt).toLocaleString("pt-BR")}</p>}{selected && <ValueModal group={selected} catalog={catalog} canEdit={canEdit} onClose={() => setSelected(null)} onSaved={load} />}{settingsOpen && <CatalogSettingsModal models={data?.groups || []} onClose={() => setSettingsOpen(false)} onSaved={async () => { await Promise.all([load(), loadCatalog()]); }} />}</div>;
+}
