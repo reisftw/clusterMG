@@ -124,6 +124,13 @@ test("aceita qualquer O.S de retirada aberta, não só IDs previamente configura
 	assert.equal(__testables.classifyOrder(order, config), "ELIGIBLE");
 });
 
+test("consulta tipos configurados como Cancelamento Loja além dos tipos de retirada", () => {
+	const configs = [{ source_types: [{ id: 5, name: "CANCELAMENTO LOJA" }] }];
+	assert.equal(__testables.isConfiguredSourceType({ id_tipo_ordem_servico: 5, descricao: "CANCELAMENTO LOJA" }, configs), true);
+	assert.equal(__testables.isConfiguredSourceType({ id_tipo_ordem_servico: 12, descricao: "RETIRADA FTTH" }, configs), true);
+	assert.equal(__testables.isConfiguredSourceType({ id_tipo_ordem_servico: 99, descricao: "INSTALAÇÃO" }, configs), false);
+});
+
 async function operationResult(orderResponses, configOverride = config) {
 	const originalQuery = db.query;
 	const originalRequest = hubsoft.automationRequest;
