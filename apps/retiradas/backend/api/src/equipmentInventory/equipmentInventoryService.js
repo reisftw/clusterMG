@@ -1429,14 +1429,30 @@ async function computeAnalytics() {
 		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
 		recoveredSummary(), queueSummary(), deliveryControl(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
 			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
-		db.query(`select
-			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo'))::int week_quantity,
-			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo')), 0)::numeric week_value,
-			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo'))::int month_quantity,
-			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo')), 0)::numeric month_value,
-			count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo'))::int year_quantity,
-			coalesce(sum(coalesce(nullif(depreciated_value, 0), nullif(reference_value, 0), 0)) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo')), 0)::numeric year_value
-			from patrimonial_asset_events where event_type='RECOVERED_STORE'`),
+		db.query(`with recovered as (
+			select closed_at occurred_at,
+				case when equipment_type in ('FAST','AC','AX') then coalesce(equipment_unit_value,0) else 0 end value
+			from equipment_recovery_snapshots
+			union all
+			select source_date occurred_at,
+				case raw_excerpt->>'equipment_type' when 'FAST' then 105 when 'AC' then 150 when 'AX' then 210 else 0 end value
+			from hubsoft_sync_records where profile='LOJA' and active=true
+		), periods as (
+			select
+				count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo'))::int week_quantity,
+				coalesce(sum(value) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('week', now() at time zone 'America/Sao_Paulo')),0)::numeric week_value,
+				count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo'))::int month_quantity,
+				coalesce(sum(value) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('month', now() at time zone 'America/Sao_Paulo')),0)::numeric month_value,
+				count(*) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo'))::int year_quantity,
+				coalesce(sum(value) filter (where (occurred_at at time zone 'America/Sao_Paulo') >= date_trunc('year', now() at time zone 'America/Sao_Paulo')),0)::numeric year_value
+			from recovered
+		)
+		select periods.*,
+			coalesce((select coalesce((data->>'totalOS')::int,0)+coalesce((data->'onnet'->>'totalOS')::int,0)
+				from app_documents where collection_path='dashboard'
+				and document_id=(array['Janeiro','Fevereiro','Marco','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'])[extract(month from now() at time zone 'America/Sao_Paulo')::int]
+				limit 1), periods.month_quantity)::int month_quantity
+		from periods`),
 	]);
 	const normalizeRows = (result) => result.rows.map((row) => ({ ...row, referenceValue:number(row.reference_value), currentValue:number(row.current_value) }));
 	const summaryRow = summaryResult.rows[0] || {};
