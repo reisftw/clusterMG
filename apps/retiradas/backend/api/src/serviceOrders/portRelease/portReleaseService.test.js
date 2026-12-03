@@ -110,6 +110,13 @@ test("consulta o período completo do dia no fuso de São Paulo", () => {
 	assert.equal(__testables.hubsoftDayRange("2026-11-27T00:00:00.000Z", true), "2026-11-27T23:59:59.999-03:00");
 });
 
+test("consulta os dias das O.S. conhecidas com margem de fuso e inclui hoje", () => {
+	assert.deepEqual(
+		__testables.orderLookupDays([{ day: "2026-11-30" }], "2026-12-03"),
+		["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-03"],
+	);
+});
+
 test("aceita qualquer O.S de retirada aberta, não só IDs previamente configurados", () => {
 	const order = { tipo_ordem_servico: { id_tipo_ordem_servico: 777, descricao: "RETIRADA ESPECIAL" }, status: "pendente" };
 	assert.equal(__testables.isWithdrawalType(order), true);

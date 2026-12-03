@@ -349,6 +349,20 @@ async function queryDay(session, day, types, statuses) {
 	return rows;
 }
 
+function orderLookupDays(candidates = [], today = saoPauloDay()) {
+	const days = new Set([today]);
+	for (const candidate of candidates) {
+		const day = clean(candidate.day);
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+		for (const offset of [-1, 0, 1]) {
+			const date = new Date(`${day}T12:00:00Z`);
+			date.setUTCDate(date.getUTCDate() + offset);
+			days.add(date.toISOString().slice(0, 10));
+		}
+	}
+	return [...days].sort();
+}
+
 function hubsoftDayRange(value, endOfDay = false) {
 	const day = value instanceof Date ? value.toISOString().slice(0, 10) : clean(value).slice(0, 10);
 	return `${day}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}-03:00`;
@@ -424,41 +438,25 @@ async function queryFinalizedAttendances(session, scan, metadata) {
 	return customers;
 }
 
-async function queryOpenOrders(session, configs, metadata, scan) {
+async function queryOpenOrders(session, configs, metadata, scan, customers) {
 	const types = (metadata.tipos_ordem_servico || []).filter(isWithdrawalType);
 	const statuses = [...new Set(configs.flatMap((item) => item.open_statuses || []))];
-	const rows = [];
-	let page = 1;
-	let lastPage = 1;
-	const startDate = clean(process.env.PORT_RELEASE_ORDER_LOOKBACK_START || "2020-01-01");
-	do {
+	const customerCodes = [...customers.keys()]
+		.filter((key) => key.startsWith("code:"))
+		.map((key) => key.slice(5));
+	const candidates = customerCodes.length ? await localCandidates(customerCodes) : [];
+	const days = orderLookupDays(candidates);
+	const byId = new Map();
+	for (const [index, day] of days.entries()) {
 		await assertScanActive(scan.id);
-		const payload = await hubsoftSyncProfiles.automationRequest(
-			session,
-			`/api/v1/ordem_servico/consultar/paginado/1000?page=${page}`,
-			{
-				method: "POST",
-				body: {
-					data_inicio: `${startDate}T00:00:00.000-03:00`,
-					data_fim: `${saoPauloDay()}T23:59:59.999-03:00`,
-					tipo_data: "data_cadastro",
-					status_ordem_servico: statuses,
-					tipo_ordem_servicos: types,
-					pagina: page,
-					itens_por_pagina: 1000,
-				},
-			},
-		);
-		const current = rowsOf(payload);
-		rows.push(...current);
-		lastPage = paginationOf(payload, current).lastPage;
+		const current = await queryDay(session, day, types, statuses);
+		for (const order of current) if (orderId(order)) byId.set(orderId(order), order);
 		await db.query(
 			"update service_order_port_release_scans set phase=$2 where id=$1",
-			[scan.id, `ORDENS ABERTAS ${page}/${lastPage}`],
+			[scan.id, `ORDENS ABERTAS ${index + 1}/${days.length}`],
 		);
-		page += 1;
-	} while (page <= lastPage);
-	return rows;
+	}
+	return [...byId.values()];
 }
 
 async function createAutomaticBatch(scan, matches, configs) {
@@ -522,7 +520,7 @@ async function runScan(id) {
 			hubsoftSyncProfiles.automationRequest(session, "/api/v1/ordem_servico/create"),
 		]);
 		const customers = await queryFinalizedAttendances(session, scan, attendanceMetadata);
-		const orders = await queryOpenOrders(session, configs, orderMetadata, scan);
+		const orders = await queryOpenOrders(session, configs, orderMetadata, scan, customers);
 		await assertScanActive(id);
 		const matches = orders
 			.map((order) => ({ order, attendance: customerKeys(order).map((key) => customers.get(key)).find(Boolean) }))
@@ -1013,4 +1011,4 @@ async function exportRows(query = {}, format = "csv") {
 }
 
 module.exports = { PERMISSIONS, REASONS: [...REASONS], catalog, createBatch, exportRows, getBatch, getConfigs, getScan, getSearch, initialize, listHistory, listScans, parseCodes, retryOperation, saveConfig, search, startScan, stats, stopScan,
-	__testables: { applyOperationalTarget, applyTargetType, classifyOrder, clientCode, clientId, company, customerKeys, evidence, findQueueTechnician, findStoreDeliveryAttendanceType, hasOperationalTarget, hubsoftDayRange, isResolvedStoreDeliveryAttendance, isWithdrawalType, normalizeStatus, orderId, paginationOf, parseScanRange, processOperation, typeId } };
+	__testables: { applyOperationalTarget, applyTargetType, classifyOrder, clientCode, clientId, company, customerKeys, evidence, findQueueTechnician, findStoreDeliveryAttendanceType, hasOperationalTarget, hubsoftDayRange, isResolvedStoreDeliveryAttendance, isWithdrawalType, normalizeStatus, orderId, orderLookupDays, paginationOf, parseScanRange, processOperation, typeId } };
