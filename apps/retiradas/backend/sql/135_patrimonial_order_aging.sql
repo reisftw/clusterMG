@@ -33,4 +33,3 @@ where asset.order_opened_at is null
 create index if not exists patrimonial_assets_order_opened_idx
   on patrimonial_assets(order_opened_at)
   where eligible = true and status <> 'STALE';
-

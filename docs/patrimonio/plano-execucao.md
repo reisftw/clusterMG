@@ -14,4 +14,3 @@ Ambiente exclusivo: `homolog.retiradas.tech`. Producao nao participa desta entre
 
 Rollback: restaurar o symlink/build anterior, o diretorio backend preservado e, se necessario,
 o dump criado antes da migration. A migration e aditiva e nao exige reversao destrutiva.
-
