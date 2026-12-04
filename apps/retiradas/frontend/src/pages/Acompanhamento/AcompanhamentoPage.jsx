@@ -76,6 +76,7 @@ import {
 	invalidateAcompanhamentoResumoCache,
 	useAcompanhamentoResumoData,
 } from "./hooks/useAcompanhamentoResumoData";
+import RevoDashboard from "./themes/standard-v2/RevoDashboard";
 import "./AcompanhamentoPage.css";
 import "./AcompanhamentoChristmas2026.css";
 
@@ -4036,31 +4037,48 @@ export default function AcompanhamentoPage() {
 		<main
 			className={`acomp-page ${cursorIdle ? "is-cursor-idle" : ""} ${festiveTheme ? `acomp-festive-page is-${festiveTheme}` : "is-standard-v2"} ${festiveTheme === "christmas" ? "is-christmas-2026" : ""}`}
 		>
-			<AcompanhamentoThemeStage
-				festiveTheme={festiveTheme}
-				flightKey={festiveFlightKey}
-				grinchPeek={grinchPeek}
-				panelConfig={panelConfig}
-				particlesActive={festiveTheme !== "halloween" || halloweenBatsActive}
-			/>
-			<div className="acomp-shell">
-				<AcompanhamentoHeader
+			{festiveTheme ? (
+				<>
+					<AcompanhamentoThemeStage
+						festiveTheme={festiveTheme}
+						flightKey={festiveFlightKey}
+						grinchPeek={grinchPeek}
+						panelConfig={panelConfig}
+						particlesActive={festiveTheme !== "halloween" || halloweenBatsActive}
+					/>
+					<div className="acomp-shell">
+						<AcompanhamentoHeader
 					festiveTheme={festiveTheme}
 					lastRefresh={lastRefresh}
 					loading={loading}
 					now={now}
 					onOpenConfig={() => setConfigOpen(true)}
-				/>
-				<AcompanhamentoMainGrid
+						/>
+						<AcompanhamentoMainGrid
 					operationalSummary={operationalSummary}
 					dashboard={dashboard}
 					diarioBoardData={diarioBoardData}
 					festiveTheme={festiveTheme}
 					sections={sections}
 					patrimonioData={patrimonioData}
+						/>
+						{sections.insights ? <InsightTicker insights={dashboard.insights} /> : null}
+					</div>
+				</>
+			) : (
+				<RevoDashboard
+					source={{
+						dashboard,
+						diarioBoardData,
+						lastRefresh,
+						loading,
+						now,
+						onOpenConfig: () => setConfigOpen(true),
+						operationalSummary,
+						patrimonioData,
+					}}
 				/>
-				{sections.insights ? <InsightTicker insights={dashboard.insights} /> : null}
-			</div>
+			)}
 			<MapUpdateNotice update={mapNotice} onClose={closeMapNotice} />
 			<AcompanhamentoModals
 				activeAd={activeAd}
