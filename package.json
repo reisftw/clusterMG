@@ -47,7 +47,7 @@
 		"@sentry/react": "^10.71.0",
 		"@zxing/browser": "^0.2.0",
 		"chart.js": "^4.5.1",
-		"dompurify": "^3.4.17",
+		"dompurify": "^3.5.1",
 		"exceljs": "3.10.0",
 		"jspdf": "^4.2.1",
 		"jspdf-autotable": "^5.0.7",
