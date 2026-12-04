@@ -743,6 +743,11 @@
   min-width: 0;
   overflow: hidden;
 }
+.rv-footer-marquee {
+  display: flex;
+  width: max-content;
+  gap: calc(64 * var(--u));
+}
 .rv-empty {
   display: grid;
   place-items: center;
@@ -842,8 +847,8 @@
 .rv-operation {
   overflow: hidden;
 }
-.rv-footer-message {
-  animation: rv-ticker 26s linear infinite;
+.rv-footer-marquee {
+  animation: rv-ticker 18s linear infinite;
 }
 .rv-footer {
   overflow: hidden;
@@ -853,20 +858,24 @@
   z-index: 1;
 }
 @keyframes rv-ticker {
-  0%,
-  10% {
-    transform: translateX(100%);
+  from {
+    transform: translateX(0);
   }
-  90%,
-  100% {
-    transform: translateX(-100%);
+  to {
+    transform: translateX(calc(-50% - calc(32 * var(--u))));
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rv-footer-message {
+  .rv-footer-marquee {
     animation: none;
+    width: 100%;
+  }
+  .rv-footer-message {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .rv-footer-message[aria-hidden="true"] {
+    display: none;
   }
 }
