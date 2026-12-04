@@ -15,7 +15,7 @@ function formatDuration(value) {
 
 function requestLabel(item, submitting) {
 	if (submitting) return "Enviando...";
-	return item.assignedToOtherTechnician ? "Solicitar transferência" : "Solicitar esta O.S.";
+	return item.requiresBackoffice ? "Acionar Backoffice" : "Solicitar esta O.S.";
 }
 
 function detailKicker(item) {
@@ -29,7 +29,9 @@ function DetailActions({ item, navigateUrl, onAddRoute, onRequest, submitting, s
 		setMessage("");
 		try {
 			await onRequest(item.id);
-			setMessage("Solicitacao enviada para analise do BackOffice.");
+			setMessage(item.requiresBackoffice
+				? "Backoffice acionado para analisar a transferência desta O.S."
+				: "Solicitação enviada para análise do Backoffice.");
 		} catch (error) {
 			setMessage(error.message);
 		} finally {
@@ -37,7 +39,7 @@ function DetailActions({ item, navigateUrl, onAddRoute, onRequest, submitting, s
 		}
 	}
 	if (item.assignedToCurrentUser) return <><a className="maps-v2-secondary-button" href={navigateUrl} target="_blank" rel="noreferrer"><Navigation size={17} /> Abrir rota <ExternalLink size={14} /></a><button type="button" className="maps-v2-primary-button" disabled={!item.locationAvailable} onClick={() => onAddRoute(item.id)}><Route size={17} /> Adicionar ao roteiro</button></>;
-	if (item.requestable) return <button type="button" className="maps-v2-primary-button" disabled={submitting} onClick={requestOrder}><PackagePlus size={17} /> {requestLabel(item, submitting)}</button>;
+	if (item.requestable || item.backofficeActionable) return <button type="button" className={item.requiresBackoffice ? "maps-v2-secondary-button" : "maps-v2-primary-button"} disabled={submitting} onClick={requestOrder}><PackagePlus size={17} /> {requestLabel(item, submitting)}</button>;
 	if (navigateUrl !== "#") return <a className="maps-v2-secondary-button" href={navigateUrl} target="_blank" rel="noreferrer"><Navigation size={17} /> Ver no mapa <ExternalLink size={14} /></a>;
 	return null;
 }
@@ -50,6 +52,7 @@ function DetailContent({ item, navigation, navigationLoading, patrimony, patrimo
 		{navigationLoading ? <div className="maps-v2-navigation-summary"><Navigation size={18} /><span>Calculando o melhor caminho...</span></div> : null}
 		{navigation ? <div className="maps-v2-navigation-summary"><Navigation size={19} /><div><strong>{formatDistance(navigation.distanceMeters)}</strong><span>distancia pela rota</span></div><div><strong>{formatDuration(navigation.durationSeconds)}</strong><span>tempo estimado</span></div></div> : null}
 		{item.visitEvidence ? <div className={`maps-v2-visit-evidence${visitConfirmed ? " is-confirmed" : ""}`}>{visitConfirmed ? <ShieldCheck size={19} /> : <TriangleAlert size={19} />}<div><strong>Evidencia de visita</strong><span>{item.visitEvidence.label}</span>{item.visitEvidence.latest ? <small><Clock3 size={13} /> {new Date(item.visitEvidence.latest.lastSeenAt).toLocaleString("pt-BR")} · aproximacao de {Math.round(item.visitEvidence.latest.distanceMeters)} m</small> : null}</div></div> : null}
+		{item.requiresBackoffice ? <div className="maps-v2-privacy-note"><UserRound size={18} /><span>Esta O.S. não está com o técnico FILA. Acione o Backoffice para solicitar a transferência.</span></div> : null}
 		{!item.assignedToCurrentUser && item.technician && !item.requestable ? <div className="maps-v2-privacy-note"><UserRound size={18} /><span>OS em atendimento por {item.technician}.</span></div> : null}
 		{!item.locationAvailable ? <div className="maps-v2-privacy-note"><MapPin size={18} /><span>Esta oportunidade esta disponivel, mas a localizacao ainda esta sendo processada.</span></div> : null}
 		<div className="maps-v2-detail-actions">{item.whatsappUrl ? <a className="maps-v2-secondary-button" href={item.whatsappUrl} target="_blank" rel="noreferrer"><MessageCircle size={17} /> Falar no WhatsApp <ExternalLink size={14} /></a> : null}<DetailActions {...{ item, navigateUrl, onAddRoute, onRequest, submitting, setSubmitting, setMessage }} /></div>

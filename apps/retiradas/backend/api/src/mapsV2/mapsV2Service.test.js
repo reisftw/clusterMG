@@ -66,3 +66,24 @@ test("retry recognizes an order already assigned to the requested technician", (
 		false,
 	);
 });
+
+test("technician can request only orders assigned to FILA", () => {
+	const base = {
+		id: "order-1",
+		num_os: "123",
+		codigo_cliente: "456",
+		tipo: "RETIRADA FTTH",
+		status: "ABERTA",
+		latitude: -19.9,
+		longitude: -43.9,
+	};
+	const user = { id: "tech-1", role: "tecnico", profile: { metas_tecnico_nome: "TECNICO TESTE" } };
+	const queueOrder = service.__testables.mapPoint({ ...base, tecnico: "FILA" }, user);
+	const assignedOrder = service.__testables.mapPoint({ ...base, tecnico: "OUTRO TECNICO" }, user);
+
+	assert.equal(queueOrder.requestable, true);
+	assert.equal(queueOrder.backofficeActionable, false);
+	assert.equal(assignedOrder.requestable, false);
+	assert.equal(assignedOrder.backofficeActionable, true);
+	assert.equal(assignedOrder.requiresBackoffice, true);
+});
