@@ -44,6 +44,7 @@ describe("buildStandardDashboardData", () => {
       },
       diarioBoardData: { currentWeek: { fines: 2 }, totals: { monthFines: 8 } },
       operationalSummary: {
+        date: "2026-12-04",
         date: "2026-12-03",
         dailyProduction: { total: 120 },
         activeTechniciansTotal: 45,

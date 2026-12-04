@@ -138,7 +138,10 @@ export function dashboard(
             ...items.map((x, i) =>
               E(
                 "div",
-                { className: "rv-bar-slot", key: x.label },
+                {
+                  className: `rv-bar-slot${x.isCurrent ? " is-current" : ""}`,
+                  key: x.label,
+                },
                 div(
                   "rv-bar-space",
                   E(
