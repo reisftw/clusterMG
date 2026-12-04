@@ -427,7 +427,7 @@ export function dashboard(
       "footer",
       { className: "rv-footer" },
       div("rv-footer-label", icon("notice"), "AVISOS"),
-      div("rv-footer-message", d.notice ?? ""),
+      div("rv-footer-track", div("rv-footer-message", d.notice ?? "")),
     ),
   );
 }

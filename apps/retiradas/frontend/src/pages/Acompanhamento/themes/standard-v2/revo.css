@@ -735,10 +735,13 @@
 }
 .rv-footer-message {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: inline-block;
   font-size: calc(15 * var(--u));
+}
+.rv-footer-track {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 .rv-empty {
   display: grid;
@@ -841,8 +844,6 @@
 }
 .rv-footer-message {
   animation: rv-ticker 26s linear infinite;
-  overflow: visible;
-  text-overflow: clip;
 }
 .rv-footer {
   overflow: hidden;
@@ -854,7 +855,7 @@
 @keyframes rv-ticker {
   0%,
   10% {
-    transform: translateX(0);
+    transform: translateX(100%);
   }
   90%,
   100% {
@@ -864,6 +865,7 @@
 @media (prefers-reduced-motion: reduce) {
   .rv-footer-message {
     animation: none;
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
   }
