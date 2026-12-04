@@ -1132,6 +1132,8 @@ function buildMetaTileData(metaMes, label, month, feriadosSet) {
 		: null;
 	const dailyGoal = Number(dailySchedule?.metaDiariaMedia || 0);
 	const currentPace = Number(projection?.ritmoAtual || 0);
+	const hasValidTarget = Number(performance?.targetOS || 0) > 0;
+	if (!hasValidTarget) visualStatus = "neutral";
 	const balanceText = monthlyBalance.toLocaleString("pt-BR", {
 		maximumFractionDigits: 0,
 		signDisplay: "always",
@@ -1147,15 +1149,17 @@ function buildMetaTileData(metaMes, label, month, feriadosSet) {
 			currentPace,
 			monthlyBalance,
 		},
-		value: metaMes ? `${performance.deliveredPercent.toFixed(1)}%` : "--",
-		helper: metaMes
+		value: metaMes && hasValidTarget ? `${performance.deliveredPercent.toFixed(1)}%` : "--",
+		helper: metaMes && hasValidTarget
 			? `Entregue ${formatNumber(performance.total)} · Alvo ${formatNumber(
 					performance.targetOS,
 				)} retiradas (${performance.targetPercent.toLocaleString("pt-BR", {
 					maximumFractionDigits: 1,
 				})}%) · Saldo ${balanceText}`
-			: "Sem meta carregada",
-		tone: resolveMetaTileTone(metaMes, visualStatus),
+			: metaMes
+				? `Entregue ${formatNumber(performance.total)} · Meta não configurada`
+				: "Sem meta carregada",
+		tone: hasValidTarget ? resolveMetaTileTone(metaMes, visualStatus) : "blue",
 	};
 }
 
@@ -2000,6 +2004,9 @@ function RecentDeliveriesCard({ items }) {
 									{item.meta > 0 ? `${item.percent.toFixed(1)}%` : "Sem meta"}
 								</span>
 							</div>
+							<div className="acomp-recent-delivery-track" aria-hidden="true">
+								<span style={{ width: `${Math.min(100, Math.max(4, item.percent || 0))}%` }} />
+							</div>
 						</div>
 					))
 				) : (
@@ -2713,7 +2720,7 @@ function AcompanhamentoStatusSection({ dashboard, festiveTheme }) {
 	const isChristmas = festiveTheme === "christmas";
 	const isSeptember7 = festiveTheme === "september7";
 	const isHalloween = festiveTheme === "halloween";
-	let imageSrc = "/retorninho-esteira.webp";
+	let imageSrc = "/brand/revo/retorninho-standard-v2.png";
 	if (isChristmas) {
 		imageSrc = "/themes/christmas-2026/06-retorninho-treno.webp";
 	} else if (isSeptember7) {

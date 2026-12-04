@@ -6350,6 +6350,137 @@
 .acomp-page.is-standard-v2 .acomp-automatic-hours-grid .is-below strong { color: #f87171; }
 .acomp-page.is-standard-v2 .acomp-automatic-hours-grid .is-neutral strong { color: #cbd5e1; }
 
+/* Composicao aprovada: densidade de TV, hierarquia forte e leitura a distancia. */
+.acomp-page.is-standard-v2 .acomp-shell {
+	max-width: none;
+	min-height: 100vh;
+	padding: clamp(7px, .55vw, 12px);
+}
+
+.acomp-page.is-standard-v2 .acomp-header {
+	background: linear-gradient(90deg, rgba(3, 21, 48, .92), rgba(5, 45, 88, .62) 62%, rgba(3, 21, 48, .9));
+	border-radius: 0 0 18px 18px;
+	padding: 6px 10px 10px;
+}
+
+.acomp-page.is-standard-v2 .acomp-brand span { color: #67e8f9; letter-spacing: .12em; }
+.acomp-page.is-standard-v2 .acomp-brand h1 { letter-spacing: .01em; text-shadow: 0 0 18px rgba(56, 189, 248, .2); }
+.acomp-page.is-standard-v2 .acomp-live { border-color: rgba(249, 115, 22, .72); box-shadow: inset 0 0 18px rgba(14, 165, 233, .08); }
+.acomp-page.is-standard-v2 .acomp-live-dot { box-shadow: 0 0 16px #22c55e; }
+
+.acomp-page.is-standard-v2 .acomp-main-grid {
+	grid-template-columns: minmax(270px, 1.08fr) repeat(3, minmax(0, 1fr)) minmax(255px, 1fr);
+	grid-template-rows: minmax(96px, .78fr) minmax(112px, .86fr) minmax(176px, 1.18fr) minmax(198px, 1.35fr);
+	gap: clamp(7px, .55vw, 11px);
+}
+
+.acomp-page.is-standard-v2 .acomp-panel,
+.acomp-page.is-standard-v2 .acomp-kpi,
+.acomp-page.is-standard-v2 .acomp-day-highlights,
+.acomp-page.is-standard-v2 .acomp-spotlight {
+	border-color: rgba(34, 211, 238, .42);
+	border-radius: 14px;
+	background:
+		radial-gradient(circle at 90% 0, rgba(14, 165, 233, .12), transparent 34%),
+		linear-gradient(145deg, rgba(9, 50, 94, .98), rgba(2, 18, 43, .99));
+	box-shadow: inset 0 0 0 1px rgba(14, 165, 233, .05), 0 10px 30px rgba(0, 0, 0, .28);
+}
+
+.acomp-page.is-standard-v2 .acomp-panel-title { margin-bottom: 8px; }
+.acomp-page.is-standard-v2 .acomp-panel-title h2,
+.acomp-page.is-standard-v2 .acomp-recent-deliveries-head h3 {
+	font-size: clamp(13px, .84vw, 18px);
+	letter-spacing: .02em;
+}
+.acomp-page.is-standard-v2 .acomp-panel-title svg,
+.acomp-page.is-standard-v2 .acomp-recent-deliveries-head svg { color: #fb923c; filter: drop-shadow(0 0 8px rgba(249, 115, 22, .45)); }
+
+.acomp-page.is-standard-v2 .acomp-kpi { gap: 10px; padding: clamp(9px, .7vw, 14px); }
+.acomp-page.is-standard-v2 .acomp-kpi-icon {
+	width: clamp(38px, 2.25vw, 50px);
+	height: clamp(38px, 2.25vw, 50px);
+	flex-basis: clamp(38px, 2.25vw, 50px);
+	border-radius: 12px;
+	box-shadow: inset 0 0 16px rgba(255,255,255,.05);
+}
+.acomp-page.is-standard-v2 .acomp-kpi p { font-size: clamp(9px, .55vw, 12px); color: #bae6fd; }
+.acomp-page.is-standard-v2 .acomp-kpi strong { font-size: clamp(22px, 1.65vw, 38px); }
+.acomp-page.is-standard-v2 .acomp-kpi span { font-size: clamp(8px, .52vw, 11px); line-height: 1.25; }
+.acomp-page.is-standard-v2 .acomp-kpi-meta-source strong { font-size: clamp(22px, 1.5vw, 34px); }
+.acomp-page.is-standard-v2 .acomp-kpi-meta-source > div:nth-child(2) { padding-right: 0; }
+.acomp-page.is-standard-v2 .acomp-meta-retorninho { display: none; }
+
+.acomp-page.is-standard-v2 .acomp-status-panel {
+	justify-content: flex-start;
+	padding: clamp(12px, .85vw, 18px) clamp(150px, 19%, 235px) 12px 16px;
+	background: linear-gradient(135deg, rgba(4, 32, 70, .98), rgba(5, 46, 91, .98));
+}
+.acomp-page.is-standard-v2 .acomp-status-grid { gap: 8px; margin-top: auto; }
+.acomp-page.is-standard-v2 .acomp-status-pill { min-height: 48px; padding: 7px 10px; border: 1px solid rgba(125, 211, 252, .1); }
+.acomp-page.is-standard-v2 .acomp-status-pill span { font-size: clamp(8px, .48vw, 10px); }
+.acomp-page.is-standard-v2 .acomp-status-pill strong { font-size: clamp(18px, 1.18vw, 25px); }
+.acomp-page.is-standard-v2 .acomp-status-retorninho {
+	right: clamp(12px, 1.2vw, 24px);
+	bottom: -5%;
+	width: clamp(125px, 11vw, 210px);
+	max-height: 116%;
+	filter: drop-shadow(0 12px 18px rgba(0,0,0,.38));
+}
+.acomp-page.is-standard-v2 .acomp-status-panel::after {
+	content: ""; position: absolute; right: 2%; bottom: -42%; width: 22%; aspect-ratio: 1;
+	border-radius: 50%; background: rgba(249,115,22,.16); filter: blur(2px);
+}
+
+.acomp-page.is-standard-v2 .acomp-recent-deliveries-panel { padding: 10px 12px; gap: 7px; }
+.acomp-page.is-standard-v2 .acomp-recent-deliveries-list { gap: 6px; }
+.acomp-page.is-standard-v2 .acomp-recent-delivery {
+	position: relative; min-height: 29px; border: 0; border-radius: 7px; padding: 3px 7px 8px;
+	background: rgba(255,255,255,.045);
+}
+.acomp-page.is-standard-v2 .acomp-recent-delivery strong { font-size: clamp(9px, .58vw, 12px); }
+.acomp-page.is-standard-v2 .acomp-recent-delivery span { font-size: clamp(6px, .38vw, 8px); }
+.acomp-page.is-standard-v2 .acomp-recent-delivery-value strong { font-size: clamp(13px, .82vw, 18px); }
+.acomp-page.is-standard-v2 .acomp-recent-delivery-track {
+	position: absolute; left: 7px; right: 7px; bottom: 3px; height: 4px; overflow: hidden;
+	border-radius: 999px; background: rgba(148,163,184,.18);
+}
+.acomp-page.is-standard-v2 .acomp-recent-delivery-track span { height: 100%; margin: 0; border-radius: inherit; background: linear-gradient(90deg,#fb923c,#ef4444); }
+.acomp-page.is-standard-v2 .acomp-recent-delivery.is-hit .acomp-recent-delivery-track span { background: linear-gradient(90deg,#22c55e,#86efac); }
+
+.acomp-page.is-standard-v2 .acomp-match-grid div { border: 1px solid rgba(125,211,252,.08); background: rgba(255,255,255,.055); }
+.acomp-page.is-standard-v2 .acomp-rank-row { min-height: 29px; }
+.acomp-page.is-standard-v2 .acomp-rank-label strong { font-size: clamp(11px,.72vw,15px); }
+.acomp-page.is-standard-v2 .acomp-bar-track { height: 5px; }
+.acomp-page.is-standard-v2 .acomp-bar-track div { background: linear-gradient(90deg,#fb923c,#60a5fa); }
+.acomp-page.is-standard-v2 .acomp-rank-pos { border-radius: 50%; }
+
+.acomp-page.is-standard-v2 .acomp-delivery-panel { padding: 12px 14px; }
+.acomp-page.is-standard-v2 .acomp-delivery-head strong { font-size: clamp(26px,1.75vw,38px); }
+.acomp-page.is-standard-v2 .acomp-delivery-chart { height: clamp(74px, 7vh, 108px); }
+.acomp-page.is-standard-v2 .acomp-delivery-chart rect { fill: #f97316; opacity: .78; }
+.acomp-page.is-standard-v2 .acomp-delivery-chart polyline { stroke: #7dd3fc; }
+
+.acomp-page.is-standard-v2 .acomp-agenda-stack { grid-template-rows: repeat(3,minmax(58px,1fr)); gap: 8px; }
+.acomp-page.is-standard-v2 .acomp-agenda-stack > .acomp-panel { min-height: 0; padding: 9px 12px; }
+.acomp-page.is-standard-v2 .acomp-cancellations-total { font-size: clamp(25px,1.8vw,38px); }
+.acomp-page.is-standard-v2 .acomp-cancellations-panel p,
+.acomp-page.is-standard-v2 .acomp-cancellations-panel small,
+.acomp-page.is-standard-v2 .acomp-patrimonio-panel small { font-size: clamp(8px,.5vw,11px); }
+.acomp-page.is-standard-v2 .acomp-patrimonio-panel strong { font-size: clamp(20px,1.48vw,31px); }
+
+.acomp-page.is-standard-v2 .acomp-ticker {
+	min-height: 42px; border: 1px solid rgba(249,115,22,.55); border-radius: 13px;
+	background: linear-gradient(90deg,rgba(50,24,24,.95),rgba(11,42,84,.96) 38%,rgba(4,27,61,.97));
+	box-shadow: 0 0 18px rgba(249,115,22,.12), inset 0 0 18px rgba(14,165,233,.08);
+}
+.acomp-page.is-standard-v2 .acomp-ticker-label { color: #fdba74; }
+
+@media (min-width: 1920px) {
+	.acomp-page.is-standard-v2 .acomp-main-grid {
+		grid-template-rows: minmax(112px,.8fr) minmax(128px,.9fr) minmax(198px,1.15fr) minmax(224px,1.3fr);
+	}
+}
+
 @media (min-width: 1280px) and (max-height: 800px) {
 	.acomp-page.is-standard-v2 .acomp-shell {
 		gap: 6px;
