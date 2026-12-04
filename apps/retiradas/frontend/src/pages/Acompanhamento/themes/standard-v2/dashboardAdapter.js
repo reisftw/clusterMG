@@ -32,6 +32,21 @@ const formatUpdate = (value) => {
   });
 };
 
+const validDateKey = (value) => {
+  const key = String(value || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : "";
+};
+
+const resolveReferenceDate = (summary) => {
+  const direct = validDateKey(summary?.date);
+  if (direct) return direct;
+  const entries = Array.isArray(summary?.hourlyEvolution)
+    ? summary.hourlyEvolution
+    : [];
+  const fromEntries = entries.map((item) => validDateKey(item?.date)).find(Boolean);
+  return fromEntries || new Date().toISOString().slice(0, 10);
+};
+
 const buildHighlightSlides = (summary) => [
   {
     title: "FECHAMENTOS POR CIDADE",
@@ -50,7 +65,7 @@ const buildHighlightSlides = (summary) => [
 function buildHours(summary) {
   const comparison = new Map(
     buildHourlyEvolution(
-      summary?.date,
+      resolveReferenceDate(summary),
       summary?.hourlyEvolution || [],
     ).hours.map((item) => [item.hour, item]),
   );

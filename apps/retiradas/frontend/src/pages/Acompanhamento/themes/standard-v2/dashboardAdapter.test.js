@@ -77,4 +77,17 @@ describe("buildStandardDashboardData", () => {
     expect(data.patrimony.value).toContain("2.500.830");
     expect(data.regional[0].detail).toBe("RITMO NECESSÁRIO: 11.0 O.S/DIA");
   });
+
+  it("aceita resumo operacional sem data valida", () => {
+    expect(() =>
+      buildStandardDashboardData({
+        dashboard: {},
+        operationalSummary: {
+          date: "Invalid Date",
+          hourlyEvolution: [],
+          hourlyProduction: [],
+        },
+      }),
+    ).not.toThrow();
+  });
 });
