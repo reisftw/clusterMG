@@ -135,6 +135,11 @@ export function buildStandardDashboardData({
   const pendingValue = pending.currentValue || pending.referenceValue || 0;
   const weekly = operationalSummary?.weeklyProduction || {};
   const dailyItems = (dashboard.entregasDiarias || []).slice(-7);
+  const referenceDate = resolveReferenceDate(operationalSummary);
+  const referenceDay = Number(referenceDate.slice(8, 10));
+  const currentDailyItem = dailyItems.find(
+    (item) => Number(item.dia) === referenceDay,
+  );
   const cancellations = operationalSummary?.dailyCancellations || {};
   const regional = (dashboard.entregasRegionais || []).map((item) => {
     const remaining = Math.max(0, number(item.meta) - number(item.total));
@@ -191,6 +196,7 @@ export function buildStandardDashboardData({
           .reverse()
           .join("/"),
         value: number(item.total ?? item.hourlyTotal),
+        isCurrent: validDateKey(item.date) === referenceDate,
       })),
     },
     hours: buildHours(operationalSummary),
@@ -221,11 +227,12 @@ export function buildStandardDashboardData({
       3,
     ),
     days: {
-      total: dailyItems.length ? dailyItems.at(-1).total : 0,
-      detail: `ÚLTIMOS ${dailyItems.length} DIAS`,
+      total: number(currentDailyItem?.total),
+      detail: "ENTREGAS HOJE",
       items: dailyItems.map((item) => ({
         label: `DIA ${item.dia}`,
         value: number(item.total),
+        isCurrent: Number(item.dia) === referenceDay,
       })),
     },
     cancel: {
