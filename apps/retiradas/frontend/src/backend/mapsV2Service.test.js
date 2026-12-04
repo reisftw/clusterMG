@@ -119,7 +119,7 @@ describe("Retiradas Maps 2.0 service", () => {
 		expect(__testables.orderWhatsappUrl(baseRow({ telefone: "123" }))).toBe("");
 	});
 
-	it("carrega todas as retiradas da area para o tecnico sem filtrar pelo responsavel", () => {
+	it("exibe retiradas de outros tecnicos, mas exige acionamento do Backoffice", () => {
 		const params = [];
 		const filters = __testables.sourceFilters({
 			params,
@@ -136,7 +136,9 @@ describe("Retiradas Maps 2.0 service", () => {
 		expect(point).toMatchObject({
 			category: "opportunity",
 			technician: "OUTRO TECNICO",
-			requestable: true,
+			requestable: false,
+			backofficeActionable: true,
+			requiresBackoffice: true,
 			assignedToOtherTechnician: true,
 		});
 	});

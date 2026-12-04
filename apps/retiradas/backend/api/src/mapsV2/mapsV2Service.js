@@ -390,6 +390,10 @@ function isAvailableTechnician(value) {
 	return AVAILABLE_TECHNICIANS.has(normalize(value));
 }
 
+function isQueueTechnician(value) {
+	return normalize(value) === "FILA";
+}
+
 function requestAlreadyEffected(current, snapshot = {}) {
 	const targetTechnician = text(snapshot.technicianHubsoftName);
 	return Boolean(
@@ -427,7 +431,9 @@ function mapPoint(row, user, { origin = null } = {}) {
 	const distanceMeters = origin && locationAvailable ? haversineMeters(origin, exact) : null;
 	const assignedToCurrentUser = category === "assigned";
 	const assignedToOtherTechnician = category === "opportunity" && !isAvailableTechnician(row.tecnico);
-	const requestable = category === "opportunity" && !row.open_request_id;
+	const requiresBackoffice = category === "opportunity" && isTechnicianUser(user) && !isQueueTechnician(row.tecnico);
+	const requestable = category === "opportunity" && !row.open_request_id && !requiresBackoffice;
+	const backofficeActionable = requiresBackoffice && !row.open_request_id;
 	const base = {
 		id: row.id,
 		orderNumber: row.num_os,
@@ -439,6 +445,8 @@ function mapPoint(row, user, { origin = null } = {}) {
 		coordinatesApproximate: false,
 		locationAvailable,
 		requestable,
+		backofficeActionable,
+		requiresBackoffice,
 		assignedToCurrentUser,
 		assignedToOtherTechnician,
 		clientName: firstAndLastName(row.nome_cliente),
@@ -842,9 +850,10 @@ async function createRequest(payload = {}, user = {}) {
 	const orderId = text(payload.orderId || payload.order_id);
 	if (!orderId) throw apiError("Informe a ordem desejada.");
 	const order = await getOrder(orderId, user);
-	if (order.category !== "opportunity" || !order.requestable) throw apiError("Esta ordem nao esta disponivel para solicitacao.", 409, "ORDER_UNAVAILABLE");
+	const backofficeEscalation = isTechnicianUser(user) && order.backofficeActionable;
+	if (order.category !== "opportunity" || (!order.requestable && !backofficeEscalation)) throw apiError("Esta ordem nao esta disponivel para solicitacao.", 409, "ORDER_UNAVAILABLE");
 	const previousTechnician = text(order.technician);
-	const isTransfer = !isAvailableTechnician(previousTechnician);
+	const isTransfer = backofficeEscalation || !isAvailableTechnician(previousTechnician);
 	try {
 		const result = await db.query(
 			`insert into maps_assignment_requests
