@@ -67,6 +67,22 @@ test("retry recognizes an order already assigned to the requested technician", (
 	);
 });
 
+test("snapshot keeps a request recoverable after the synchronized order is removed", () => {
+	const context = service.__testables.requestOrderContext({
+		order_id: null,
+		source_snapshot: {
+			clientCode: "591812",
+			orderNumber: "014326267000543197",
+			type: "RETIRADA FTTH",
+			status: "Pendente",
+			previousTechnician: "FILA",
+		},
+	});
+	assert.equal(context.recoverable, true);
+	assert.equal(context.clientCode, "591812");
+	assert.equal(context.type, "RETIRADA FTTH");
+});
+
 test("technician can request only orders assigned to FILA", () => {
 	const base = {
 		id: "order-1",

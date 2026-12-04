@@ -154,6 +154,26 @@ function canChooseTechnician(user = {}) {
 	);
 }
 
+function currentTechnicianNames(order = {}) {
+	if (typeof order.tecnicos === "string") {
+		return order.tecnicos.split(",").map(text).filter(Boolean);
+	}
+	return orderTechnicians(order).map(technicianName).filter(Boolean);
+}
+
+function assertTechnicianCanRequest(order = {}, user = {}) {
+	if (canChooseTechnician(user)) return;
+	const names = currentTechnicianNames(order);
+	if (names.some((name) => normalize(name) === "FILA")) return;
+	const owner = names.length ? names.join(", ") : "outro tecnico";
+	const error = new Error(
+		`Esta O.S. esta com ${owner}. Acione o BackOffice para solicitar a transferencia.`,
+	);
+	error.statusCode = 409;
+	error.code = "ORDER_REQUIRES_BACKOFFICE";
+	throw error;
+}
+
 function rowsOf(payload) {
 	const rows =
 		payload?.ordens_servico?.data ||
@@ -393,21 +413,42 @@ async function getAutomationMetadata(session) {
 	return metadataPromise;
 }
 
-async function localOpenOrderCandidates(code) {
+async function localOpenOrderCandidates(code, preferred = {}) {
 	const result = await db.query(
 		`select distinct on (num_os)
 		        num_os,
 		        tipo,
-		        to_char(data_cadastro at time zone 'UTC', 'YYYY-MM-DD') as data_cadastro_dia,
+		        data_cadastro_dia,
 		        updated_at
-		   from ordens_servico
-		  where codigo_cliente = $1
-		    and lower(coalesce(status, '')) in ('pendente', 'aguardando agendamento', 'aguardando_agendamento')
-		    and coalesce(num_os, '') <> ''
+		   from (
+		     select num_os, tipo,
+		            to_char(data_cadastro at time zone 'UTC', 'YYYY-MM-DD') as data_cadastro_dia,
+		            updated_at
+		       from ordens_servico
+		      where codigo_cliente = $1
+		        and lower(coalesce(status, '')) in ('pendente', 'aguardando agendamento', 'aguardando_agendamento')
+		     union all
+		     select os as num_os, tipo_os as tipo,
+		            to_char(os_opened_at at time zone 'UTC', 'YYYY-MM-DD') as data_cadastro_dia,
+		            updated_at
+		       from tentativas_opportunities
+		      where codigo_cliente = $1 and coalesce(active, true) = true
+		     union all
+		     select os as num_os, source_payload->>'tipo' as tipo,
+		            left(source_payload->>'data_abertura_os', 10) as data_cadastro_dia,
+		            updated_at
+		       from mensageria_fila
+		      where codigo_cliente = $1
+		   ) candidates
+		  where coalesce(num_os, '') <> ''
 		  order by num_os, updated_at desc`,
 		[code],
 	);
-	return result.rows.sort(
+	return result.rows.map((candidate) => (
+		digits(candidate.num_os) === digits(preferred.orderNumber) && text(preferred.orderType)
+			? { ...candidate, tipo: preferred.orderType }
+			: candidate
+	)).sort(
 		(left, right) => new Date(right.updated_at) - new Date(left.updated_at),
 	);
 }
@@ -480,8 +521,8 @@ async function loadTodayOpenWithdrawalOrders(session, metadata) {
 	return liveOpenOrdersPromise;
 }
 
-async function findOpenOrderUnlocked(session, metadata, code) {
-	const candidates = await localOpenOrderCandidates(code);
+async function findOpenOrderUnlocked(session, metadata, code, preferred = {}) {
+	const candidates = await localOpenOrderCandidates(code, preferred);
 	const eligibleCandidates = candidates.filter((candidate) =>
 		isAllowedSourceOrderType(candidate.tipo),
 	);
@@ -535,13 +576,41 @@ async function findOpenOrderUnlocked(session, metadata, code) {
 		});
 		return liveMatch;
 	}
+	const preferredNumber = digits(preferred.orderNumber);
+	if (preferredNumber) {
+		const types = ALLOWED_SOURCE_ORDER_TYPES.map((name) => metadataOrderType(metadata, name)).filter(Boolean);
+		const today = saoPauloDateParts().iso;
+		const start = `${today.slice(0, 4)}-01-01`;
+		for (let page = 1; page <= 30; page += 1) {
+			const payload = await hubsoftSyncProfiles.automationRequest(
+				session,
+				`/api/v1/ordem_servico/consultar/paginado/1000?page=${page}`,
+				{
+					method: "POST",
+					body: {
+						data_inicio: `${start}T00:00:00.000-03:00`,
+						data_fim: `${today}T23:59:59.999-03:00`,
+						tipo_data: "data_cadastro",
+						status_ordem_servico: OPEN_STATUSES,
+						tipo_ordem_servicos: types,
+						pagina: page,
+						itens_por_pagina: 1000,
+					},
+				},
+			);
+			const rows = rowsOf(payload);
+			const match = rows.find((row) => orderNumber(row) === preferredNumber);
+			if (match) return match;
+			if (!rows.length) break;
+		}
+	}
 	if (candidates.length && !eligibleCandidates.length) {
 		throw blockedSourceOrderTypeError(candidates[0].tipo);
 	}
 	return null;
 }
 
-async function findOpenOrder(session, metadata, code) {
+async function findOpenOrder(session, metadata, code, preferred = {}) {
 	const previousLookup = orderLookupTail;
 	let releaseLookup;
 	orderLookupTail = new Promise((resolve) => {
@@ -549,7 +618,7 @@ async function findOpenOrder(session, metadata, code) {
 	});
 	await previousLookup.catch(() => {});
 	try {
-		return await findOpenOrderUnlocked(session, metadata, code);
+		return await findOpenOrderUnlocked(session, metadata, code, preferred);
 	} finally {
 		releaseLookup();
 	}
@@ -664,7 +733,10 @@ async function runRequest(id) {
 		);
 
 		await updateProgress(id, "Localizando O.S aberta do cliente", 35);
-		const summary = await findOpenOrder(session, metadata, request.client_code);
+		const requestContext = request.before_snapshot && typeof request.before_snapshot === "object"
+			? request.before_snapshot
+			: {};
+		const summary = await findOpenOrder(session, metadata, request.client_code, requestContext);
 		if (!summary || !orderId(summary)) {
 			const error = new Error("Nenhuma O.S aberta foi encontrada para este codigo de cliente.");
 			error.statusCode = 404;
@@ -696,6 +768,7 @@ async function runRequest(id) {
 		if (!isAllowedSourceOrderType(sourceOrderType)) {
 			throw blockedSourceOrderTypeError(sourceOrderType);
 		}
+		assertTechnicianCanRequest(order, { role: requestContext.requesterRole });
 		const finalHubsoftUrl = clientOrdersUrl(order) || hubsoftUrl;
 		await updateProgress(id, "Dados da O.S confirmados", 55, {
 			hubsoftUrl: finalHubsoftUrl,
@@ -821,7 +894,7 @@ async function warmAutomationContext() {
 	}
 }
 
-async function createRequest(payload = {}, user = {}) {
+async function createRequest(payload = {}, user = {}, options = {}) {
 	const rawCode = text(payload.clientCode || payload.codigoCliente);
 	const code = digits(rawCode);
 	if (!code || code !== rawCode || code.length > 20) {
@@ -844,12 +917,28 @@ async function createRequest(payload = {}, user = {}) {
 		error.statusCode = 422;
 		throw error;
 	}
+	const requestContext = {
+		requesterRole: text(user.role || userProfile(user).role),
+		orderNumber: digits(payload.serviceOrderNumber || payload.orderNumber),
+		orderType: text(payload.serviceOrderType || payload.orderType),
+	};
+	if (!canChooseTechnician(user) && !options.deferQueueValidation) {
+		const session = await hubsoftSyncProfiles.createAutomationSession();
+		const metadata = await getAutomationMetadata(session);
+		const currentOrder = await findOpenOrder(session, metadata, code, requestContext);
+		if (!currentOrder) {
+			const error = new Error("Nenhuma O.S. de retirada aberta foi encontrada para este cliente.");
+			error.statusCode = 404;
+			throw error;
+		}
+		assertTechnicianCanRequest(currentOrder, user);
+	}
 	try {
 		const result = await db.query(
 			`insert into service_order_requests
 			  (client_code, requester_uid, requester_email, requester_name,
-			   technician_hubsoft_name, technician_hubsoft_id)
-			 values ($1, $2, $3, $4, $5, $6)
+			   technician_hubsoft_name, technician_hubsoft_id, before_snapshot)
+			 values ($1, $2, $3, $4, $5, $6, $7::jsonb)
 			 returning *`,
 			[
 				code,
@@ -858,6 +947,7 @@ async function createRequest(payload = {}, user = {}) {
 				name,
 				technician.name,
 				technician.id || null,
+				JSON.stringify(requestContext),
 			],
 		);
 		const item = result.rows[0];
@@ -1134,6 +1224,7 @@ module.exports = {
 	HISTORY_PERMISSIONS,
 	__testables: {
 		applyTargetState,
+		assertTechnicianCanRequest,
 		canChooseTechnician,
 		candidateOrderTypes,
 		findOpenOrder,

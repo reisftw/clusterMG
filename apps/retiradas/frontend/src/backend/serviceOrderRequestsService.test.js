@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const {
 	__testables: {
 		applyTargetState,
+		assertTechnicianCanRequest,
 		canChooseTechnician,
 		clientOrdersUrl,
 		findTargetTechnician,
@@ -146,6 +147,17 @@ describe("serviceOrderRequestsService", () => {
 		expect(canChooseTechnician({ role: "backoffice" })).toBe(true);
 		expect(canChooseTechnician({ role: "backoffice_retirada" })).toBe(true);
 		expect(canChooseTechnician({ role: "tecnico" })).toBe(false);
+	});
+
+	it("permite ao tecnico solicitar somente O.S. em FILA", () => {
+		const technician = { role: "tecnico" };
+		expect(() => assertTechnicianCanRequest({ tecnicos: "FILA" }, technician)).not.toThrow();
+		expect(() =>
+			assertTechnicianCanRequest({ tecnicos: "OUTRO TECNICO" }, technician),
+		).toThrow("Acione o BackOffice");
+		expect(() =>
+			assertTechnicianCanRequest({ tecnicos: "OUTRO TECNICO" }, { role: "backoffice" }),
+		).not.toThrow();
 	});
 
 	it("localiza o tipo da O.S ignorando acentos e caixa", () => {

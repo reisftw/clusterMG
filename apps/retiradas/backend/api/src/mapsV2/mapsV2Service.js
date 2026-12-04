@@ -403,6 +403,19 @@ function requestAlreadyEffected(current, snapshot = {}) {
 	);
 }
 
+function requestOrderContext(current = {}) {
+	const snapshot = current.source_snapshot && typeof current.source_snapshot === "object"
+		? current.source_snapshot
+		: {};
+	return {
+		snapshot,
+		recoverable: Boolean(current.order_id || (text(snapshot.clientCode) && text(snapshot.orderNumber))),
+		clientCode: text(current.codigo_cliente || snapshot.clientCode),
+		type: text(current.tipo || snapshot.type),
+		status: text(current.order_status || snapshot.status),
+	};
+}
+
 function categoryForOrder(row, user) {
 	if (
 		row.open_request_status === "EFFECTED" &&
@@ -1030,12 +1043,11 @@ async function resolveRequest(requestId, payload = {}, user = {}, action) {
 		);
 		current = currentResult.rows[0];
 		if (!current) throw apiError("Solicitacao nao encontrada.", 404);
-		if (!current.order_id) {
+		const orderContext = requestOrderContext(current);
+		const { snapshot } = orderContext;
+		if (!orderContext.recoverable) {
 			throw apiError("A O.S. nao esta mais aberta no Maps.", 409, "ORDER_CHANGED");
 		}
-		const snapshot = current.source_snapshot && typeof current.source_snapshot === "object"
-			? current.source_snapshot
-			: {};
 		if (approve && ["APPROVED", "PENDING_EFFECTUATION", "EFFECTED"].includes(current.status)) {
 			await client.query("commit");
 			client.release();
@@ -1068,10 +1080,10 @@ async function resolveRequest(requestId, payload = {}, user = {}, action) {
 			return { item: updated.rows[0], effectedAtSource: true };
 		}
 		const previousTechnician = text(snapshot.previousTechnician);
-		const technicianUnchanged = Object.prototype.hasOwnProperty.call(snapshot, "previousTechnician")
+		const technicianUnchanged = !current.order_id || (Object.prototype.hasOwnProperty.call(snapshot, "previousTechnician")
 			? normalize(current.tecnico) === normalize(previousTechnician)
-			: isAvailableTechnician(current.tecnico);
-		if (approve && (!ALLOWED_ORDER_TYPES.includes(normalize(current.tipo)) || CLOSED_STATUS_PATTERN.test(text(current.order_status)) || !technicianUnchanged)) {
+			: isAvailableTechnician(current.tecnico));
+		if (approve && (!ALLOWED_ORDER_TYPES.includes(normalize(orderContext.type)) || CLOSED_STATUS_PATTERN.test(orderContext.status) || !technicianUnchanged)) {
 			throw apiError("A OS deixou de estar elegivel para atribuicao.", 409, "ORDER_CHANGED");
 		}
 		const nextStatus = approve ? "APPROVED" : "REJECTED";
@@ -1104,8 +1116,10 @@ async function resolveRequest(requestId, payload = {}, user = {}, action) {
 			}
 			const effectuation = await serviceOrderRequestsService.createRequest(
 				{
-					clientCode: text(current.codigo_cliente),
+					clientCode: orderContext.clientCode,
 					technicianHubsoftName,
+					serviceOrderNumber: text(snapshot.orderNumber),
+					serviceOrderType: orderContext.type,
 				},
 				{
 					uid: current.requester_user_id,
@@ -1114,6 +1128,7 @@ async function resolveRequest(requestId, payload = {}, user = {}, action) {
 					role: requesterProfile.role,
 					profile: requesterProfile,
 				},
+				{ deferQueueValidation: true },
 			);
 			const effectuationId = effectuation?.item?.id;
 			const pending = await db.query(
@@ -2817,6 +2832,7 @@ module.exports = {
 		haversineMeters,
 		isAvailableTechnician,
 		requestAlreadyEffected,
+		requestOrderContext,
 		mapPoint,
 		normalizeAdminPresentationSettings,
 		normalize,
