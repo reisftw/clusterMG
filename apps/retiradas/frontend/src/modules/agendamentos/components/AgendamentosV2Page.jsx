@@ -32,6 +32,13 @@ const formatDateTime = (value) => {
 	const date = new Date(value);
 	return value && !Number.isNaN(date.getTime()) ? date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "-";
 };
+const formatResponsibleName = (value) => {
+	const text = String(value || "").trim();
+	if (!text.includes("@")) return text || "Sem responsável";
+	return text.split("@")[0].split(/[._-]+/).filter(Boolean)
+		.map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1).toLowerCase()}`)
+		.join(" ") || "Sem responsável";
+};
 const monthBounds = (month) => ({
 	startDate: dateKey(new Date(month.getFullYear(), month.getMonth(), 1)),
 	endDate: dateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0)),
@@ -219,7 +226,7 @@ export default function AgendamentosV2Page() {
 					<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
 					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
 					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
-					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {item.responsavel_nome || "Sem responsável"}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
+					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {formatResponsibleName(item.responsavel_nome)}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
 					<div className="mt-4 flex flex-wrap gap-2">
 						{sent && canManage && <button type="button" onClick={() => runAction(() => registrarRecolhido({ agendamento: item }))} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
 						{sent && canManage && <button type="button" onClick={() => setAction({ type: "notCollected", item })} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}

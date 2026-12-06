@@ -394,4 +394,28 @@ describe("agendamentoMapaReconciliation", () => {
 		}), expect.any(Object));
 		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
 	});
+
+	it("conclui quando a consulta online confirma que a O.S. nao existe mais", async () => {
+		const workflow = { transition: vi.fn(async () => ({})) };
+		const hubsoft = { searchOrdensServico: vi.fn(async () => ({ ordens_servico: [] })) };
+		const db = makeDbMock();
+		db.query.mockResolvedValueOnce({ rows: [] });
+		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
+			db,
+			documents: { listAllDocuments: vi.fn(async () => []) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-sem-os",
+				data: { database_id: "id-sem-os", os: "014326004000534999", data: "2026-08-01", status: "Nao recolhido" },
+			}]) },
+			notifications: {}, hubsoft, workflow,
+		});
+
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_sem_os" });
+
+		expect(workflow.transition).toHaveBeenCalledWith("id-sem-os", expect.objectContaining({
+			status: "Concluido",
+			reason: expect.stringContaining("não possui mais O.S. aberta"),
+		}), expect.any(Object));
+		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
+	});
 });
