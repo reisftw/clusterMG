@@ -481,4 +481,27 @@ describe("agendamentoMapaReconciliation", () => {
 		]);
 		expect(summary).toMatchObject({ checked: 2, concluidos: 2, recontatos: 0 });
 	});
+
+	it("revalida aguardando cliente sem retirar o status enquanto a O.S. estiver aberta", async () => {
+		const workflow = { transition: vi.fn(async () => ({})) };
+		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
+			ordens_servico: [{ numero_os: "014326004000535003", status: "Pendente", tipo_ordem_servico: "Retirada" }],
+		})) };
+		const db = makeDbMock();
+		db.query.mockResolvedValueOnce({ rows: [] });
+		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
+			db,
+			documents: { listAllDocuments: vi.fn(async () => []) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-aguardando-cliente",
+				data: { database_id: "id-cliente", os: "014326004000535003", data: "2026-12-05", status: "Aguardando cliente" },
+			}]) },
+			notifications: {}, hubsoft, workflow,
+		});
+
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_aguardando_cliente" });
+
+		expect(workflow.transition).not.toHaveBeenCalled();
+		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
+	});
 });
