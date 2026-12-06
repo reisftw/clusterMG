@@ -10,6 +10,7 @@ const STATUS_SENT_TO_TECHNICIAN = "Enviado ao tecnico";
 const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
 const STATUS_RECONTACT = "Aguardando recontato";
+const STATUS_WAITING_CUSTOMER = "Aguardando cliente";
 const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
@@ -442,7 +443,7 @@ function getAutomaticEligibility(data, { today, startDate = "" }) {
 	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
 	if (data.status === STATUS_WAITING && date > today) return { ok: false, reason: "aguardando_dia" };
 	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -518,6 +519,54 @@ async function loadSynchronizedHubsoftOrders(appointments) {
 	}
 }
 
+async function loadStockReturnEvidence(appointments) {
+	const serviceOrders = [...new Set(appointments
+		.map((record) => normalizeServiceOrder(firstText(record.data || {}, ["os", "num_os", "numero_os"])))
+		.filter(Boolean))];
+	const customerNames = [...new Set(appointments
+		.map((record) => normalizeText(firstText(record.data || {}, ["cliente_nome", "nome_cliente", "cliente", "nome"])))
+		.filter(Boolean))];
+	if (!serviceOrders.length && !customerNames.length) return [];
+	try {
+		const result = await db.query(
+			`select id,os_numero,parceiro_nome,emitido_em,observacao_raw,movimento_estoque_id,nota_id
+			   from movimentacoes_estoque
+			  where (
+			    regexp_replace(upper(coalesce(os_numero,'')), '[^A-Z0-9]', '', 'g') = any($1::text[])
+			    or trim(lower(regexp_replace(translate(regexp_replace(coalesce(parceiro_nome,''), '^\\s*\\([0-9]+\\)\\s*', ''),
+			      'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç',
+			      'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'), '[^A-Za-z0-9]+', ' ', 'g'))) = any($2::text[])
+			  )
+			    and (
+			      lower(translate(coalesce(observacao_raw,''),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇ','AAAAAEEEEIIIIOOOOOUUUUC')) like '%operacao: retorno ao estoque%'
+			      or (
+			        lower(translate(coalesce(observacao_raw,''),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇ','AAAAAEEEEIIIIOOOOOUUUUC')) like '%tipo: entrada%'
+			        and lower(translate(coalesce(observacao_raw,''),'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇ','AAAAAEEEEIIIIOOOOOUUUUC')) not like '%destino: tecnico:%'
+			      )
+			    )
+			  order by emitido_em desc nulls last`,
+			[serviceOrders, customerNames],
+		);
+		return result.rows;
+	} catch (error) {
+		if (error?.code !== "42P01") console.warn("[agendamentoMapaReconciliation] Falha ao ler devolucoes ao estoque:", error?.message || error);
+		return [];
+	}
+}
+
+function findStockReturnEvidence(data, movements = []) {
+	const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
+	const customerName = normalizeText(firstText(data, ["cliente_nome", "nome_cliente", "cliente", "nome"]));
+	const lowerBound = new Date(firstText(data, ["criado_em", "criadoEm", "data", "data_agendamento"]));
+	return movements.find((movement) => {
+		const occurredAt = new Date(movement.emitido_em);
+		if (Number.isNaN(occurredAt.getTime()) || (!Number.isNaN(lowerBound.getTime()) && occurredAt < lowerBound)) return false;
+		const movementOrder = normalizeServiceOrder(movement.os_numero);
+		if (serviceOrder && movementOrder) return serviceOrder === movementOrder;
+		return Boolean(customerName && customerName === normalizeText(movement.parceiro_nome).replace(/^\d+\s+/, ""));
+	});
+}
+
 async function mapWithConcurrency(items, concurrency, mapper) {
 	const results = new Array(items.length);
 	let nextIndex = 0;
@@ -557,6 +606,21 @@ function hasOpenMapOrder(index, data) {
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
+	const stockReturn = findStockReturnEvidence(data, context.stockReturnMovements);
+	if (stockReturn) {
+		await context.workflow.transition(appointmentId, {
+			status: STATUS_COLLECTED,
+			reason: "Conclusão automática: devolução ao estoque confirmada pelo Playground.",
+			source: "playground_automatico",
+			automatic: true,
+			data: {
+				os: data.os || "",
+				checkedAt: context.checkedAt,
+				movementId: stockReturn.movimento_estoque_id || stockReturn.nota_id || stockReturn.id,
+			},
+		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
+		return { kind: "completed", checked: true, updated: { id: appointmentId, status: STATUS_COLLECTED, os: data.os || "" } };
+	}
 	const eligibility = getAutomaticEligibility(data, context);
 	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
 	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
@@ -585,7 +649,11 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
-		if (data.status === STATUS_RECONTACT) {
+		const appointmentDate = toDateKey(data.data || data.data_agendamento);
+		if (appointmentDate >= context.today && ![STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
+			return { kind: "open", checked: true };
+		}
+		if ([STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
 			return { kind: "open", checked: true };
 		}
 		await context.workflow.transition(appointmentId, {
@@ -623,6 +691,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 	const orders = await listCollection(MAP_COLLECTION);
 	const openMapOrderIndex = buildOpenMapOrderIndex(orders);
 	const synchronizedOrders = await loadSynchronizedHubsoftOrders(appointments);
+	const stockReturnMovements = await loadStockReturnEvidence(appointments);
 	const checkedAt = nowIso();
 	const today = currentDateKey();
 	const summary = {
@@ -648,6 +717,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 				startDate,
 				checkedAt,
 				synchronizedOrders,
+				stockReturnMovements,
 				openMapOrderIndex,
 			});
 		} catch (error) {
