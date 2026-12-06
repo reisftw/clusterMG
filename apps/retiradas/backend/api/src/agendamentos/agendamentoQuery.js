@@ -1,0 +1,102 @@
+const db = require("../db");
+const { getUserRegional } = require("../security/regionalScope");
+
+function int(value, fallback, max = 100) {
+	const parsed = Number.parseInt(value, 10);
+	return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), max) : fallback;
+}
+
+function scopedRegional(user = {}) {
+	const role = String(user.role || user.profile?.role || "").toLowerCase();
+	return role === "supervisor" ? getUserRegional(user) : "";
+}
+
+function addFilter(where, params, sql, value) {
+	params.push(value);
+	where.push(sql.replace("?", `$${params.length}`));
+}
+
+async function list(query = {}, user = {}) {
+	const page = int(query.page, 1, 100000);
+	const limit = int(query.limit, 25, 100);
+	const where = [];
+	const params = [];
+	const regional = scopedRegional(user);
+	if (regional) addFilter(where, params, "lower(regional)=lower(?)", regional);
+	if (query.status) addFilter(where, params, "status=?", query.status);
+	if (query.technician) addFilter(where, params, "tecnico_nome=?", query.technician);
+	if (query.startDate) addFilter(where, params, "data>=?::date", query.startDate);
+	if (query.endDate) addFilter(where, params, "data<=?::date", query.endDate);
+	if (query.period === "today") where.push("data=current_date");
+	if (query.period === "upcoming") where.push("data>=current_date and status<>'Cancelado'");
+	if (query.period === "pending") where.push("status not in ('Entregue','Concluido','Cancelado')");
+	if (query.period === "recontacts") where.push("status='Aguardando recontato'");
+	if (query.period === "waiting_customer") where.push("status='Aguardando cliente'");
+	if (query.search) {
+		addFilter(where, params, `concat_ws(' ',cliente_nome,codigo_cliente,contrato,os,tecnico_nome,cidade,observacao,responsavel_nome) ilike '%'||?||'%'`, query.search.trim());
+	}
+	const clause = where.length ? `where ${where.join(" and ")}` : "";
+	const sort = ["recontacts", "waiting_customer"].includes(query.period)
+		? "coalesce(sla_limite_em,recontato_em,ultimo_contato_em,criado_em,created_at) asc"
+		: "data asc, coalesce(hora,'23:59'::time) asc, created_at asc";
+	const count = await db.query(`select count(*)::int total from agendamentos ${clause}`, params);
+	const dataParams = [...params, limit, (page - 1) * limit];
+	const result = await db.query(
+		`select *, case when sla_limite_em is not null and sla_limite_em<now() then true else false end as sla_excedido
+		 from agendamentos ${clause} order by ${sort} limit $${params.length + 1} offset $${params.length + 2}`,
+		dataParams,
+	);
+	const facetWhere = regional
+		? "where lower(regional)=lower($1) and tecnico_nome is not null and btrim(tecnico_nome)<>''"
+		: "where tecnico_nome is not null and btrim(tecnico_nome)<>''";
+	const facets = await db.query(
+		`select distinct tecnico_nome from agendamentos ${facetWhere} order by tecnico_nome`,
+		regional ? [regional] : [],
+	);
+	return {
+		items: result.rows,
+		total: count.rows[0]?.total || 0,
+		page,
+		limit,
+		totalPages: Math.max(1, Math.ceil((count.rows[0]?.total || 0) / limit)),
+		facets: { technicians: facets.rows.map((row) => row.tecnico_nome) },
+	};
+}
+
+async function summary(user = {}) {
+	const regional = scopedRegional(user);
+	const params = regional ? [regional] : [];
+	const where = regional ? "where lower(regional)=lower($1)" : "";
+	const result = await db.query(
+		`select
+		 count(*) filter (where data=current_date)::int hoje,
+		 count(*) filter (where status not in ('Entregue','Concluido','Cancelado'))::int pendentes,
+		 count(*) filter (where status='Aguardando recontato')::int recontatos,
+		 count(*) filter (where status='Aguardando cliente')::int aguardando_cliente,
+		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos,
+		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int sla_excedido
+		 from agendamentos ${where}`,
+		params,
+	);
+	return result.rows[0] || {};
+}
+
+async function metrics(user = {}) {
+	const regional = scopedRegional(user);
+	const params = regional ? [regional] : [];
+	const where = regional ? "where lower(regional)=lower($1)" : "";
+	const result = await db.query(
+		`select
+		 count(*) filter (where status='Aguardando recontato')::int fila_recontato,
+		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int fora_sla,
+		 round(avg(extract(epoch from (coalesce(ultimo_contato_em,now())-recontato_em))/3600) filter (where recontato_em is not null),1) tempo_medio_recontato_horas,
+		 count(*) filter (where reagendamento_numero>0)::int reagendados,
+		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos,
+		 count(*) filter (where status='Nao recolhido' or tentativa_retirada>1)::int tentativas_adicionais
+		 from agendamentos ${where}`,
+		params,
+	);
+	return result.rows[0] || {};
+}
+
+module.exports = { list, summary, metrics };
