@@ -63,7 +63,7 @@ function phoneKey(value) {
 
 function getDate(item, fields) {
 	for (const field of fields) {
-		const value = item?.[field];
+		const value = field.split(".").reduce((current, key) => current?.[key], item);
 		if (!value) continue;
 		const rawValue = value?.value || value;
 		if (typeof rawValue === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
@@ -214,6 +214,35 @@ function isCollectedAppointment(item) {
 	);
 }
 
+function getCompletionDate(item) {
+	if (!isCollectedAppointment(item)) return null;
+	return getDate(item, [
+		"recolhido_em",
+		"recolhidoEm",
+		"desfecho_em",
+		"desfechoEm",
+		"conclusao_evidencia.checkedAt",
+		"conclusao_evidencia.at",
+		"atualizadoEm",
+		"atualizado_em",
+	]);
+}
+
+function isReconciledAppointment(item) {
+	const evidence = normalizeText(
+		item?.conclusao_evidencia?.source ||
+			item?.conclusao_evidencia?.evidence ||
+			item?.verificacao_mapa?.origem ||
+			item?.motivo_recolhido ||
+			"",
+	);
+	return Boolean(
+		item?.conclusao_automatica ||
+			item?.verificacao_mapa?.status === "nao_encontrado_no_mapa" ||
+			/(automatic|concili|hubsoft|playground|mapa)/.test(evidence),
+	);
+}
+
 function getRecordOrigin(item = {}) {
 	return normalizeText(
 		item.origem ||
@@ -313,6 +342,31 @@ function buildPersonKey(item) {
 	);
 }
 
+function buildIdentityKeys(item = {}) {
+	const keys = new Set();
+	phoneVariants(item.telefone || item.telefone_digits || item.phone).forEach(
+		(value) => keys.add(`telefone:${value}`),
+	);
+	const customerCode = normalizeDigits(
+		item.codigo_cliente || item.codigoCliente || item.cod_cliente,
+	);
+	const serviceOrder = normalizeDigits(
+		item.os || item.num_os || item.numero_os || item.ordem_servico,
+	);
+	if (customerCode) keys.add(`cliente:${customerCode}`);
+	if (serviceOrder) keys.add(`os:${serviceOrder}`);
+	return [...keys];
+}
+
+function hasSharedIdentity(item, identityKeys) {
+	if (!identityKeys.size) return true;
+	return buildIdentityKeys(item).some((key) => identityKeys.has(key));
+}
+
+function uniquePeople(items) {
+	return new Set(items.map(buildPersonKey).filter(Boolean)).size;
+}
+
 export function summarize(
 	{ historico = [], callbacks = [], fila = [], agendamentos = [] },
 	bounds,
@@ -332,10 +386,14 @@ export function summarize(
 	const sentHistory = realHistorico.filter(
 		(item) => isSent(item) && inPeriod(getReferenceDate(item), bounds),
 	);
+	const allSentIdentityKeys = new Set(
+		realHistorico.filter(isSent).flatMap(buildIdentityKeys),
+	);
 	const failedHistory = realHistorico.filter(
 		(item) => isFailed(item) && inPeriod(getReferenceDate(item), bounds),
 	);
 	const sentKeys = new Set(sentHistory.map(buildPersonKey).filter(Boolean));
+	const sentIdentityKeys = new Set(sentHistory.flatMap(buildIdentityKeys));
 	const cutoffDate = getCutoffDate(bounds);
 	const nextCutoffDay = startOfDay(addDays(cutoffDate, 1));
 
@@ -345,26 +403,14 @@ export function summarize(
 	const appointmentsInPeriod = realAgendamentos.filter((item) =>
 		inPeriod(getAppointmentDate(item), bounds),
 	);
-	const responseKeys = new Set(
-		callbacksInPeriod.map(buildPersonKey).filter(Boolean),
+	const linkedAppointmentsInPeriod = appointmentsInPeriod.filter((item) =>
+		hasSharedIdentity(item, sentIdentityKeys),
 	);
-	const scheduledKeys = new Set(
-		appointmentsInPeriod.map(buildPersonKey).filter(Boolean),
+	const linkedCallbacksInPeriod = callbacksInPeriod.filter((item) =>
+		hasSharedIdentity(item, sentIdentityKeys),
 	);
-	const linkedResponses = sentKeys.size
-		? [...responseKeys].filter((key) => sentKeys.has(key)).length
-		: responseKeys.size;
-	const linkedScheduled = sentKeys.size
-		? [...scheduledKeys].filter((key) => sentKeys.has(key)).length
-		: scheduledKeys.size;
-	const linkedAppointmentsInPeriod = appointmentsInPeriod.filter((item) => {
-		const key = buildPersonKey(item);
-		return !sentKeys.size || !key || sentKeys.has(key);
-	});
-	const linkedCallbacksInPeriod = callbacksInPeriod.filter((item) => {
-		const key = buildPersonKey(item);
-		return !sentKeys.size || !key || sentKeys.has(key);
-	});
+	const linkedResponses = uniquePeople(linkedCallbacksInPeriod);
+	const linkedScheduled = uniquePeople(linkedAppointmentsInPeriod);
 	const dueAppointments = linkedAppointmentsInPeriod.filter((appointment) => {
 		const date = getAppointmentDate(appointment);
 		return date ? date < nextCutoffDay : true;
@@ -374,6 +420,14 @@ export function summarize(
 		return date ? date >= nextCutoffDay : false;
 	});
 	const collectedAppointments = dueAppointments.filter(isCollectedAppointment);
+	const linkedCompletedInPeriod = realAgendamentos.filter(
+		(item) =>
+			hasSharedIdentity(item, allSentIdentityKeys) &&
+			inPeriod(getCompletionDate(item), bounds),
+	);
+	const reconciledInPeriod = linkedCompletedInPeriod.filter(
+		isReconciledAppointment,
+	);
 
 	const byCity = new Map();
 	sentHistory.forEach((item) => {
@@ -449,6 +503,8 @@ export function summarize(
 		scheduledFuture,
 		collected,
 		pendingCollection,
+		completedInPeriod: linkedCompletedInPeriod.length,
+		reconciledInPeriod: reconciledInPeriod.length,
 		cutoffDate,
 		cutoffLabel: formatShortDate(cutoffDate),
 		responseRate: pct(responses, totalMessages),
@@ -556,6 +612,16 @@ async function exportPdf({ summary, periodLabel }) {
 				"Diferenca em aberto",
 				String(summary.pendingCollection),
 				`Agendados ate ${summary.cutoffLabel} ainda sem recolhimento`,
+			],
+			[
+				"Conclusoes registradas no periodo",
+				String(summary.completedInPeriod),
+				"Inclui agendamentos originados em periodos anteriores",
+			],
+			[
+				"Conciliacoes automaticas",
+				String(summary.reconciledInPeriod),
+				"Confirmadas pelo HubSoft, mapa ou Playground",
 			],
 			[
 				"Conversão de atendimento",
@@ -675,8 +741,12 @@ export default function MensageriaRelatoriosPage() {
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<button onClick={load} className="btn-secondary" disabled={loading}>
+						<button
 							type="button"
+							onClick={load}
+							className="btn-secondary"
+							disabled={loading}
+						>
 							<RefreshCw size={16} className={loading ? "animate-spin" : ""} />{" "}
 							Atualizar
 						</button>
@@ -812,6 +882,42 @@ export default function MensageriaRelatoriosPage() {
 					tone="orange"
 					icon={Funnel}
 				/>
+			</section>
+
+			<section className="grid gap-3 border-y border-slate-200 bg-white px-5 py-4 md:grid-cols-3">
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Conclusões no período
+					</p>
+					<p className="mt-1 text-2xl font-black text-slate-950">
+						{summary.completedInPeriod}
+					</p>
+					<p className="text-sm text-slate-500">
+						Agendamentos concluídos, inclusive de períodos anteriores.
+					</p>
+				</div>
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Conciliações automáticas
+					</p>
+					<p className="mt-1 text-2xl font-black text-emerald-700">
+						{summary.reconciledInPeriod}
+					</p>
+					<p className="text-sm text-slate-500">
+						Conclusões confirmadas pelo HubSoft, mapa ou Playground.
+					</p>
+				</div>
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Agendamentos vencidos em aberto
+					</p>
+					<p className="mt-1 text-2xl font-black text-orange-700">
+						{summary.pendingCollection}
+					</p>
+					<p className="text-sm text-slate-500">
+						Agendados até {summary.cutoffLabel} ainda sem conclusão.
+					</p>
+				</div>
 			</section>
 
 			<section className="grid gap-4 xl:grid-cols-2">

@@ -313,14 +313,10 @@ function createMensageriaRouter({
 	router.get("/relatorios/dados", requireHistoricoView, async (_req, res, next) => {
 		try {
 			const [historico, callbacks, fila, agendamentoDocuments] = await Promise.all([
-				listAll((options) => mensageriaRepository.listHistoryEntries(options)),
-				listAll((options) => mensageriaRepository.listCallbacks(options)),
-				listAll((options) => mensageriaRepository.listQueueMessages(options)),
-				listAll(
-					(options) =>
-						agendamentosRepository.listAppointmentDocuments(options),
-					{ max: 2000 },
-				),
+				mensageriaRepository.listAllHistoryEntries(),
+				mensageriaRepository.listAllCallbacks(),
+				mensageriaRepository.listAllQueueMessages(),
+				agendamentosRepository.listAllAppointmentDocuments(),
 			]);
 			res.json({
 				historico,
