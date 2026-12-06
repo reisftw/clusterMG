@@ -434,12 +434,11 @@ async function reconcileAppointmentsWithMapa({
 	return summary;
 }
 
-function getAutomaticEligibility(data, { today, historyStart }) {
+function getAutomaticEligibility(data, { today }) {
 	const date = toDateKey(data.data || data.data_agendamento);
 	if (!date) return { ok: false, reason: "sem_data" };
-	if (date < historyStart) return { ok: false, reason: "fora_do_periodo" };
 	if (date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (![STATUS_SENT_TO_TECHNICIAN, "Aguardando recontato"].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -545,7 +544,6 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		workflow,
 		today,
 		checkedAt,
-		historyStart: process.env.AGENDAMENTOS_HISTORY_START || "2026-01-01",
 	}));
 	results.forEach((result) => {
 		if (result.checked) summary.checked += 1;

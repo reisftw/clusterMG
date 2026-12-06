@@ -14,7 +14,7 @@ import {
 	buscarMetricasAgendamentos, buscarResumoAgendamentos,
 	buscarStatusVerificacaoAgendamentos, executarVerificacaoAgendamentos,
 	reagendarAgendamento, registrarContatoAgendamento, criarAgendamento,
-	atualizarAgendamento, excluirAgendamento, liberarTratativa,
+	atualizarAgendamento, excluirAgendamento, liberarTratativa, transicionarAgendamento,
 } from "../services/agendamentosService";
 import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
 import AgendamentoModal from "./AgendamentoModal";
@@ -51,6 +51,15 @@ function appointmentCardBorder(recontact, waitingCustomer) {
 	if (recontact) return "border-orange-200";
 	if (waitingCustomer) return "border-yellow-200";
 	return "border-gray-100";
+}
+
+function slaPresentation(item) {
+	if (item.status !== "Aguardando recontato" || !item.recontato_em) return null;
+	const elapsedHours = Math.max(0, (Date.now() - new Date(item.recontato_em).getTime()) / 3600000);
+	if (elapsedHours > 24) return { label: "Crítico", className: "text-red-700" };
+	if (elapsedHours > 12) return { label: "Prioritário", className: "text-orange-700" };
+	if (elapsedHours > 4) return { label: "Atenção", className: "text-amber-700" };
+	return { label: "Dentro do prazo", className: "text-emerald-700" };
 }
 
 function MetricCard({ label, value, tone, icon: Icon, selected, onClick }) {
@@ -201,9 +210,10 @@ export default function AgendamentosV2Page() {
 				const recontact = item.status === "Aguardando recontato";
 				const waitingCustomer = item.status === "Aguardando cliente";
 				const sent = item.status === "Enviado ao tecnico";
+				const sla = slaPresentation(item);
 				return <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${appointmentCardBorder(recontact, waitingCustomer)}`}>
 					<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
-					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={item.sla_excedido ? "font-bold text-red-600" : ""}><b>SLA:</b> {item.sla_excedido ? "Excedido" : formatDateTime(item.sla_limite_em)}</span></div>
+					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
 					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
 					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {item.responsavel_nome || "Sem responsável"}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
 					<div className="mt-4 flex flex-wrap gap-2">
@@ -214,6 +224,7 @@ export default function AgendamentosV2Page() {
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => openWhatsapp(item)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><MessageCircle size={14}/>WhatsApp</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "contact", item })} className="rounded-lg border border-yellow-300 px-3 py-2 text-xs font-bold text-yellow-800">Confirmar contato</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}
+						{waitingCustomer && canManage && <button type="button" onClick={() => { if (window.confirm("Cancelar este agendamento?")) void runAction(() => transicionarAgendamento(item.id, { status: "Cancelado", reason: "Cancelado pelo BackOffice." })); }} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700">Cancelar</button>}
 						<button type="button" onClick={() => showHistory(item)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><History size={14}/>Histórico</button>
 						{canManage && <button type="button" onClick={() => setModal(item)} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar</button>}
 						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) void runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
