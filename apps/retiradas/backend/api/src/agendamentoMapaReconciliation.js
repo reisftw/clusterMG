@@ -511,6 +511,7 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
+	const appointmentId = data.database_id || record.documentId;
 	const eligibility = getAutomaticEligibility(data, context);
 	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
 	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
@@ -530,16 +531,16 @@ async function reconcileAutomaticAppointment(record, context) {
 	}
 	const evidence = findCompletionEvidence(payload, data.os);
 	if (!evidence) {
-		await context.workflow.transition(record.documentId, {
+		await context.workflow.transition(appointmentId, {
 			status: STATUS_RECONTACT,
 			reason: "Retirada não confirmada no HubSoft após a data agendada.",
 			source: "hubsoft_automatico",
 			automatic: true,
 			data: { os: data.os || "", checkedAt: context.checkedAt },
 		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
-		return { kind: "recontact", checked: true, updated: { id: record.documentId, status: STATUS_RECONTACT, os: data.os || "" } };
+		return { kind: "recontact", checked: true, updated: { id: appointmentId, status: STATUS_RECONTACT, os: data.os || "" } };
 	}
-	await context.workflow.transition(record.documentId, {
+	await context.workflow.transition(appointmentId, {
 		status: STATUS_COLLECTED,
 		reason: "Conclusão confirmada por evidência do HubSoft.",
 		source: "hubsoft_automatico",
@@ -549,7 +550,7 @@ async function reconcileAutomaticAppointment(record, context) {
 	return {
 		kind: "completed",
 		checked: true,
-		updated: { id: record.documentId, status: STATUS_COLLECTED, os: firstText(data, ["os", "num_os", "numero_os"]) },
+		updated: { id: appointmentId, status: STATUS_COLLECTED, os: firstText(data, ["os", "num_os", "numero_os"]) },
 	};
 }
 
@@ -578,14 +579,21 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		updated: [],
 	};
 
-	const results = await mapWithConcurrency(appointments, 3, (record) => reconcileAutomaticAppointment(record, {
-		hubsoftIntegration,
-		workflow,
-		today,
-		startDate,
-		checkedAt,
-		synchronizedOrders,
-	}));
+	const results = await mapWithConcurrency(appointments, 3, async (record) => {
+		try {
+			return await reconcileAutomaticAppointment(record, {
+				hubsoftIntegration,
+				workflow,
+				today,
+				startDate,
+				checkedAt,
+				synchronizedOrders,
+			});
+		} catch (error) {
+			console.warn("[agendamentoMapaReconciliation] Agendamento ignorado:", error?.message || error);
+			return { kind: "skipped", reason: "falha_na_transicao", checked: true };
+		}
+	});
 	results.forEach((result) => {
 		if (result.checked) summary.checked += 1;
 		if (result.kind === "open") summary.aindaAbertos += 1;
