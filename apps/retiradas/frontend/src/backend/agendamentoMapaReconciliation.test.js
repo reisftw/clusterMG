@@ -65,6 +65,23 @@ function loadReconciliation({ documents, agendamentosRepository, notifications, 
 	return require("./api/src/agendamentoMapaReconciliation.js");
 }
 
+async function runAutomaticCase({ appointment, orders = [], movements = [], hubsoftPayload }) {
+	const workflow = { transition: vi.fn(async () => ({})) };
+	const hubsoft = { searchOrdensServico: vi.fn(async () => hubsoftPayload) };
+	const db = makeDbMock();
+	db.query.mockImplementation(async (sql) => String(sql).includes("movimentacoes_estoque")
+		? { rows: movements }
+		: { rows: [] });
+	const reconciliation = loadReconciliation({
+		db,
+		documents: { listAllDocuments: vi.fn(async () => orders) },
+		agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [appointment]) },
+		notifications: {}, hubsoft, workflow,
+	});
+	const summary = await reconciliation.reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_automatico" });
+	return { summary, workflow, hubsoft };
+}
+
 describe("agendamentoMapaReconciliation", () => {
 	afterEach(() => {
 		clearModules();
@@ -506,46 +523,31 @@ describe("agendamentoMapaReconciliation", () => {
 	});
 
 	it("mantem o agendamento de hoje quando a O.S. continua aberta", async () => {
-		const workflow = { transition: vi.fn(async () => ({})) };
-		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
-			ordens_servico: [{ numero_os: "014326004000535006", status: "Pendente", tipo_ordem_servico: "Retirada" }],
-		})) };
-		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
-			db: makeDbMock(),
-			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+		const { summary, workflow } = await runAutomaticCase({
+			appointment: {
 				documentId: "ag-hoje-aberta",
 				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
-			}]) },
-			notifications: {}, hubsoft, workflow,
+			},
+			hubsoftPayload: {
+			ordens_servico: [{ numero_os: "014326004000535006", status: "Pendente", tipo_ordem_servico: "Retirada" }],
+			},
 		});
-
-		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_hoje_aberta" });
 
 		expect(workflow.transition).not.toHaveBeenCalled();
 		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
 	});
 
 	it("conclui por devolucao ao estoque mesmo quando a O.S. ainda aparece aberta", async () => {
-		const workflow = { transition: vi.fn(async () => ({})) };
-		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
-			ordens_servico: [{ numero_os: "014326004000535004", status: "Pendente", tipo_ordem_servico: "Retirada" }],
-		})) };
-		const db = makeDbMock();
-		db.query.mockImplementation(async (sql) => String(sql).includes("movimentacoes_estoque")
-			? { rows: [{ id: "mov-1", os_numero: "014326004000535004", parceiro_nome: "CLIENTE DEVOLVIDO", emitido_em: "2026-12-05T15:00:00Z", observacao_raw: "Operacao: Retorno ao Estoque tipo: entrada" }] }
-			: { rows: [] });
-		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
-			db,
-			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+		const { summary, workflow, hubsoft } = await runAutomaticCase({
+			appointment: {
 				documentId: "ag-devolvido",
 				data: { database_id: "id-devolvido", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Aguardando recontato" },
-			}]) },
-			notifications: {}, hubsoft, workflow,
+			},
+			movements: [{ id: "mov-1", os_numero: "014326004000535004", parceiro_nome: "CLIENTE DEVOLVIDO", emitido_em: "2026-12-05T15:00:00Z", observacao_raw: "Operacao: Retorno ao Estoque tipo: entrada" }],
+			hubsoftPayload: {
+			ordens_servico: [{ numero_os: "014326004000535004", status: "Pendente", tipo_ordem_servico: "Retirada" }],
+			},
 		});
-
-		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_devolucao" });
 
 		expect(hubsoft.searchOrdensServico).not.toHaveBeenCalled();
 		expect(workflow.transition).toHaveBeenCalledWith("id-devolvido", expect.objectContaining({
@@ -557,25 +559,16 @@ describe("agendamentoMapaReconciliation", () => {
 	});
 
 	it("ignora movimentacao de estoque anterior ao agendamento", async () => {
-		const workflow = { transition: vi.fn(async () => ({})) };
-		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
-			ordens_servico: [{ numero_os: "014326004000535005", status: "Pendente", tipo_ordem_servico: "Retirada" }],
-		})) };
-		const db = makeDbMock();
-		db.query.mockImplementation(async (sql) => String(sql).includes("movimentacoes_estoque")
-			? { rows: [{ id: "mov-antigo", os_numero: "014326004000535005", parceiro_nome: "CLIENTE", emitido_em: "2026-10-01T15:00:00Z", observacao_raw: "Operacao: Retorno ao Estoque tipo: entrada" }] }
-			: { rows: [] });
-		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
-			db,
-			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+		const { summary, workflow, hubsoft } = await runAutomaticCase({
+			appointment: {
 				documentId: "ag-atual",
 				data: { database_id: "id-atual", os: "014326004000535005", cliente_nome: "CLIENTE", data: "2026-12-05", status: "Aguardando recontato" },
-			}]) },
-			notifications: {}, hubsoft, workflow,
+			},
+			movements: [{ id: "mov-antigo", os_numero: "014326004000535005", parceiro_nome: "CLIENTE", emitido_em: "2026-10-01T15:00:00Z", observacao_raw: "Operacao: Retorno ao Estoque tipo: entrada" }],
+			hubsoftPayload: {
+			ordens_servico: [{ numero_os: "014326004000535005", status: "Pendente", tipo_ordem_servico: "Retirada" }],
+			},
 		});
-
-		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_movimento_antigo" });
 
 		expect(hubsoft.searchOrdensServico).toHaveBeenCalled();
 		expect(workflow.transition).not.toHaveBeenCalled();
