@@ -84,4 +84,109 @@ describe("MensageriaRelatoriosPage summary", () => {
 			}),
 		]);
 	});
+
+	it("vincula o mesmo cliente por codigo quando o telefone nao esta no agendamento", () => {
+		const summary = summarize(
+			{
+				historico: [
+					{
+						status: "enviado",
+						telefone: "5531999990000",
+						codigo_cliente: "100",
+						criadoEm: "2026-09-01T10:00:00.000Z",
+					},
+				],
+				callbacks: [
+					{
+						telefone: "5531999990000",
+						codigo_cliente: "100",
+						recebidoEm: "2026-09-01T11:00:00.000Z",
+					},
+				],
+				fila: [],
+				agendamentos: [
+					{
+						id: "ag-1",
+						codigo_cliente: "100",
+						data: "2026-09-02",
+						status: "Concluido",
+						atualizadoEm: "2026-09-03T12:00:00.000Z",
+					},
+				],
+			},
+			periodBounds("month", 8, "2", 2026),
+		);
+
+		expect(summary.scheduled).toBe(1);
+		expect(summary.collected).toBe(1);
+		expect(summary.completedInPeriod).toBe(1);
+	});
+
+	it("contabiliza conclusao automatica no periodo em que ocorreu", () => {
+		const summary = summarize(
+			{
+				historico: [
+					{
+						status: "enviado",
+						codigo_cliente: "200",
+						criadoEm: "2026-08-29T10:00:00.000Z",
+					},
+				],
+				callbacks: [],
+				fila: [],
+				agendamentos: [
+					{
+						id: "ag-2",
+						codigo_cliente: "200",
+						data: "2026-08-30",
+						status: "Concluido",
+						conclusao_automatica: true,
+						conclusao_evidencia: {
+							checkedAt: "2026-09-04T12:00:00.000Z",
+							source: "hubsoft_automatico",
+						},
+						atualizadoEm: "2026-09-04T12:00:00.000Z",
+					},
+				],
+			},
+			periodBounds("month", 8, "2", 2026),
+		);
+
+		expect(summary.scheduled).toBe(0);
+		expect(summary.completedInPeriod).toBe(1);
+		expect(summary.reconciledInPeriod).toBe(1);
+	});
+
+	it("inclui agendamentos de todas as origens nos indicadores operacionais", () => {
+		const summary = summarize(
+			{
+				historico: [],
+				callbacks: [],
+				fila: [],
+				agendamentos: [
+					{
+						id: "ag-manual",
+						codigo_cliente: "300",
+						cidade: "Lavras",
+						data: "2026-09-02",
+						status: "Concluido",
+						atualizadoEm: "2026-09-03T12:00:00.000Z",
+					},
+				],
+			},
+			periodBounds("month", 8, "2", 2026),
+		);
+
+		expect(summary.scheduled).toBe(1);
+		expect(summary.linkedScheduled).toBe(0);
+		expect(summary.collected).toBe(1);
+		expect(summary.completedInPeriod).toBe(1);
+		expect(summary.byCity).toEqual([
+			expect.objectContaining({
+				cidade: "Lavras",
+				agendados: 1,
+				recolhidos: 1,
+			}),
+		]);
+	});
 });

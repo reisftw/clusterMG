@@ -63,7 +63,7 @@ function phoneKey(value) {
 
 function getDate(item, fields) {
 	for (const field of fields) {
-		const value = item?.[field];
+		const value = field.split(".").reduce((current, key) => current?.[key], item);
 		if (!value) continue;
 		const rawValue = value?.value || value;
 		if (typeof rawValue === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
@@ -214,6 +214,35 @@ function isCollectedAppointment(item) {
 	);
 }
 
+function getCompletionDate(item) {
+	if (!isCollectedAppointment(item)) return null;
+	return getDate(item, [
+		"recolhido_em",
+		"recolhidoEm",
+		"desfecho_em",
+		"desfechoEm",
+		"conclusao_evidencia.checkedAt",
+		"conclusao_evidencia.at",
+		"atualizadoEm",
+		"atualizado_em",
+	]);
+}
+
+function isReconciledAppointment(item) {
+	const evidence = normalizeText(
+		item?.conclusao_evidencia?.source ||
+			item?.conclusao_evidencia?.evidence ||
+			item?.verificacao_mapa?.origem ||
+			item?.motivo_recolhido ||
+			"",
+	);
+	return Boolean(
+		item?.conclusao_automatica ||
+			item?.verificacao_mapa?.status === "nao_encontrado_no_mapa" ||
+			/(automatic|concili|hubsoft|playground|mapa)/.test(evidence),
+	);
+}
+
 function getRecordOrigin(item = {}) {
 	return normalizeText(
 		item.origem ||
@@ -313,6 +342,31 @@ function buildPersonKey(item) {
 	);
 }
 
+function buildIdentityKeys(item = {}) {
+	const keys = new Set();
+	phoneVariants(item.telefone || item.telefone_digits || item.phone).forEach(
+		(value) => keys.add(`telefone:${value}`),
+	);
+	const customerCode = normalizeDigits(
+		item.codigo_cliente || item.codigoCliente || item.cod_cliente,
+	);
+	const serviceOrder = normalizeDigits(
+		item.os || item.num_os || item.numero_os || item.ordem_servico,
+	);
+	if (customerCode) keys.add(`cliente:${customerCode}`);
+	if (serviceOrder) keys.add(`os:${serviceOrder}`);
+	return [...keys];
+}
+
+function hasSharedIdentity(item, identityKeys) {
+	if (!identityKeys.size) return false;
+	return buildIdentityKeys(item).some((key) => identityKeys.has(key));
+}
+
+function uniquePeople(items) {
+	return new Set(items.map(buildPersonKey).filter(Boolean)).size;
+}
+
 export function summarize(
 	{ historico = [], callbacks = [], fila = [], agendamentos = [] },
 	bounds,
@@ -336,6 +390,7 @@ export function summarize(
 		(item) => isFailed(item) && inPeriod(getReferenceDate(item), bounds),
 	);
 	const sentKeys = new Set(sentHistory.map(buildPersonKey).filter(Boolean));
+	const sentIdentityKeys = new Set(sentHistory.flatMap(buildIdentityKeys));
 	const cutoffDate = getCutoffDate(bounds);
 	const nextCutoffDay = startOfDay(addDays(cutoffDate, 1));
 
@@ -345,35 +400,27 @@ export function summarize(
 	const appointmentsInPeriod = realAgendamentos.filter((item) =>
 		inPeriod(getAppointmentDate(item), bounds),
 	);
-	const responseKeys = new Set(
-		callbacksInPeriod.map(buildPersonKey).filter(Boolean),
+	const linkedAppointmentsInPeriod = appointmentsInPeriod.filter((item) =>
+		hasSharedIdentity(item, sentIdentityKeys),
 	);
-	const scheduledKeys = new Set(
-		appointmentsInPeriod.map(buildPersonKey).filter(Boolean),
+	const linkedCallbacksInPeriod = callbacksInPeriod.filter((item) =>
+		hasSharedIdentity(item, sentIdentityKeys),
 	);
-	const linkedResponses = sentKeys.size
-		? [...responseKeys].filter((key) => sentKeys.has(key)).length
-		: responseKeys.size;
-	const linkedScheduled = sentKeys.size
-		? [...scheduledKeys].filter((key) => sentKeys.has(key)).length
-		: scheduledKeys.size;
-	const linkedAppointmentsInPeriod = appointmentsInPeriod.filter((item) => {
-		const key = buildPersonKey(item);
-		return !sentKeys.size || !key || sentKeys.has(key);
-	});
-	const linkedCallbacksInPeriod = callbacksInPeriod.filter((item) => {
-		const key = buildPersonKey(item);
-		return !sentKeys.size || !key || sentKeys.has(key);
-	});
-	const dueAppointments = linkedAppointmentsInPeriod.filter((appointment) => {
+	const linkedResponses = uniquePeople(linkedCallbacksInPeriod);
+	const linkedScheduled = uniquePeople(linkedAppointmentsInPeriod);
+	const dueAppointments = appointmentsInPeriod.filter((appointment) => {
 		const date = getAppointmentDate(appointment);
 		return date ? date < nextCutoffDay : true;
 	});
-	const futureAppointments = linkedAppointmentsInPeriod.filter((appointment) => {
+	const futureAppointments = appointmentsInPeriod.filter((appointment) => {
 		const date = getAppointmentDate(appointment);
 		return date ? date >= nextCutoffDay : false;
 	});
 	const collectedAppointments = dueAppointments.filter(isCollectedAppointment);
+	const completedInPeriod = realAgendamentos.filter((item) =>
+		inPeriod(getCompletionDate(item), bounds),
+	);
+	const reconciledInPeriod = completedInPeriod.filter(isReconciledAppointment);
 
 	const byCity = new Map();
 	sentHistory.forEach((item) => {
@@ -405,7 +452,7 @@ export function summarize(
 		current.respostas += 1;
 		byCity.set(city, current);
 	});
-	linkedAppointmentsInPeriod.forEach((item) => {
+	appointmentsInPeriod.forEach((item) => {
 		const city = String(item.cidade || "Sem cidade").trim() || "Sem cidade";
 		const current = byCity.get(city) || {
 			cidade: city,
@@ -433,7 +480,7 @@ export function summarize(
 	const totalMessages = sentHistory.length;
 	const totalUnique = sentKeys.size || totalMessages;
 	const responses = linkedResponses;
-	const scheduled = linkedScheduled;
+	const scheduled = appointmentsInPeriod.length;
 	const scheduledDue = dueAppointments.length;
 	const scheduledFuture = futureAppointments.length;
 	const collected = collectedAppointments.length;
@@ -449,12 +496,15 @@ export function summarize(
 		scheduledFuture,
 		collected,
 		pendingCollection,
+		linkedScheduled,
+		completedInPeriod: completedInPeriod.length,
+		reconciledInPeriod: reconciledInPeriod.length,
 		cutoffDate,
 		cutoffLabel: formatShortDate(cutoffDate),
 		responseRate: pct(responses, totalMessages),
-		scheduleRate: pct(scheduled, totalMessages),
+		scheduleRate: pct(linkedScheduled, totalMessages),
 		collectionRate: pct(collected, scheduledDue),
-		atendimentoConversion: pct(scheduled, responses),
+		atendimentoConversion: pct(linkedScheduled, responses),
 		fieldSuccessRate: pct(collected, scheduledDue),
 		byCity: [...byCity.values()].sort((a, b) => b.enviados - a.enviados),
 	};
@@ -539,8 +589,13 @@ async function exportPdf({ summary, periodLabel }) {
 			],
 			[
 				"Taxa de agendamento",
-				pctText(summary.scheduled, summary.totalMessages),
-				`${summary.scheduled} de ${summary.totalMessages} agendaram`,
+				pctText(summary.linkedScheduled, summary.totalMessages),
+				`${summary.linkedScheduled} de ${summary.totalMessages} contatos da Mensageria agendaram`,
+			],
+			[
+				"Agendamentos do sistema",
+				String(summary.scheduled),
+				"Todas as origens no período selecionado",
 			],
 			[
 				"Taxa de recolhimento final",
@@ -558,8 +613,18 @@ async function exportPdf({ summary, periodLabel }) {
 				`Agendados ate ${summary.cutoffLabel} ainda sem recolhimento`,
 			],
 			[
+				"Conclusoes registradas no periodo",
+				String(summary.completedInPeriod),
+				"Inclui agendamentos originados em periodos anteriores",
+			],
+			[
+				"Conciliacoes automaticas",
+				String(summary.reconciledInPeriod),
+				"Confirmadas pelo HubSoft, mapa ou Playground",
+			],
+			[
 				"Conversão de atendimento",
-				pctText(summary.scheduled, summary.responses),
+				pctText(summary.linkedScheduled, summary.responses),
 				"Agendados sobre respondidos",
 			],
 			[
@@ -675,8 +740,12 @@ export default function MensageriaRelatoriosPage() {
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<button onClick={load} className="btn-secondary" disabled={loading}>
+						<button
 							type="button"
+							onClick={load}
+							className="btn-secondary"
+							disabled={loading}
+						>
 							<RefreshCw size={16} className={loading ? "animate-spin" : ""} />{" "}
 							Atualizar
 						</button>
@@ -800,8 +869,8 @@ export default function MensageriaRelatoriosPage() {
 				/>
 				<MetricCard
 					title="Taxa de agendamento"
-					value={pctText(summary.scheduled, summary.totalMessages)}
-					helper={`${summary.scheduled} de ${summary.totalMessages} geraram agendamento`}
+					value={pctText(summary.linkedScheduled, summary.totalMessages)}
+					helper={`${summary.linkedScheduled} de ${summary.totalMessages} contatos da Mensageria agendaram`}
 					tone="purple"
 					icon={Target}
 				/>
@@ -812,6 +881,42 @@ export default function MensageriaRelatoriosPage() {
 					tone="orange"
 					icon={Funnel}
 				/>
+			</section>
+
+			<section className="grid gap-3 border-y border-slate-200 bg-white px-5 py-4 md:grid-cols-3">
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Conclusões no período
+					</p>
+					<p className="mt-1 text-2xl font-black text-slate-950">
+						{summary.completedInPeriod}
+					</p>
+					<p className="text-sm text-slate-500">
+						Todos os agendamentos concluídos, independentemente da origem.
+					</p>
+				</div>
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Conciliações automáticas
+					</p>
+					<p className="mt-1 text-2xl font-black text-emerald-700">
+						{summary.reconciledInPeriod}
+					</p>
+					<p className="text-sm text-slate-500">
+						Conclusões confirmadas pelo HubSoft, mapa ou Playground.
+					</p>
+				</div>
+				<div>
+					<p className="text-xs font-black uppercase text-slate-500">
+						Agendamentos vencidos em aberto
+					</p>
+					<p className="mt-1 text-2xl font-black text-orange-700">
+						{summary.pendingCollection}
+					</p>
+					<p className="text-sm text-slate-500">
+						Agendados até {summary.cutoffLabel} ainda sem conclusão.
+					</p>
+				</div>
 			</section>
 
 			<section className="grid gap-4 xl:grid-cols-2">
@@ -828,8 +933,8 @@ export default function MensageriaRelatoriosPage() {
 							tone="bg-emerald-500"
 						/>
 						<FunnelBar
-							label="Clientes que agendaram"
-							value={summary.scheduled}
+							label="Contatos da Mensageria que agendaram"
+							value={summary.linkedScheduled}
 							total={summary.totalMessages}
 							tone="bg-violet-500"
 						/>
@@ -857,7 +962,7 @@ export default function MensageriaRelatoriosPage() {
 					<div className="mt-6 space-y-5">
 						<FunnelBar
 							label="Conversão de atendimento"
-							value={summary.scheduled}
+							value={summary.linkedScheduled}
 							total={summary.responses}
 							tone="bg-blue-600"
 						/>
@@ -881,10 +986,10 @@ export default function MensageriaRelatoriosPage() {
 				<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 					<div>
 						<h2 className="text-lg font-black text-slate-950">
-							Cidades enviadas
+							Cidades da operação
 						</h2>
 						<p className="mt-1 text-sm text-slate-500">
-							Todas as cidades com mensagens enviadas no período.
+							Mensagens e agendamentos de todas as origens no período.
 						</p>
 					</div>
 					<select

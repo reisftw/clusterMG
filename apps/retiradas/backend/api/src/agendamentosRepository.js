@@ -288,6 +288,8 @@ function mapAppointment(row = {}) {
 				mercado_empresa_id: row.mercado_empresa_id || "",
 				mercado_empresa_nome: row.mercado_empresa_nome || "",
 				verificacao_mapa: row.verificacao_mapa || null,
+				conclusao_automatica: Boolean(row.conclusao_automatica),
+				conclusao_evidencia: row.conclusao_evidencia || null,
 			},
 			row,
 			[
