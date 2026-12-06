@@ -603,6 +603,12 @@ function hasOpenMapOrder(index, data) {
 	);
 }
 
+function shouldPreserveOpenAppointment(data, today) {
+	const appointmentDate = toDateKey(data.data || data.data_agendamento);
+	const alreadyWaitingForCustomer = [STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status);
+	return alreadyWaitingForCustomer || appointmentDate >= today;
+}
+
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
@@ -649,11 +655,7 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
-		const appointmentDate = toDateKey(data.data || data.data_agendamento);
-		if (appointmentDate >= context.today && ![STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
-			return { kind: "open", checked: true };
-		}
-		if ([STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
+		if (shouldPreserveOpenAppointment(data, context.today)) {
 			return { kind: "open", checked: true };
 		}
 		await context.workflow.transition(appointmentId, {
