@@ -156,4 +156,37 @@ describe("MensageriaRelatoriosPage summary", () => {
 		expect(summary.completedInPeriod).toBe(1);
 		expect(summary.reconciledInPeriod).toBe(1);
 	});
+
+	it("inclui agendamentos de todas as origens nos indicadores operacionais", () => {
+		const summary = summarize(
+			{
+				historico: [],
+				callbacks: [],
+				fila: [],
+				agendamentos: [
+					{
+						id: "ag-manual",
+						codigo_cliente: "300",
+						cidade: "Lavras",
+						data: "2026-09-02",
+						status: "Concluido",
+						atualizadoEm: "2026-09-03T12:00:00.000Z",
+					},
+				],
+			},
+			periodBounds("month", 8, "2", 2026),
+		);
+
+		expect(summary.scheduled).toBe(1);
+		expect(summary.linkedScheduled).toBe(0);
+		expect(summary.collected).toBe(1);
+		expect(summary.completedInPeriod).toBe(1);
+		expect(summary.byCity).toEqual([
+			expect.objectContaining({
+				cidade: "Lavras",
+				agendados: 1,
+				recolhidos: 1,
+			}),
+		]);
+	});
 });

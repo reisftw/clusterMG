@@ -359,7 +359,7 @@ function buildIdentityKeys(item = {}) {
 }
 
 function hasSharedIdentity(item, identityKeys) {
-	if (!identityKeys.size) return true;
+	if (!identityKeys.size) return false;
 	return buildIdentityKeys(item).some((key) => identityKeys.has(key));
 }
 
@@ -386,9 +386,6 @@ export function summarize(
 	const sentHistory = realHistorico.filter(
 		(item) => isSent(item) && inPeriod(getReferenceDate(item), bounds),
 	);
-	const allSentIdentityKeys = new Set(
-		realHistorico.filter(isSent).flatMap(buildIdentityKeys),
-	);
 	const failedHistory = realHistorico.filter(
 		(item) => isFailed(item) && inPeriod(getReferenceDate(item), bounds),
 	);
@@ -411,23 +408,19 @@ export function summarize(
 	);
 	const linkedResponses = uniquePeople(linkedCallbacksInPeriod);
 	const linkedScheduled = uniquePeople(linkedAppointmentsInPeriod);
-	const dueAppointments = linkedAppointmentsInPeriod.filter((appointment) => {
+	const dueAppointments = appointmentsInPeriod.filter((appointment) => {
 		const date = getAppointmentDate(appointment);
 		return date ? date < nextCutoffDay : true;
 	});
-	const futureAppointments = linkedAppointmentsInPeriod.filter((appointment) => {
+	const futureAppointments = appointmentsInPeriod.filter((appointment) => {
 		const date = getAppointmentDate(appointment);
 		return date ? date >= nextCutoffDay : false;
 	});
 	const collectedAppointments = dueAppointments.filter(isCollectedAppointment);
-	const linkedCompletedInPeriod = realAgendamentos.filter(
-		(item) =>
-			hasSharedIdentity(item, allSentIdentityKeys) &&
-			inPeriod(getCompletionDate(item), bounds),
+	const completedInPeriod = realAgendamentos.filter((item) =>
+		inPeriod(getCompletionDate(item), bounds),
 	);
-	const reconciledInPeriod = linkedCompletedInPeriod.filter(
-		isReconciledAppointment,
-	);
+	const reconciledInPeriod = completedInPeriod.filter(isReconciledAppointment);
 
 	const byCity = new Map();
 	sentHistory.forEach((item) => {
@@ -459,7 +452,7 @@ export function summarize(
 		current.respostas += 1;
 		byCity.set(city, current);
 	});
-	linkedAppointmentsInPeriod.forEach((item) => {
+	appointmentsInPeriod.forEach((item) => {
 		const city = String(item.cidade || "Sem cidade").trim() || "Sem cidade";
 		const current = byCity.get(city) || {
 			cidade: city,
@@ -487,7 +480,7 @@ export function summarize(
 	const totalMessages = sentHistory.length;
 	const totalUnique = sentKeys.size || totalMessages;
 	const responses = linkedResponses;
-	const scheduled = linkedScheduled;
+	const scheduled = appointmentsInPeriod.length;
 	const scheduledDue = dueAppointments.length;
 	const scheduledFuture = futureAppointments.length;
 	const collected = collectedAppointments.length;
@@ -503,14 +496,15 @@ export function summarize(
 		scheduledFuture,
 		collected,
 		pendingCollection,
-		completedInPeriod: linkedCompletedInPeriod.length,
+		linkedScheduled,
+		completedInPeriod: completedInPeriod.length,
 		reconciledInPeriod: reconciledInPeriod.length,
 		cutoffDate,
 		cutoffLabel: formatShortDate(cutoffDate),
 		responseRate: pct(responses, totalMessages),
-		scheduleRate: pct(scheduled, totalMessages),
+		scheduleRate: pct(linkedScheduled, totalMessages),
 		collectionRate: pct(collected, scheduledDue),
-		atendimentoConversion: pct(scheduled, responses),
+		atendimentoConversion: pct(linkedScheduled, responses),
 		fieldSuccessRate: pct(collected, scheduledDue),
 		byCity: [...byCity.values()].sort((a, b) => b.enviados - a.enviados),
 	};
@@ -595,8 +589,13 @@ async function exportPdf({ summary, periodLabel }) {
 			],
 			[
 				"Taxa de agendamento",
-				pctText(summary.scheduled, summary.totalMessages),
-				`${summary.scheduled} de ${summary.totalMessages} agendaram`,
+				pctText(summary.linkedScheduled, summary.totalMessages),
+				`${summary.linkedScheduled} de ${summary.totalMessages} contatos da Mensageria agendaram`,
+			],
+			[
+				"Agendamentos do sistema",
+				String(summary.scheduled),
+				"Todas as origens no período selecionado",
 			],
 			[
 				"Taxa de recolhimento final",
@@ -625,7 +624,7 @@ async function exportPdf({ summary, periodLabel }) {
 			],
 			[
 				"Conversão de atendimento",
-				pctText(summary.scheduled, summary.responses),
+				pctText(summary.linkedScheduled, summary.responses),
 				"Agendados sobre respondidos",
 			],
 			[
@@ -870,8 +869,8 @@ export default function MensageriaRelatoriosPage() {
 				/>
 				<MetricCard
 					title="Taxa de agendamento"
-					value={pctText(summary.scheduled, summary.totalMessages)}
-					helper={`${summary.scheduled} de ${summary.totalMessages} geraram agendamento`}
+					value={pctText(summary.linkedScheduled, summary.totalMessages)}
+					helper={`${summary.linkedScheduled} de ${summary.totalMessages} contatos da Mensageria agendaram`}
 					tone="purple"
 					icon={Target}
 				/>
@@ -893,7 +892,7 @@ export default function MensageriaRelatoriosPage() {
 						{summary.completedInPeriod}
 					</p>
 					<p className="text-sm text-slate-500">
-						Agendamentos concluídos, inclusive de períodos anteriores.
+						Todos os agendamentos concluídos, independentemente da origem.
 					</p>
 				</div>
 				<div>
@@ -934,8 +933,8 @@ export default function MensageriaRelatoriosPage() {
 							tone="bg-emerald-500"
 						/>
 						<FunnelBar
-							label="Clientes que agendaram"
-							value={summary.scheduled}
+							label="Contatos da Mensageria que agendaram"
+							value={summary.linkedScheduled}
 							total={summary.totalMessages}
 							tone="bg-violet-500"
 						/>
@@ -963,7 +962,7 @@ export default function MensageriaRelatoriosPage() {
 					<div className="mt-6 space-y-5">
 						<FunnelBar
 							label="Conversão de atendimento"
-							value={summary.scheduled}
+							value={summary.linkedScheduled}
 							total={summary.responses}
 							tone="bg-blue-600"
 						/>
@@ -987,10 +986,10 @@ export default function MensageriaRelatoriosPage() {
 				<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 					<div>
 						<h2 className="text-lg font-black text-slate-950">
-							Cidades enviadas
+							Cidades da operação
 						</h2>
 						<p className="mt-1 text-sm text-slate-500">
-							Todas as cidades com mensagens enviadas no período.
+							Mensagens e agendamentos de todas as origens no período.
 						</p>
 					</div>
 					<select
