@@ -1,0 +1,253 @@
+import {
+	CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight,
+	Clock, History, MessageCircle, Phone, Plus, RefreshCw, Search,
+	PackageCheck, PackageX, Trash2, UserCheck, UserMinus, XCircle,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Spinner from "../../../components/ui/Spinner";
+import { hasPermission } from "../../../constants/roles";
+import { useAuthContext } from "../../../context/AuthContext";
+import { AGENDAMENTO_STATUS, STATUS_STYLES } from "../constants";
+import {
+	abrirWhatsappAgendamento, assumirTratativa, buscarAgendamentosDominio,
+	buscarAgendamentosPaginados, buscarHistoricoAgendamento,
+	buscarMetricasAgendamentos, buscarResumoAgendamentos,
+	buscarStatusVerificacaoAgendamentos, executarVerificacaoAgendamentos,
+	reagendarAgendamento, registrarContatoAgendamento, criarAgendamento,
+	atualizarAgendamento, excluirAgendamento, liberarTratativa,
+} from "../services/agendamentosService";
+import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
+import AgendamentoModal from "./AgendamentoModal";
+
+const PAGE_SIZE = 20;
+const todayKey = () => {
+	const value = new Date();
+	return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+};
+const dateKey = (value) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+const formatDate = (value) => value ? new Date(`${String(value).slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "-";
+const formatDateTime = (value) => {
+	const date = new Date(value);
+	return value && !Number.isNaN(date.getTime()) ? date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "-";
+};
+const monthBounds = (month) => ({
+	startDate: dateKey(new Date(month.getFullYear(), month.getMonth(), 1)),
+	endDate: dateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0)),
+});
+const calendarDays = (month) => {
+	const start = new Date(month.getFullYear(), month.getMonth(), 1);
+	start.setDate(start.getDate() - start.getDay());
+	return Array.from({ length: 42 }, (_, index) => {
+		const date = new Date(start); date.setDate(start.getDate() + index);
+		return { date, key: dateKey(date), current: date.getMonth() === month.getMonth() };
+	});
+};
+
+function StatusBadge({ status }) {
+	return <span className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[status] || "border-gray-200 bg-gray-50 text-gray-600"}`}>{status || "Aguardando dia"}</span>;
+}
+
+function MetricCard({ label, value, tone, icon: Icon, selected, onClick }) {
+	const tones = {
+		blue: "border-blue-200 bg-blue-50 text-blue-700",
+		amber: "border-amber-200 bg-amber-50 text-amber-700",
+		orange: "border-orange-200 bg-orange-50 text-orange-700",
+		yellow: "border-yellow-200 bg-yellow-50 text-yellow-800",
+		green: "border-emerald-200 bg-emerald-50 text-emerald-700",
+	};
+	return <button type="button" onClick={onClick} className={`min-w-0 rounded-xl border p-4 text-left transition ${tones[tone]} ${selected ? "ring-2 ring-blue-500 ring-offset-2" : "hover:-translate-y-0.5"}`}>
+		<div className="flex items-center gap-3"><Icon size={20}/><div className="min-w-0"><p className="truncate text-xs font-bold uppercase">{label}</p><p className="text-2xl font-black">{Number(value || 0).toLocaleString("pt-BR")}</p></div></div>
+	</button>;
+}
+
+function Overlay({ title, children, onClose, width = "max-w-2xl" }) {
+	return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+		<div className={`max-h-[92vh] w-full ${width} overflow-y-auto rounded-2xl bg-white shadow-2xl`}>
+			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white p-5"><h2 className="text-lg font-bold text-gray-900">{title}</h2><button type="button" onClick={onClose} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><XCircle size={20}/></button></div>
+			<div className="p-5">{children}</div>
+		</div>
+	</div>;
+}
+
+export default function AgendamentosV2Page() {
+	const { currentUser } = useAuthContext();
+	const canManage = hasPermission(currentUser, "manage_agendamentos");
+	const [period, setPeriod] = useState("today");
+	const [status, setStatus] = useState("");
+	const [technician, setTechnician] = useState("");
+	const [search, setSearch] = useState("");
+	const [debouncedSearch, setDebouncedSearch] = useState("");
+	const [page, setPage] = useState(1);
+	const [data, setData] = useState({ items: [], total: 0, totalPages: 1 });
+	const [summary, setSummary] = useState({});
+	const [metrics, setMetrics] = useState({});
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState("");
+	const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+	const [monthItems, setMonthItems] = useState([]);
+	const [selectedDay, setSelectedDay] = useState("");
+	const [modal, setModal] = useState(null);
+	const [action, setAction] = useState(null);
+	const [history, setHistory] = useState([]);
+	const [saving, setSaving] = useState(false);
+	const [reconciliation, setReconciliation] = useState(null);
+
+	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
+	useEffect(() => setPage(1), [period, status, technician, debouncedSearch]);
+
+	const load = useCallback(async () => {
+		setLoading(true); setError("");
+		try {
+			const [list, totals, management, worker] = await Promise.all([
+				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, status, technician, search: debouncedSearch }),
+				buscarResumoAgendamentos(), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
+			]);
+			setData(list); setSummary(totals); setMetrics(management); setReconciliation(worker);
+		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar os agendamentos."); }
+		finally { setLoading(false); }
+	}, [page, period, status, technician, debouncedSearch]);
+
+	useEffect(() => { load(); }, [load]);
+	useEffect(() => {
+		const bounds = monthBounds(month);
+		buscarAgendamentosDominio({ max: 5000, ...bounds }).then(setMonthItems).catch(() => setMonthItems([]));
+	}, [month]);
+	useEffect(() => {
+		const timer = setInterval(load, 30000);
+		return () => clearInterval(timer);
+	}, [load]);
+
+	const technicians = useMemo(() => (data.facets?.technicians || []).slice().sort((a,b) => a.localeCompare(b, "pt-BR")), [data.facets]);
+	const grouped = useMemo(() => monthItems.reduce((result, item) => ({ ...result, [item.data]: [...(result[item.data] || []), item] }), {}), [monthItems]);
+	const selectedItems = grouped[selectedDay] || [];
+	const dailyTotals = useMemo(() => monthItems.reduce((result, item) => {
+		const key = item.data; if (!key) return result;
+		result[key] ||= { total: 0, completed: 0, recontacts: 0 };
+		result[key].total += 1;
+		if (["Entregue", "Concluido"].includes(item.status)) result[key].completed += 1;
+		if (["Aguardando recontato", "Aguardando cliente"].includes(item.status)) result[key].recontacts += 1;
+		return result;
+	}, {}), [monthItems]);
+
+	async function runAction(callback) {
+		setSaving(true); setError("");
+		try { await callback(); setAction(null); await load(); const bounds = monthBounds(month); setMonthItems(await buscarAgendamentosDominio({ max: 5000, ...bounds })); }
+		catch (requestError) { setError(requestError?.message || "Não foi possível concluir a ação."); }
+		finally { setSaving(false); }
+	}
+
+	async function showHistory(item) {
+		setAction({ type: "history", item });
+		try { setHistory(await buscarHistoricoAgendamento(item.id)); } catch { setHistory([]); }
+	}
+
+	async function openWhatsapp(item) {
+		await runAction(async () => {
+			const result = await abrirWhatsappAgendamento(item.id, {});
+			window.open(result.url, "_blank", "noopener,noreferrer");
+		});
+	}
+
+	const quickFilters = [
+		["today", "Hoje"], ["upcoming", "Próximos"], ["all", "Todos"],
+		["recontacts", "Recontatos"], ["waiting_customer", "Aguardando cliente"],
+	];
+	const cards = [
+		["Hoje", summary.hoje, "blue", CalendarClock, "today"],
+		["Pendentes", summary.pendentes, "amber", Clock, "all"],
+		["Recontatos", summary.recontatos, "orange", Phone, "recontacts"],
+		["Aguardando cliente", summary.aguardando_cliente, "yellow", MessageCircle, "waiting_customer"],
+		["Concluídos", summary.concluidos, "green", CheckCircle2, "completed"],
+	];
+
+	return <div className="space-y-5">
+		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+			<div><h1 className="text-xl font-black text-gray-950">Agendamentos</h1><p className="text-sm text-gray-500">Gestão de retiradas, recontatos e reagendamentos.</p></div>
+			<div className="flex flex-wrap gap-2">
+				<button type="button" onClick={() => runAction(async () => { await executarVerificacaoAgendamentos(); })} disabled={!canManage || saving} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 disabled:opacity-50"><RefreshCw size={16} className={saving ? "animate-spin" : ""}/>Verificar O.S. concluídas</button>
+				{canManage && <button type="button" onClick={() => setModal({})} className="btn-primary inline-flex items-center gap-2"><Plus size={16}/>Novo agendamento</button>}
+			</div>
+		</div>
+
+		<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+			{cards.map(([label,value,tone,icon,target]) => <MetricCard key={label} label={label} value={value} tone={tone} icon={icon} selected={period === target} onClick={() => { if (target === "completed") { setPeriod("all"); setStatus("Concluido"); } else { setStatus(""); setPeriod(target); } }}/>) }
+		</div>
+
+		<div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
+			<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+				<div><p className="font-bold text-blue-950">Match atual e verificação automática</p><p className="mt-1 text-xs text-blue-800">Executada no backend a cada 30 minutos, com bloqueio de sobreposição e evidência de conclusão.</p></div>
+				<div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-full bg-white px-3 py-1">Última: {formatDateTime(reconciliation?.lastAutomaticRun)}</span><span className="rounded-full bg-white px-3 py-1">Próxima em até 30 min</span><span className="rounded-full bg-white px-3 py-1 text-orange-700">{summary.sla_excedido || 0} fora do SLA</span></div>
+			</div>
+		</div>
+
+		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+			<div className="flex flex-wrap gap-2">{quickFilters.map(([key,label]) => <button key={key} type="button" onClick={() => { setPeriod(key); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
+			<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]">
+				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" placeholder="Cliente, código, contrato, O.S., cidade, técnico..."/></label>
+				<select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item}>{item}</option>)}</select>
+				<select value={technician} onChange={(event) => setTechnician(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os técnicos</option>{technicians.map((item) => <option key={item}>{item}</option>)}</select>
+			</div>
+		</div>
+
+		{error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</div>}
+		{loading ? <Spinner/> : <div className="grid gap-3 lg:grid-cols-2">
+			{data.items.map((item) => {
+				const recontact = item.status === "Aguardando recontato";
+				const waitingCustomer = item.status === "Aguardando cliente";
+				const sent = item.status === "Enviado ao tecnico";
+				return <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${recontact ? "border-orange-200" : waitingCustomer ? "border-yellow-200" : "border-gray-100"}`}>
+					<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
+					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={item.sla_excedido ? "font-bold text-red-600" : ""}><b>SLA:</b> {item.sla_excedido ? "Excedido" : formatDateTime(item.sla_limite_em)}</span></div>
+					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
+					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {item.responsavel_nome || "Sem responsável"}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
+					<div className="mt-4 flex flex-wrap gap-2">
+						{sent && canManage && <button type="button" onClick={() => runAction(() => registrarRecolhido({ agendamento: item }))} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
+						{sent && canManage && <button type="button" onClick={() => setAction({ type: "notCollected", item })} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}
+						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => runAction(() => assumirTratativa(item.id))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserCheck size={14}/>Assumir</button>}
+						{(recontact || waitingCustomer) && canManage && item.responsavel_id && <button type="button" onClick={() => runAction(() => liberarTratativa(item.id, {}))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserMinus size={14}/>Liberar</button>}
+						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => openWhatsapp(item)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><MessageCircle size={14}/>WhatsApp</button>}
+						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "contact", item })} className="rounded-lg border border-yellow-300 px-3 py-2 text-xs font-bold text-yellow-800">Confirmar contato</button>}
+						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}
+						<button type="button" onClick={() => showHistory(item)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><History size={14}/>Histórico</button>
+						{canManage && <button type="button" onClick={() => setModal(item)} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar</button>}
+						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
+					</div>
+				</article>;
+			})}
+			{!data.items.length && <div className="col-span-full rounded-2xl border border-dashed p-10 text-center text-sm text-gray-500">Nenhum agendamento encontrado.</div>}
+		</div>}
+
+		<div className="flex items-center justify-between"><p className="text-xs text-gray-500">{data.total || 0} registro(s)</p><div className="flex items-center gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronLeft size={16}/></button><span className="text-sm font-bold">{page} de {data.totalPages || 1}</span><button type="button" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronRight size={16}/></button></div></div>
+
+		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><CalendarDays className="text-blue-600" size={18}/><h2 className="font-bold capitalize">{month.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2></div><div className="flex gap-1"><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()-1, 1))} className="rounded-lg border p-2"><ChevronLeft size={16}/></button><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()+1, 1))} className="rounded-lg border p-2"><ChevronRight size={16}/></button></div></div>
+			<div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400">{["DOM","SEG","TER","QUA","QUI","SEX","SÁB"].map((day) => <span key={day}>{day}</span>)}</div>
+			<div className="mt-1 grid grid-cols-7 gap-1">{calendarDays(month).map((day) => <button key={day.key} type="button" onClick={() => grouped[day.key]?.length && setSelectedDay(day.key)} className={`min-h-16 rounded-lg border p-2 text-left ${day.key === todayKey() ? "border-blue-400 bg-blue-50" : "border-gray-100"} ${day.current ? "text-gray-700" : "text-gray-300"}`}><span className="text-xs font-bold">{day.date.getDate()}</span>{grouped[day.key]?.length ? <div className="mt-2 flex items-center justify-between"><span className="rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{grouped[day.key].length}</span>{dailyTotals[day.key]?.recontacts ? <span className="h-2 w-2 rounded-full bg-orange-500"/> : null}</div> : null}</button>)}</div>
+		</div>
+
+		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><h2 className="font-bold text-gray-950">Recolhimentos por dia</h2><p className="text-xs text-gray-500">Agendados, concluídos e recontatos no mês selecionado.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(dailyTotals).sort(([a],[b]) => b.localeCompare(a)).slice(0, 12).map(([day, totals]) => <div key={day} className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-bold">{formatDate(day)}</p><p className="mt-1 text-xs text-gray-600">{totals.total} agendados · {totals.completed} concluídos · {totals.recontacts} recontatos</p></div>)}</div></div>
+
+		<div className="grid gap-3 md:grid-cols-3"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{metrics.fila_recontato || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
+
+		{modal && <AgendamentoModal agendamento={modal.id ? modal : null} tecnicos={technicians} onClose={() => setModal(null)} onSalvar={async (payload) => { if (modal.id) await atualizarAgendamento(modal.id, payload); else await criarAgendamento(payload); setModal(null); await load(); }}/>} 
+		{selectedDay && <Overlay title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => setSelectedDay("")}><div className="space-y-2">{selectedItems.map((item) => <div key={item.id} className="rounded-xl border p-3"><div className="flex justify-between gap-2"><div><p className="font-bold">{item.cliente_nome || item.codigo_cliente}</p><p className="text-xs text-gray-500">{item.hora || item.turno || "Sem horário"} · {item.tecnico_nome || "A definir"}</p></div><StatusBadge status={item.status}/></div></div>)}</div></Overlay>}
+		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{String(entry.evento || "Evento").replaceAll("_", " ")}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
+		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
+		{action?.type === "reschedule" && <RescheduleModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => reagendarAgendamento(action.item.id, payload))}/>} 
+		{action?.type === "notCollected" && <NotCollectedModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(motivo) => runAction(() => registrarNaoRecolhido({ agendamento: action.item, motivo }))}/>} 
+	</div>;
+}
+
+function ContactModal({ item, saving, onClose, onConfirm }) {
+	const [channel, setChannel] = useState("WhatsApp"); const [note, setNote] = useState("");
+	return <Overlay title="Registrar contato" onClose={onClose}><p className="mb-4 text-sm text-gray-600">Registre a tentativa realizada com {item.cliente_nome || "o cliente"} e informe se houve contato confirmado.</p><label className="block text-xs font-bold">Canal<select value={channel} onChange={(e) => setChannel(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>WhatsApp</option><option>Telefone</option><option>Outro</option></select></label><label className="mt-3 block text-xs font-bold">Observação<textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><div className="mt-4 grid gap-2 sm:grid-cols-2"><button type="button" disabled={saving} onClick={() => onConfirm({ confirmed: false, channel, note })} className="rounded-xl border px-4 py-3 text-sm font-bold">Registrar tentativa</button><button type="button" disabled={saving} onClick={() => onConfirm({ confirmed: true, channel, note })} className="btn-primary">Contato confirmado</button></div></Overlay>;
+}
+
+function NotCollectedModal({ item, saving, onClose, onConfirm }) {
+	const [reason, setReason] = useState("");
+	return <Overlay title="Retirada não realizada" onClose={onClose}><p className="mb-4 text-sm text-gray-600">Informe por que o equipamento de {item.cliente_nome || "este cliente"} não foi recolhido.</p><label className="block text-xs font-bold">Motivo<textarea value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={4} placeholder="Descreva o motivo da tentativa sem sucesso."/></label><button type="button" disabled={saving || !reason.trim()} onClick={() => onConfirm(reason.trim())} className="mt-4 w-full rounded-xl bg-orange-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">Enviar para recontato</button></Overlay>;
+}
+
+function RescheduleModal({ item, saving, onClose, onConfirm }) {
+	const [date, setDate] = useState(""); const [time, setTime] = useState(""); const [shift, setShift] = useState("Manha"); const [reason, setReason] = useState(""); const [note, setNote] = useState("");
+	return <Overlay title="Reagendar retirada" onClose={onClose}><div className="rounded-xl bg-gray-50 p-3 text-sm"><p className="font-bold">{item.cliente_nome || item.codigo_cliente}</p><p>Data anterior: {formatDate(item.data)} · Próxima tentativa: {(item.tentativa_retirada || 1) + 1}ª</p><p>Motivo anterior: {item.motivo_nao_recolhimento || "Não informado"}</p></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Nova data<input required type="date" min={todayKey()} value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Horário<input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Período<select value={shift} onChange={(e) => setShift(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>Manha</option><option>Tarde</option><option>Integral</option></select></label><label className="text-xs font-bold">Motivo<select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option value="">Selecione</option><option>Nova data solicitada pelo cliente</option><option>Cliente ausente</option><option>Atendimento não realizado</option><option>Imprevisto operacional</option><option>Técnico não compareceu</option><option>Problema de acesso ao endereço</option><option>Outros</option></select></label></div><label className="mt-3 block text-xs font-bold">Observações<textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><button type="button" disabled={saving || !date || !reason} onClick={() => onConfirm({ date, time, shift, reason, note })} className="btn-primary mt-4 w-full">Confirmar reagendamento</button></Overlay>;
+}

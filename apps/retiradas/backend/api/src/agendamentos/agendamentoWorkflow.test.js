@@ -1,0 +1,25 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+process.env.PGPASSWORD ||= "test";
+const workflow = require("./agendamentoWorkflow");
+
+test("valida transicoes operacionais", () => {
+	assert.doesNotThrow(() => workflow.assertTransition("Nao recolhido", "Aguardando recontato"));
+	assert.doesNotThrow(() => workflow.assertTransition("Aguardando recontato", "Aguardando cliente"));
+	assert.doesNotThrow(() => workflow.assertTransition("Aguardando cliente", "Aguardando dia"));
+	assert.throws(() => workflow.assertTransition("Concluido", "Aguardando dia"), /Transição inválida/);
+});
+
+test("normaliza somente telefones brasileiros validos", () => {
+	assert.equal(workflow.normalizePhone("(31) 99876-5432"), "5531998765432");
+	assert.equal(workflow.normalizePhone("+55 31 99876-5432"), "5531998765432");
+	assert.equal(workflow.normalizePhone("123"), "");
+});
+
+test("mensagem adapta nome e data sem placeholders", () => {
+	const message = workflow.buildWhatsappMessage({ cliente_nome: "Maria Silva", data: "2026-12-05" });
+	assert.match(message, /Olá, Maria/);
+	assert.match(message, /05\/12\/2026/);
+	assert.doesNotMatch(message, /\[[A-Z_]+\]/);
+});

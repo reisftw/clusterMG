@@ -1,0 +1,200 @@
+const db = require("../db");
+
+const STATUS = Object.freeze({
+	WAITING: "Aguardando dia",
+	SENT: "Enviado ao tecnico",
+	DELIVERED: "Entregue",
+	COMPLETED: "Concluido",
+	NOT_COLLECTED: "Nao recolhido",
+	RECONTACT: "Aguardando recontato",
+	CUSTOMER: "Aguardando cliente",
+	CANCELLED: "Cancelado",
+});
+
+const TERMINAL = new Set([STATUS.DELIVERED, STATUS.COMPLETED, STATUS.CANCELLED]);
+const ALLOWED_TRANSITIONS = Object.freeze({
+	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.CANCELLED]),
+	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.CANCELLED]),
+	[STATUS.NOT_COLLECTED]: new Set([STATUS.RECONTACT, STATUS.CANCELLED]),
+	[STATUS.RECONTACT]: new Set([STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED]),
+	[STATUS.CUSTOMER]: new Set([STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED]),
+	[STATUS.DELIVERED]: new Set(),
+	[STATUS.COMPLETED]: new Set(),
+	[STATUS.CANCELLED]: new Set(),
+});
+
+function actor(user = {}) {
+	return {
+		id: String(user.uid || user.id || user.email || "").trim(),
+		name: String(user.displayName || user.nome || user.name || user.email || "Sistema").trim(),
+	};
+}
+
+function httpError(statusCode, message, details) {
+	const error = new Error(message);
+	error.statusCode = statusCode;
+	if (details) error.details = details;
+	return error;
+}
+
+function assertTransition(from, to) {
+	if (from === to) return;
+	if (!ALLOWED_TRANSITIONS[from]?.has(to)) {
+		throw httpError(409, `Transição inválida de ${from || "status vazio"} para ${to}.`);
+	}
+}
+
+function normalizePhone(value) {
+	let digits = String(value || "").replace(/\D/g, "");
+	if (digits.startsWith("00")) digits = digits.slice(2);
+	if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+	if (!/^55\d{10,11}$/.test(digits)) return "";
+	return digits;
+}
+
+function firstName(value) {
+	return String(value || "").trim().split(/\s+/)[0] || "";
+}
+
+function buildWhatsappMessage(appointment = {}) {
+	const name = firstName(appointment.cliente_nome);
+	const greeting = name ? `Olá, ${name}! Tudo bem? 😊` : "Olá! Tudo bem? 😊";
+	const date = appointment.data
+		? new Date(`${appointment.data}T12:00:00`).toLocaleDateString("pt-BR")
+		: "";
+	const attempt = date
+		? `Infelizmente, não conseguimos concluir a retirada dos equipamentos que estava agendada para o dia ${date}.`
+		: "Infelizmente, não conseguimos concluir a retirada dos equipamentos agendada anteriormente.";
+	return `${greeting}\n\nAqui é da equipe de retirada de equipamentos da Sempre Internet.\n\n${attempt}\n\nPedimos desculpas pelo ocorrido e gostaríamos de combinar uma nova data para realizar o atendimento.\n\nQual seria a melhor data para você?\n\nAgradecemos pela compreensão e ficamos no aguardo do seu retorno! 💙`;
+}
+
+async function withLockedAppointment(id, callback) {
+	const client = await db.connect();
+	try {
+		await client.query("begin");
+		const result = await client.query("select * from agendamentos where id=$1 for update", [id]);
+		if (!result.rows[0]) throw httpError(404, "Agendamento não encontrado.");
+		const value = await callback(client, result.rows[0]);
+		await client.query("commit");
+		return value;
+	} catch (error) {
+		await client.query("rollback").catch(() => {});
+		throw error;
+	} finally {
+		client.release();
+	}
+}
+
+async function addHistory(client, row, { event, from = row.status, to = row.status, user, source = "manual", channel = "", reason = "", data = {} }) {
+	const by = actor(user);
+	await client.query(
+		`insert into agendamentos_historico
+		 (agendamento_id,evento,status_anterior,status_novo,usuario_id,usuario_nome,origem,canal,motivo,dados)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
+		[row.id, event, from, to, by.id, by.name, source, channel, reason, JSON.stringify(data)],
+	);
+}
+
+async function transition(id, { status, reason = "", source = "manual", data = {}, automatic = false }, user) {
+	return withLockedAppointment(id, async (client, row) => {
+		assertTransition(row.status, status);
+		const now = new Date().toISOString();
+		const recontact = status === STATUS.RECONTACT;
+		const completed = status === STATUS.COMPLETED || status === STATUS.DELIVERED;
+		const slaHours = Math.max(1, Number.parseInt(process.env.AGENDAMENTOS_RECONTACT_SLA_HOURS || "24", 10) || 24);
+		const result = await client.query(
+			`update agendamentos set status=$2, atualizado_em=now(), ultima_atividade_em=now(),
+			 recontato_em=case when $3 then coalesce(recontato_em,now()) else recontato_em end,
+			 sla_limite_em=case when $3 then coalesce(sla_limite_em,now()+$7*interval '1 hour') when $4 then null else sla_limite_em end,
+			 conclusao_automatica=case when $4 then $5 else conclusao_automatica end,
+			 conclusao_evidencia=case when $4 then $6::jsonb else conclusao_evidencia end,
+			 lock_version=lock_version+1 where id=$1 returning *`,
+			[id, status, recontact, completed, automatic, JSON.stringify(data), slaHours],
+		);
+		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
+		return result.rows[0];
+	});
+}
+
+async function claim(id, user) {
+	return withLockedAppointment(id, async (client, row) => {
+		const by = actor(user);
+		if (row.responsavel_id && row.responsavel_id !== by.id) {
+			throw httpError(409, `Tratativa já assumida por ${row.responsavel_nome || "outro operador"}.`, { responsavel: row.responsavel_nome });
+		}
+		if (!new Set([STATUS.RECONTACT, STATUS.CUSTOMER]).has(row.status)) throw httpError(409, "Este agendamento não está disponível para tratativa.");
+		const result = await client.query(
+			`update agendamentos set responsavel_id=$2,responsavel_nome=$3,assumido_em=coalesce(assumido_em,now()),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, by.id, by.name],
+		);
+		await addHistory(client, row, { event: "TRATATIVA_ASSUMIDA", user });
+		return result.rows[0];
+	});
+}
+
+async function release(id, user, { targetId = "", targetName = "" } = {}) {
+	return withLockedAppointment(id, async (client, row) => {
+		const result = await client.query(
+			`update agendamentos set responsavel_id=nullif($2,''),responsavel_nome=nullif($3,''),assumido_em=case when $2='' then null else now() end,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, targetId, targetName],
+		);
+		await addHistory(client, row, { event: targetId ? "TRATATIVA_TRANSFERIDA" : "TRATATIVA_LIBERADA", user, data: { targetId, targetName } });
+		return result.rows[0];
+	});
+}
+
+async function openWhatsapp(id, user, { phone = "" } = {}) {
+	return withLockedAppointment(id, async (client, row) => {
+		const normalized = normalizePhone(phone || row.telefone || row.telefones?.[0]);
+		if (!normalized) throw httpError(422, "Telefone ausente ou inválido.");
+		await client.query("update agendamentos set whatsapp_aberto_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1", [id]);
+		await addHistory(client, row, { event: "WHATSAPP_ABERTO", user, channel: "WhatsApp", data: { phone: normalized } });
+		return { phone: normalized, message: buildWhatsappMessage(row), url: `https://wa.me/${normalized}?text=${encodeURIComponent(buildWhatsappMessage(row))}` };
+	});
+}
+
+async function confirmContact(id, user, { channel = "WhatsApp", phone = "", note = "" } = {}) {
+	return withLockedAppointment(id, async (client, row) => {
+		assertTransition(row.status, STATUS.CUSTOMER);
+		const normalized = phone ? normalizePhone(phone) : "";
+		const result = await client.query(
+			`update agendamentos set status=$2,tentativas_contato=tentativas_contato+1,ultimo_contato_em=now(),ultimo_contato_canal=$3,telefone=coalesce(nullif($4,''),telefone),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, STATUS.CUSTOMER, channel, normalized],
+		);
+		await addHistory(client, row, { event: "CONTATO_CONFIRMADO", from: row.status, to: STATUS.CUSTOMER, user, channel, reason: note, data: { phone: normalized } });
+		return result.rows[0];
+	});
+}
+
+async function recordContactAttempt(id, user, { channel = "WhatsApp", note = "" } = {}) {
+	return withLockedAppointment(id, async (client, row) => {
+		const result = await client.query(
+			`update agendamentos set tentativas_contato=tentativas_contato+1,ultimo_contato_em=now(),ultimo_contato_canal=$2,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, channel],
+		);
+		await addHistory(client, row, { event: "TENTATIVA_CONTATO", user, channel, reason: note });
+		return result.rows[0];
+	});
+}
+
+async function reschedule(id, user, { date, time = "", shift = "", phone = "", reason = "", note = "", technician = "" }) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) throw httpError(422, "Informe uma nova data válida.");
+	return withLockedAppointment(id, async (client, row) => {
+		if (![STATUS.RECONTACT, STATUS.CUSTOMER].includes(row.status)) throw httpError(409, "O agendamento não está disponível para reagendamento.");
+		const normalized = phone ? normalizePhone(phone) : "";
+		if (phone && !normalized) throw httpError(422, "Telefone inválido.");
+		const result = await client.query(
+			`update agendamentos set status=$2,data_original=coalesce(data_original,data),data=$3,hora=nullif($4,'')::time,turno=nullif($5,''),telefone=coalesce(nullif($6,''),telefone),tecnico_nome=coalesce(nullif($7,''),tecnico_nome),reagendamento_numero=coalesce(reagendamento_numero,0)+1,tentativa_retirada=greatest(tentativa_retirada+1,2),sla_limite_em=null,recontato_em=null,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, STATUS.WAITING, date, time, shift, normalized, technician],
+		);
+		await addHistory(client, row, { event: "REAGENDADO", from: row.status, to: STATUS.WAITING, user, reason, data: { previousDate: row.data, date, time, shift, note, technician } });
+		return result.rows[0];
+	});
+}
+
+async function history(id) {
+	const result = await db.query("select * from agendamentos_historico where agendamento_id=$1 order by criado_em desc,id desc", [id]);
+	return result.rows;
+}
+
+module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, buildWhatsappMessage, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };
