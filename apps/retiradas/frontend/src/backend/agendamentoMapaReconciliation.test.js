@@ -357,9 +357,9 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(agendamentosRepository.recordAppointmentLog).not.toHaveBeenCalled();
 		expect(agendamentosRepository.deleteAppointmentLogsByType).not.toHaveBeenCalled();
 		expect(summary).toMatchObject({
-			checked: 3,
+			checked: 4,
 			concluidos: 1,
-			aindaAbertos: 2,
+			aindaAbertos: 3,
 			recontatos: 2,
 			mapOrders: 1,
 		});
@@ -450,5 +450,35 @@ describe("agendamentoMapaReconciliation", () => {
 			["id-sem-os", "Concluido"],
 		]);
 		expect(summary).toMatchObject({ checked: 2, concluidos: 1, recontatos: 1 });
+	});
+
+	it("revalida recontatos e processa aguardando dia na data atual", async () => {
+		const workflow = { transition: vi.fn(async () => ({})) };
+		const hubsoft = { searchOrdensServico: vi.fn(async () => ({ ordens_servico: [] })) };
+		const db = makeDbMock();
+		db.query.mockResolvedValueOnce({ rows: [] });
+		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
+			db,
+			documents: { listAllDocuments: vi.fn(async () => []) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [
+			{
+				documentId: "ag-recontato-fechado",
+				data: { database_id: "id-recontato", os: "014326004000535001", data: "2026-12-05", status: "Aguardando recontato" },
+			},
+			{
+				documentId: "ag-hoje-fechado",
+				data: { database_id: "id-hoje", os: "014326004000535002", data: "2026-12-06", status: "Aguardando dia" },
+			},
+		]) },
+			notifications: {}, hubsoft, workflow,
+		});
+
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_revalidacao" });
+
+		expect(workflow.transition.mock.calls.map((call) => [call[0], call[1].status])).toEqual([
+			["id-recontato", "Concluido"],
+			["id-hoje", "Concluido"],
+		]);
+		expect(summary).toMatchObject({ checked: 2, concluidos: 2, recontatos: 0 });
 	});
 });
