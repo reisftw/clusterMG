@@ -38,9 +38,15 @@ const ALLOWED_TRANSITIONS = Object.freeze({
 });
 
 function actor(user = {}) {
+	const emailName = String(user.email || "")
+		.split("@")[0]
+		.split(/[._-]+/)
+		.filter(Boolean)
+		.map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1).toLowerCase()}`)
+		.join(" ");
 	return {
 		id: String(user.uid || user.id || user.email || "").trim(),
-		name: String(user.displayName || user.nome || user.name || user.email || "Sistema").trim(),
+		name: String(user.displayName || user.nome || user.name || emailName || "Sistema").trim(),
 	};
 }
 

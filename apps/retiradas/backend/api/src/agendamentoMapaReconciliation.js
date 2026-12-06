@@ -476,6 +476,29 @@ function findCompletionEvidence(payload, serviceOrder) {
 		});
 }
 
+function findServiceOrderCandidates(payload, serviceOrder) {
+	const normalizedOs = normalizeServiceOrder(serviceOrder);
+	return flattenObjects(payload).filter((item) => {
+		const itemOs = normalizeServiceOrder(firstText(item, ["os", "numero_os", "num_os", "id_ordem_servico", "numero"]));
+		const status = firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]);
+		const type = firstText(item, ["tipo", "source_type", "tipo_ordem_servico", "descricao", "servico"]);
+		if (!itemOs && !status && !type) return false;
+		return !normalizedOs || !itemOs || itemOs === normalizedOs;
+	});
+}
+
+function classifyServiceOrderState(payload, serviceOrder, { onlineResponse = false } = {}) {
+	if (findCompletionEvidence(payload, serviceOrder)) return { state: "completed", reason: "evidence" };
+	const candidates = findServiceOrderCandidates(payload, serviceOrder);
+	const hasOpenOrder = candidates.some((item) => {
+		const status = normalizeText(firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]));
+		return status && !/finaliz|conclu|encerr|baixad|cancelad/.test(status);
+	});
+	if (hasOpenOrder) return { state: "open", reason: "open_service_order" };
+	if (onlineResponse) return { state: "completed", reason: "no_open_service_order" };
+	return { state: "unknown", reason: "inconclusive_sync" };
+}
+
 async function loadSynchronizedHubsoftOrders(appointments) {
 	const numbers = [...new Set(appointments.map((record) => firstText(record.data || {}, ["os", "num_os", "numero_os"])).filter(Boolean))];
 	if (!numbers.length) return new Map();
@@ -516,6 +539,7 @@ async function reconcileAutomaticAppointment(record, context) {
 	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
 	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
 	let payload = synchronized || null;
+	let onlineResponse = false;
 	const synchronizedStatus = normalizeText(synchronized?.source_status);
 	if (!synchronizedStatus) {
 		try {
@@ -525,15 +549,19 @@ async function reconcileAutomaticAppointment(record, context) {
 				limit: 20,
 				exibir_atendimento: true,
 			});
+			onlineResponse = true;
 		} catch {
 			return { kind: "skipped", reason: "hubsoft_indisponivel", checked: true };
 		}
 	}
-	const evidence = findCompletionEvidence(payload, data.os);
-	if (!evidence) {
+	const orderState = classifyServiceOrderState(payload, data.os, { onlineResponse });
+	if (orderState.state === "unknown") {
+		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
+	}
+	if (orderState.state === "open") {
 		await context.workflow.transition(appointmentId, {
 			status: STATUS_RECONTACT,
-			reason: "Retirada não confirmada no HubSoft após a data agendada.",
+			reason: "O.S. ainda aberta no HubSoft após a data agendada.",
 			source: "hubsoft_automatico",
 			automatic: true,
 			data: { os: data.os || "", checkedAt: context.checkedAt },
@@ -542,10 +570,12 @@ async function reconcileAutomaticAppointment(record, context) {
 	}
 	await context.workflow.transition(appointmentId, {
 		status: STATUS_COLLECTED,
-		reason: "Conclusão confirmada por evidência do HubSoft.",
+		reason: orderState.reason === "no_open_service_order"
+			? "Conclusão automática: cliente não possui mais O.S. aberta no HubSoft."
+			: "Conclusão confirmada por evidência do HubSoft.",
 		source: "hubsoft_automatico",
 		automatic: true,
-		data: { os: data.os || "", checkedAt: context.checkedAt, evidence },
+		data: { os: data.os || "", checkedAt: context.checkedAt, evidence: orderState.reason },
 	}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
 	return {
 		kind: "completed",
