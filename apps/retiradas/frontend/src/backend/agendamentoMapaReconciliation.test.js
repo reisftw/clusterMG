@@ -287,6 +287,24 @@ describe("agendamentoMapaReconciliation", () => {
 						status: "Enviado ao tecnico",
 					},
 				},
+				{
+					documentId: "ag-aguardando-dia",
+					data: {
+						os: "014326006170948630",
+						codigo_cliente: "457",
+						data: "2025-12-20",
+						status: "Aguardando dia",
+					},
+				},
+				{
+					documentId: "ag-recontato",
+					data: {
+						os: "014326006170948631",
+						codigo_cliente: "458",
+						data: "2026-08-01",
+						status: "Aguardando recontato",
+					},
+				},
 			]),
 			deleteAppointmentLogsByType: vi.fn(async () => 0),
 			recordAppointmentLog: vi.fn(async () => ({})),
@@ -325,9 +343,9 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(agendamentosRepository.recordAppointmentLog).not.toHaveBeenCalled();
 		expect(agendamentosRepository.deleteAppointmentLogsByType).not.toHaveBeenCalled();
 		expect(summary).toMatchObject({
-			checked: 2,
+			checked: 3,
 			concluidos: 1,
-			aindaAbertos: 1,
+			aindaAbertos: 2,
 			mapOrders: 1,
 		});
 	});
