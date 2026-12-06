@@ -649,6 +649,10 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
+		const appointmentDate = toDateKey(data.data || data.data_agendamento);
+		if (appointmentDate >= context.today && ![STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
+			return { kind: "open", checked: true };
+		}
 		if ([STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
 			return { kind: "open", checked: true };
 		}

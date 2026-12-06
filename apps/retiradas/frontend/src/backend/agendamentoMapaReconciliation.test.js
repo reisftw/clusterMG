@@ -505,6 +505,27 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
 	});
 
+	it("mantem o agendamento de hoje quando a O.S. continua aberta", async () => {
+		const workflow = { transition: vi.fn(async () => ({})) };
+		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
+			ordens_servico: [{ numero_os: "014326004000535006", status: "Pendente", tipo_ordem_servico: "Retirada" }],
+		})) };
+		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
+			db: makeDbMock(),
+			documents: { listAllDocuments: vi.fn(async () => []) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-hoje-aberta",
+				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
+			}]) },
+			notifications: {}, hubsoft, workflow,
+		});
+
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_hoje_aberta" });
+
+		expect(workflow.transition).not.toHaveBeenCalled();
+		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
+	});
+
 	it("conclui por devolucao ao estoque mesmo quando a O.S. ainda aparece aberta", async () => {
 		const workflow = { transition: vi.fn(async () => ({})) };
 		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
