@@ -62,6 +62,21 @@ jobs:
           curl -fsS http://127.0.0.1:3001/api/health
           echo
 
+          echo "=== Appointment reconciliation status ==="
+          cd /opt/retiradas/vps/api
+          node -e '
+            const db = require("./src/db");
+            const reconciliation = require("./src/agendamentoMapaReconciliation");
+            reconciliation.getCompletedAppointmentsWorkerStatus()
+              .then((status) => console.log(JSON.stringify(status, null, 2)))
+              .catch((error) => { console.error(error?.stack || error); process.exitCode = 1; })
+              .finally(() => db.closePool());
+          '
+
+          echo "=== Appointment reconciliation logs (last 24 hours) ==="
+          journalctl -u retiradas-api.service --since '24 hours ago' --no-pager \
+            | grep -F 'agendamentoMapaReconciliation' | tail -100 || true
+
           echo "=== API 5xx by route (last 24 hours) ==="
           psql "$database_target" -X -v ON_ERROR_STOP=1 -P pager=off -c \
             "select method, route,
