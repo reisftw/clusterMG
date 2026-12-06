@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const agendamentosRepository = require("./agendamentosRepository");
+const agendamentoWorkflow = require("./agendamentos/agendamentoWorkflow");
 
 function normalizeDate(value, fieldName = "Data") {
 	const date = String(value || "").trim();
@@ -240,6 +241,28 @@ async function executeCommand(payload = {}, user = {}) {
 		.toLowerCase();
 	if (action === "schedule") {
 		return handleSchedule(payload, user);
+	}
+	if (action === "appointment_collected") {
+		const item = await agendamentoWorkflow.transition(
+			String(payload.appointmentId || ""),
+			{ status: agendamentoWorkflow.STATUS.COMPLETED, reason: "Retirada confirmada", source: "operacao" },
+			user,
+		);
+		return { data: item };
+	}
+	if (action === "appointment_not_collected") {
+		const appointmentId = String(payload.appointmentId || "");
+		await agendamentoWorkflow.transition(
+			appointmentId,
+			{ status: agendamentoWorkflow.STATUS.NOT_COLLECTED, reason: String(payload.reason || ""), source: "operacao" },
+			user,
+		);
+		const item = await agendamentoWorkflow.transition(
+			appointmentId,
+			{ status: agendamentoWorkflow.STATUS.RECONTACT, reason: String(payload.reason || ""), source: "operacao" },
+			user,
+		);
+		return { data: item };
 	}
 
 	const error = new Error("Comando da esteira ainda nao migrado para VPS.");

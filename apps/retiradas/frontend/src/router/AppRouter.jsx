@@ -133,7 +133,7 @@ const Agentes = lazy(
 );
 const Agenda = lazy(() => import("../modules/agenda/components/AgendaPage"));
 const Agendamentos = lazy(
-	() => import("../modules/agendamentos/components/AgendamentosPage"),
+	() => import("../modules/agendamentos/components/AgendamentosV2Page"),
 );
 const Acompanhamento = lazy(
 	() => import("../pages/Acompanhamento/AcompanhamentoPage"),

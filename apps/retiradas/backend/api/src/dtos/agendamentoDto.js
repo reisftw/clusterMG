@@ -13,6 +13,8 @@ const STATUS_VALUES = [
 	"Entregue",
 	"Concluido",
 	"Nao recolhido",
+	"Aguardando recontato",
+	"Aguardando cliente",
 	"Cancelado",
 ];
 
@@ -23,6 +25,9 @@ const AgendamentoWriteDTO = object(
 		tecnico_nome: string({ required: true, maxLength: 160 }),
 		codigo_cliente: string({ required: true, maxLength: 40, pattern: /^\d+$/ }),
 		cliente_nome: string({ maxLength: 200, allowEmpty: true }),
+		contrato: string({ maxLength: 80, allowEmpty: true }),
+		os: string({ maxLength: 80, allowEmpty: true }),
+		telefone: string({ maxLength: 30, allowEmpty: true }),
 		cidade: string({ maxLength: 120, allowEmpty: true }),
 		data: dateOnly({ required: true }),
 		turno: enumField(TURNO_VALUES),

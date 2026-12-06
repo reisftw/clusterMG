@@ -12,6 +12,8 @@ const agendamentosRepositoryPath = require.resolve(
 	"./api/src/agendamentosRepository.js",
 );
 const notificationsPath = require.resolve("./api/src/notificationsService.js");
+const hubsoftPath = require.resolve("./api/src/hubsoftIntegration.js");
+const workflowPath = require.resolve("./api/src/agendamentos/agendamentoWorkflow.js");
 
 function clearModules() {
 	delete require.cache[reconciliationPath];
@@ -19,6 +21,8 @@ function clearModules() {
 	delete require.cache[documentsPath];
 	delete require.cache[agendamentosRepositoryPath];
 	delete require.cache[notificationsPath];
+	delete require.cache[hubsoftPath];
+	delete require.cache[workflowPath];
 }
 
 function setMock(modulePath, exports) {
@@ -50,12 +54,14 @@ function makeDbMock() {
 	};
 }
 
-function loadReconciliation({ documents, agendamentosRepository, notifications, db }) {
+function loadReconciliation({ documents, agendamentosRepository, notifications, db, hubsoft, workflow }) {
 	clearModules();
 	setMock(dbPath, db || makeDbMock());
 	setMock(documentsPath, documents);
 	setMock(agendamentosRepositoryPath, agendamentosRepository);
 	setMock(notificationsPath, notifications);
+	setMock(hubsoftPath, hubsoft || { searchOrdensServico: vi.fn(async () => ({})) });
+	setMock(workflowPath, workflow || { transition: vi.fn(async () => ({})) });
 	return require("./api/src/agendamentoMapaReconciliation.js");
 }
 
@@ -249,7 +255,7 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(release).toHaveBeenCalledTimes(1);
 	});
 
-	it("conclui automaticamente agendamento enviado ao tecnico quando a O.S nao esta mais aberta", async () => {
+	it("conclui somente com evidencia positiva do HubSoft, nunca pela ausencia no mapa", async () => {
 		const documents = {
 			listAllDocuments: vi.fn(async () => [
 				{
@@ -290,22 +296,33 @@ describe("agendamentoMapaReconciliation", () => {
 			createNotification: vi.fn(async () => ({})),
 			notificationExists: vi.fn(async () => false),
 		};
+		const hubsoft = {
+			searchOrdensServico: vi.fn(async ({ termo_busca }) => termo_busca === "014326004000534921"
+				? { ordens_servico: [{ numero_os: termo_busca, status: "Finalizado", tipo_ordem_servico: "Retirada FTTH", equipamento_retirado: true }] }
+				: { ordens_servico: [{ numero_os: termo_busca, status: "Pendente", tipo_ordem_servico: "Retirada FTTH" }] }),
+		};
+		const workflow = { transition: vi.fn(async () => ({})) };
 		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
 			documents,
 			agendamentosRepository,
 			notifications,
+			hubsoft,
+			workflow,
 		});
 
 		const summary = await reconcileSentTechnicianAppointmentsWithMapa({
 			reason: "teste",
 		});
 
-		expect(agendamentosRepository.saveAppointment).toHaveBeenCalledTimes(1);
-		expect(agendamentosRepository.saveAppointment.mock.calls[0][1]).toMatchObject({
+		expect(workflow.transition).toHaveBeenCalledTimes(1);
+		expect(workflow.transition.mock.calls[0][0]).toBe("ag-fechada");
+		expect(workflow.transition.mock.calls[0][1]).toMatchObject({
 			status: "Concluido",
-			motivo_recolhido: "O.S. nao localizada no mapa de O.S. em aberto.",
+			automatic: true,
+			source: "hubsoft_automatico",
 		});
-		expect(agendamentosRepository.recordAppointmentLog).toHaveBeenCalledTimes(1);
+		expect(agendamentosRepository.saveAppointment).not.toHaveBeenCalled();
+		expect(agendamentosRepository.recordAppointmentLog).not.toHaveBeenCalled();
 		expect(agendamentosRepository.deleteAppointmentLogsByType).not.toHaveBeenCalled();
 		expect(summary).toMatchObject({
 			checked: 2,

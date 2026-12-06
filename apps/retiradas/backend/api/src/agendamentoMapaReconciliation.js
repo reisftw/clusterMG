@@ -9,7 +9,7 @@ const STATUS_WAITING = "Aguardando dia";
 const STATUS_SENT_TO_TECHNICIAN = "Enviado ao tecnico";
 const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
-const COMPLETED_APPOINTMENTS_INTERVAL_MS = 60 * 60 * 1000;
+const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
 let completedAppointmentsWorkerTimer = null;
@@ -86,12 +86,6 @@ function isWaitingAppointment(data = {}) {
 	return (
 		normalizeText(data.status || STATUS_WAITING) ===
 		normalizeText(STATUS_WAITING)
-	);
-}
-
-function isSentToTechnicianAppointment(data = {}) {
-	return (
-		normalizeText(data.status) === normalizeText(STATUS_SENT_TO_TECHNICIAN)
 	);
 }
 
@@ -193,17 +187,6 @@ function findMatchingOrder(appointment = {}, indexes) {
 		};
 	}
 	return { matched: false, reason: "", order: null };
-}
-
-function shouldEvaluateSentToTechnicianAppointment(data = {}, { today }) {
-	const dateKey = toDateKey(
-		data.data || data.data_agendamento || data.agendamento_data,
-	);
-	if (!dateKey) return { ok: false, reason: "sem_data" };
-	if (dateKey > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (!isSentToTechnicianAppointment(data))
-		return { ok: false, reason: "status_nao_elegivel" };
-	return { ok: true, dateKey };
 }
 
 async function listCollection(collectionPath) {
@@ -451,53 +434,13 @@ async function reconcileAppointmentsWithMapa({
 	return summary;
 }
 
-async function saveCompletedAppointmentLog({
-	record,
-	before,
-	after,
-	reason,
-	checkedAt,
-	client,
-}) {
-	const id = `os_finalizada_${checkedAt.replace(/\D/g, "")}_${record.documentId}`;
-	await agendamentosRepository.recordAppointmentLog(
-		{
-			tipo: "conclusao_automatica_os_finalizada",
-			origem: reason,
-			agendamento_id: record.documentId,
-			codigo_cliente: firstText(before, [
-				"codigo_cliente",
-				"codigo",
-				"cod_cliente",
-			]),
-			cliente_nome: firstText(before, [
-				"cliente_nome",
-				"nome_cliente",
-				"cliente",
-				"nome",
-			]),
-			cidade: firstText(before, ["cidade"]),
-			data_agendamento: firstText(before, ["data", "data_agendamento"]),
-			hora: firstText(before, ["hora", "horario"]),
-			status_anterior: before.status || STATUS_SENT_TO_TECHNICIAN,
-			status_novo: after.status,
-			resultado: "concluido",
-			motivo: "O.S. nao localizada no mapa de O.S. em aberto.",
-			criterio: "os_codigo_cliente_nome",
-			os_encontrada: firstText(before, ["os", "num_os", "numero_os"]),
-			criado_em: checkedAt,
-		},
-		{ id, client },
-	);
-}
-
 async function reconcileSentTechnicianAppointmentsWithMapa({
 	reason = "scheduler_horario",
 } = {}) {
-	const [orders, appointments] = await Promise.all([
-		listCollection(MAP_COLLECTION),
-		listCollection(APPOINTMENTS_COLLECTION),
-	]);
+	const hubsoftIntegration = require("./hubsoftIntegration");
+	const workflow = require("./agendamentos/agendamentoWorkflow");
+	const appointments = await listCollection(APPOINTMENTS_COLLECTION);
+	const orders = await listCollection(MAP_COLLECTION);
 	const checkedAt = nowIso();
 	const today = currentDateKey();
 	const summary = {
@@ -513,17 +456,16 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		updated: [],
 	};
 
-	if (!orders.length) {
-		summary.skipped.mapa_vazio = appointments.length;
-		return summary;
-	}
-
-	const indexes = buildOrderIndexes(orders);
+	const historyStart = process.env.AGENDAMENTOS_HISTORY_START || "2026-01-01";
 	for (const record of appointments) {
 		const data = record.data || {};
-		const eligibility = shouldEvaluateSentToTechnicianAppointment(data, {
-			today,
-		});
+		const date = toDateKey(data.data || data.data_agendamento);
+		const eligibleStatus = [STATUS_SENT_TO_TECHNICIAN, "Aguardando recontato"].includes(data.status);
+		const eligibility = !date ? { ok: false, reason: "sem_data" }
+			: date < historyStart ? { ok: false, reason: "fora_do_periodo" }
+			: date > today ? { ok: false, reason: "ainda_no_prazo" }
+			: !eligibleStatus ? { ok: false, reason: "status_nao_elegivel" }
+			: { ok: true, dateKey: date };
 		if (!eligibility.ok) {
 			summary.skipped[eligibility.reason] =
 				(summary.skipped[eligibility.reason] || 0) + 1;
@@ -531,45 +473,50 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		}
 
 		summary.checked += 1;
-		const match = findMatchingOrder(data, indexes);
-		if (match.matched) {
+		let payload;
+		try {
+			payload = await hubsoftIntegration.searchOrdensServico({
+				busca: data.os ? "ordem_servico" : "codigo_cliente",
+				termo_busca: data.os || data.codigo_cliente,
+				limit: 20,
+				exibir_atendimento: true,
+			});
+		} catch {
+			summary.skipped.hubsoft_indisponivel = (summary.skipped.hubsoft_indisponivel || 0) + 1;
+			continue;
+		}
+		const objects = [];
+		const visit = (value) => {
+			if (!value || typeof value !== "object") return;
+			if (Array.isArray(value)) return value.forEach(visit);
+			objects.push(value); Object.values(value).forEach(visit);
+		};
+		visit(payload);
+		const normalizedOs = normalizeServiceOrder(data.os);
+		const candidates = objects.filter((item) => {
+			const itemOs = normalizeServiceOrder(firstText(item, ["os", "numero_os", "id_ordem_servico", "numero"]));
+			return !normalizedOs || !itemOs || itemOs === normalizedOs;
+		});
+		const evidence = candidates.find((item) => {
+			const status = normalizeText(firstText(item, ["status", "status_ordem_servico", "situacao", "descricao_status"]));
+			const type = normalizeText(firstText(item, ["tipo", "tipo_ordem_servico", "descricao", "servico"]));
+			const removed = item.equipamento_retirado === true || item.retirada_equipamento === true || item.recolhido === true;
+			const completed = /finaliz|conclu|encerr|baixad/.test(status);
+			const collectionOrder = /retir|cancelamento|recolh/.test(type);
+			return completed && (removed || collectionOrder);
+		});
+		if (!evidence) {
 			summary.aindaAbertos += 1;
 			continue;
 		}
 
-		const nextData = {
-			...data,
+		await workflow.transition(record.documentId, {
 			status: STATUS_COLLECTED,
-			recolhido_em: checkedAt,
-			motivo_recolhido: "O.S. nao localizada no mapa de O.S. em aberto.",
-			verificacao_mapa: {
-				status: "nao_encontrado_no_mapa",
-				verificado_em: checkedAt,
-				origem: reason,
-				criterio: "os_codigo_cliente_nome",
-			},
-			atualizado_em: checkedAt,
-		};
-
-		const client = await db.connect();
-		try {
-			await client.query("begin");
-			await updateAppointment(record, nextData, { client });
-			await saveCompletedAppointmentLog({
-				record,
-				before: data,
-				after: nextData,
-				reason,
-				checkedAt,
-				client,
-			});
-			await client.query("commit");
-		} catch (error) {
-			await client.query("rollback").catch(() => {});
-			throw error;
-		} finally {
-			client.release();
-		}
+			reason: "Conclusão confirmada por evidência do HubSoft.",
+			source: "hubsoft_automatico",
+			automatic: true,
+			data: { os: data.os || "", checkedAt, evidence },
+		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
 
 		summary.concluidos += 1;
 		summary.updated.push({
@@ -592,11 +539,17 @@ async function runCompletedAppointmentsReconciliation({
 	completedAppointmentsWorkerRunning = true;
 	completedAppointmentsLastRun = nowIso();
 	completedAppointmentsLastError = "";
+	let lockClient = null;
+	let lockAcquired = false;
 	try {
+		lockClient = await db.connect();
+		const lockResult = await lockClient.query("select pg_try_advisory_lock($1) acquired", [2026120501]);
+		lockAcquired = lockResult.rows[0]?.acquired === true;
+		if (!lockAcquired) return { ok: true, skipped: "em_execucao_em_outra_instancia" };
 		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason });
 		await saveCompletedAppointmentsWorkerStatus({ summary, source });
 		console.log(
-			`[agendamentoMapaReconciliation] Verificacao horaria concluida: ${summary.concluidos} agendamento(s) concluidos.`,
+			`[agendamentoMapaReconciliation] Verificacao de 30 minutos concluida: ${summary.concluidos} agendamento(s) concluidos.`,
 		);
 		return summary;
 	} catch (error) {
@@ -612,6 +565,8 @@ async function runCompletedAppointmentsReconciliation({
 		);
 		throw error;
 	} finally {
+		if (lockAcquired) await lockClient?.query("select pg_advisory_unlock($1)", [2026120501]).catch(() => {});
+		lockClient?.release();
 		completedAppointmentsWorkerRunning = false;
 	}
 }
@@ -667,7 +622,7 @@ function startCompletedAppointmentsWorker() {
 	}, 60 * 1000);
 	completedAppointmentsInitialRunTimer.unref?.();
 	console.log(
-		"[agendamentoMapaReconciliation] Rotina horaria de conclusao automatica iniciada.",
+		"[agendamentoMapaReconciliation] Rotina de 30 minutos de conclusao automatica iniciada.",
 	);
 }
 

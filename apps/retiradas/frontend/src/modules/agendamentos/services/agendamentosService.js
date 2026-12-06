@@ -16,6 +16,9 @@ const AGENDAMENTO_WRITE_FIELDS = [
 	"tecnico_nome",
 	"codigo_cliente",
 	"cliente_nome",
+	"contrato",
+	"os",
+	"telefone",
 	"cidade",
 	"data",
 	"turno",
@@ -50,6 +53,36 @@ export const buscarAgendamentos = async () =>
 	(await buscarAgendamentosDominio()).sort((a, b) =>
 		String(a.data || "").localeCompare(String(b.data || "")),
 	);
+
+export const buscarAgendamentosPaginados = async (filters = {}) => {
+	const params = new URLSearchParams();
+	Object.entries(filters).forEach(([key, value]) => {
+		if (value !== undefined && value !== null && value !== "" && value !== "todos") params.set(key, String(value));
+	});
+	return requestVpsApi(`/agendamentos?${params.toString()}`);
+};
+
+export const buscarResumoAgendamentos = async () =>
+	(await requestVpsApi("/agendamentos/resumo")).summary || {};
+
+export const buscarMetricasAgendamentos = async () =>
+	(await requestVpsApi("/agendamentos/metricas")).metrics || {};
+
+export const buscarHistoricoAgendamento = async (id) =>
+	(await requestVpsApi(`/agendamentos/${encodeURIComponent(id)}/historico`)).items || [];
+
+const postAction = (id, action, body = {}) =>
+	requestVpsApi(`/agendamentos/${encodeURIComponent(id)}/${action}`, {
+		method: "POST",
+		body: JSON.stringify(body),
+	});
+
+export const assumirTratativa = (id) => postAction(id, "assumir");
+export const liberarTratativa = (id, data) => postAction(id, "liberar", data);
+export const abrirWhatsappAgendamento = (id, data) => postAction(id, "whatsapp", data);
+export const registrarContatoAgendamento = (id, data) => postAction(id, "contatos", data);
+export const reagendarAgendamento = (id, data) => postAction(id, "reagendar", data);
+export const transicionarAgendamento = (id, data) => postAction(id, "transicao", data);
 
 export const buscarAgendamentosTecnicoDashboard = async () => {
 	const response = await requestVpsApi("/dashboard/technician/appointments");
