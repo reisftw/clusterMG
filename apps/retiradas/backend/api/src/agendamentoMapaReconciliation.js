@@ -440,9 +440,9 @@ function getAutomaticEligibility(data, { today, startDate = "" }) {
 	const date = toDateKey(data.data || data.data_agendamento);
 	if (!date) return { ok: false, reason: "sem_data" };
 	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
-	if (data.status === STATUS_WAITING && date >= today) return { ok: false, reason: "aguardando_dia" };
+	if (data.status === STATUS_WAITING && date > today) return { ok: false, reason: "aguardando_dia" };
 	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -585,6 +585,9 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
+		if (data.status === STATUS_RECONTACT) {
+			return { kind: "open", checked: true };
+		}
 		await context.workflow.transition(appointmentId, {
 			status: STATUS_RECONTACT,
 			reason: "O.S. ainda aberta no HubSoft após a data agendada.",
