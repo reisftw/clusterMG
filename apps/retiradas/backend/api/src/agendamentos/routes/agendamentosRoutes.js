@@ -159,6 +159,21 @@ function createAgendamentosRouter({
 		try { res.json({ metrics: await getQueryService().metrics(req.user) }); } catch (error) { next(error); }
 	});
 
+	router.get("/configuracao/recontato", requireView, async (_req, res, next) => {
+		try { res.json(await getWorkflowService().getRecontactSettings()); } catch (error) { next(error); }
+	});
+
+	router.put("/configuracao/recontato", requireCsrfToken, requireManage, async (req, res, next) => {
+		try {
+			const settings = await getWorkflowService().saveRecontactSettings(req.body || {}, req.user);
+			auditLog.recordAuditLog({
+				action: "update", module: "agendamentos", entity: "configuracao_recontato",
+				recordId: "recontato", beforeData: null, afterData: settings, changedFields: ["message"],
+			});
+			res.json(settings);
+		} catch (error) { next(error); }
+	});
+
 	router.get("/logs", requireView, async (req, res, next) => {
 		try {
 			const max = toPositiveInt(req.query.max, 3000);
@@ -209,6 +224,13 @@ function createAgendamentosRouter({
 			}
 		},
 	);
+
+	router.post("/reconciliacao/ano/executar", requireCsrfToken, requireManage, async (req, res, next) => {
+		try {
+			const result = getReconciliationService().startYearReconciliation();
+			res.status(result.started ? 202 : 409).json(result);
+		} catch (error) { next(error); }
+	});
 
 	router.get("/:id/historico", requireView, async (req, res, next) => {
 		try {

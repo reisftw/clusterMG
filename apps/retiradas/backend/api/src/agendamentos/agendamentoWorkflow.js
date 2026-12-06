@@ -1,4 +1,18 @@
 const db = require("../db");
+const documents = require("../documents");
+
+const RECONTACT_SETTINGS_PATH = "agendamento_configuracao/recontato";
+const DEFAULT_RECONTACT_MESSAGE = `Olá, {{primeiro_nome}}! Tudo bem? 😊
+
+Aqui é da equipe de retirada de equipamentos da Sempre Internet.
+
+Infelizmente, não conseguimos concluir a retirada dos equipamentos que estava agendada para o dia {{data_agendamento}}.
+
+Pedimos desculpas pelo ocorrido e gostaríamos de combinar uma nova data para realizar o atendimento.
+
+Qual seria a melhor data para você?
+
+Agradecemos pela compreensão e ficamos no aguardo do seu retorno! 💙`;
 
 const STATUS = Object.freeze({
 	WAITING: "Aguardando dia",
@@ -13,8 +27,8 @@ const STATUS = Object.freeze({
 
 const TERMINAL = new Set([STATUS.DELIVERED, STATUS.COMPLETED, STATUS.CANCELLED]);
 const ALLOWED_TRANSITIONS = Object.freeze({
-	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.CANCELLED]),
-	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.CANCELLED]),
+	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.RECONTACT, STATUS.CANCELLED]),
+	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.RECONTACT, STATUS.CANCELLED]),
 	[STATUS.NOT_COLLECTED]: new Set([STATUS.RECONTACT, STATUS.CANCELLED]),
 	[STATUS.RECONTACT]: new Set([STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED]),
 	[STATUS.CUSTOMER]: new Set([STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED]),
@@ -56,16 +70,36 @@ function firstName(value) {
 	return String(value || "").trim().split(/\s+/)[0] || "";
 }
 
-function buildWhatsappMessage(appointment = {}) {
+function buildWhatsappMessage(appointment = {}, template = DEFAULT_RECONTACT_MESSAGE) {
 	const name = firstName(appointment.cliente_nome);
-	const greeting = name ? `Olá, ${name}! Tudo bem? 😊` : "Olá! Tudo bem? 😊";
 	const date = appointment.data
 		? new Date(`${appointment.data}T12:00:00`).toLocaleDateString("pt-BR")
 		: "";
-	const attempt = date
-		? `Infelizmente, não conseguimos concluir a retirada dos equipamentos que estava agendada para o dia ${date}.`
-		: "Infelizmente, não conseguimos concluir a retirada dos equipamentos agendada anteriormente.";
-	return `${greeting}\n\nAqui é da equipe de retirada de equipamentos da Sempre Internet.\n\n${attempt}\n\nPedimos desculpas pelo ocorrido e gostaríamos de combinar uma nova data para realizar o atendimento.\n\nQual seria a melhor data para você?\n\nAgradecemos pela compreensão e ficamos no aguardo do seu retorno! 💙`;
+	return String(template || DEFAULT_RECONTACT_MESSAGE)
+		.replaceAll("{{primeiro_nome}}", name || "cliente")
+		.replaceAll("{{nome_cliente}}", String(appointment.cliente_nome || "cliente").trim())
+		.replaceAll("{{data_agendamento}}", date || "a data combinada")
+		.replaceAll("{{os}}", String(appointment.os || "").trim());
+}
+
+async function getRecontactSettings() {
+	const stored = await documents.getDocument(RECONTACT_SETTINGS_PATH).catch(() => null);
+	return { message: String(stored?.data?.message || DEFAULT_RECONTACT_MESSAGE) };
+}
+
+async function saveRecontactSettings({ message = "" } = {}, user) {
+	const normalized = String(message).trim();
+	if (!normalized) throw httpError(422, "Informe a mensagem padrão de recontato.");
+	if (normalized.length > 4000) throw httpError(422, "A mensagem deve ter no máximo 4.000 caracteres.");
+	const by = actor(user);
+	await documents.upsertDocument({
+		path: RECONTACT_SETTINGS_PATH,
+		collectionPath: "agendamento_configuracao",
+		documentId: "recontato",
+		parentPath: null,
+		data: { message: normalized, updatedAt: new Date().toISOString(), updatedBy: by.name },
+	}, { broadcast: false, normalized: false });
+	return { message: normalized };
 }
 
 async function withLockedAppointment(id, callback) {
@@ -147,9 +181,11 @@ async function openWhatsapp(id, user, { phone = "" } = {}) {
 	return withLockedAppointment(id, async (client, row) => {
 		const normalized = normalizePhone(phone || row.telefone || row.telefones?.[0]);
 		if (!normalized) throw httpError(422, "Telefone ausente ou inválido.");
+		const settings = await getRecontactSettings();
+		const message = buildWhatsappMessage(row, settings.message);
 		await client.query("update agendamentos set whatsapp_aberto_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1", [id]);
 		await addHistory(client, row, { event: "WHATSAPP_ABERTO", user, channel: "WhatsApp", data: { phone: normalized } });
-		return { phone: normalized, message: buildWhatsappMessage(row), url: `https://wa.me/${normalized}?text=${encodeURIComponent(buildWhatsappMessage(row))}` };
+		return { phone: normalized, message, url: `https://wa.me/${normalized}?text=${encodeURIComponent(message)}` };
 	});
 }
 
@@ -197,4 +233,4 @@ async function history(id) {
 	return result.rows;
 }
 
-module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, buildWhatsappMessage, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };
+module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };

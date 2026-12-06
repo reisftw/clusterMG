@@ -1,7 +1,7 @@
 import {
 	CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight,
 	Clock, History, MessageCircle, Phone, Plus, RefreshCw, Search,
-	PackageCheck, PackageX, Trash2, UserCheck, UserMinus, XCircle,
+	PackageCheck, PackageX, Settings, Trash2, UserCheck, UserMinus, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Spinner from "../../../components/ui/Spinner";
@@ -13,8 +13,10 @@ import {
 	buscarAgendamentosPaginados, buscarHistoricoAgendamento,
 	buscarMetricasAgendamentos, buscarResumoAgendamentos,
 	buscarStatusVerificacaoAgendamentos, executarVerificacaoAgendamentos,
+	executarVerificacaoAnualAgendamentos,
 	reagendarAgendamento, registrarContatoAgendamento, criarAgendamento,
 	atualizarAgendamento, excluirAgendamento, liberarTratativa, transicionarAgendamento,
+	buscarConfiguracaoRecontato, salvarConfiguracaoRecontato,
 } from "../services/agendamentosService";
 import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
 import AgendamentoModal from "./AgendamentoModal";
@@ -106,6 +108,7 @@ export default function AgendamentosV2Page() {
 	const [history, setHistory] = useState([]);
 	const [saving, setSaving] = useState(false);
 	const [reconciliation, setReconciliation] = useState(null);
+	const [recontactSettings, setRecontactSettings] = useState(null);
 
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
 	useEffect(() => setPage(1), [period, status, technician, debouncedSearch]);
@@ -179,6 +182,7 @@ export default function AgendamentosV2Page() {
 		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div><h1 className="text-xl font-black text-gray-950">Agendamentos</h1><p className="text-sm text-gray-500">Gestão de retiradas, recontatos e reagendamentos.</p></div>
 			<div className="flex flex-wrap gap-2">
+				{canManage && <button type="button" title="Editar mensagem padrão de recontato" onClick={async () => { setError(""); try { setRecontactSettings(await buscarConfiguracaoRecontato()); } catch (requestError) { setError(requestError?.message || "Não foi possível carregar a mensagem padrão."); } }} className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold text-gray-700"><Settings size={16}/>Mensagem de recontato</button>}
 				<button type="button" onClick={() => runAction(async () => { await executarVerificacaoAgendamentos(); })} disabled={!canManage || saving} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 disabled:opacity-50"><RefreshCw size={16} className={saving ? "animate-spin" : ""}/>Verificar O.S. concluídas</button>
 				{canManage && <button type="button" onClick={() => setModal({})} className="btn-primary inline-flex items-center gap-2"><Plus size={16}/>Novo agendamento</button>}
 			</div>
@@ -251,7 +255,20 @@ export default function AgendamentosV2Page() {
 		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "reschedule" && <RescheduleModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => reagendarAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "notCollected" && <NotCollectedModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(motivo) => runAction(() => registrarNaoRecolhido({ agendamento: action.item, motivo }))}/>} 
+		{recontactSettings && <RecontactSettingsModal
+			initialMessage={recontactSettings.message}
+			saving={saving}
+			onClose={() => setRecontactSettings(null)}
+			onRunYear={() => runAction(async () => { await executarVerificacaoAnualAgendamentos(); setRecontactSettings(null); })}
+			onSave={(message) => runAction(async () => { await salvarConfiguracaoRecontato(message); setRecontactSettings(null); })}
+		/>}
 	</div>;
+}
+
+function RecontactSettingsModal({ initialMessage, saving, onClose, onSave, onRunYear }) {
+	const [message, setMessage] = useState(initialMessage || "");
+	const year = new Date().getFullYear();
+	return <Overlay title="Configurações de recontato" onClose={onClose}><p className="mb-3 text-sm text-gray-600">Esta mensagem será aberta no WhatsApp para clientes em recontato. Variáveis disponíveis: <b>{"{{primeiro_nome}}"}</b>, <b>{"{{nome_cliente}}"}</b>, <b>{"{{data_agendamento}}"}</b> e <b>{"{{os}}"}</b>.</p><textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={12} maxLength={4000} className="w-full rounded-xl border p-3 text-sm"/><div className="mt-2 flex items-center justify-between text-xs text-gray-500"><span>A mensagem é aplicada a todos os recontatos.</span><span>{message.length}/4.000</span></div><button type="button" disabled={saving || !message.trim()} onClick={() => onSave(message.trim())} className="btn-primary mt-4 w-full">Salvar mensagem padrão</button><div className="mt-5 border-t pt-5"><p className="text-sm font-bold text-gray-900">Verificação anual</p><p className="mt-1 text-xs text-gray-500">Inicia no backend uma conferência desde 01/01/{year}. A página pode ser fechada sem interromper o processamento.</p><button type="button" disabled={saving} onClick={onRunYear} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 disabled:opacity-50"><RefreshCw size={16}/>Verificar desde 01/01/{year}</button></div></Overlay>;
 }
 
 function ContactModal({ item, saving, onClose, onConfirm }) {
