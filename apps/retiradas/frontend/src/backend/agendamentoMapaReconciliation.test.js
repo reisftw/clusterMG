@@ -364,4 +364,34 @@ describe("agendamentoMapaReconciliation", () => {
 			mapOrders: 1,
 		});
 	});
+
+	it("usa a ultima sincronizacao do HubSoft quando a API online esta indisponivel", async () => {
+		const workflow = { transition: vi.fn(async () => ({})) };
+		const hubsoft = { searchOrdensServico: vi.fn(async () => { throw new Error("indisponivel"); }) };
+		const db = makeDbMock();
+		db.query.mockResolvedValueOnce({ rows: [{
+			hubsoft_number: "014326004000534921",
+			source_status: "Finalizado",
+			source_type: "Retirada FTTH",
+			raw_excerpt: {},
+		}] });
+		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
+			db,
+			documents: { listAllDocuments: vi.fn(async () => []) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-sincronizada",
+				data: { os: "014326004000534921", data: "2026-08-01", status: "Enviado ao tecnico" },
+			}]) },
+			notifications: {}, hubsoft, workflow,
+		});
+
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_fallback" });
+
+		expect(hubsoft.searchOrdensServico).not.toHaveBeenCalled();
+		expect(workflow.transition).toHaveBeenCalledWith("ag-sincronizada", expect.objectContaining({
+			status: "Concluido",
+			source: "hubsoft_automatico",
+		}), expect.any(Object));
+		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
+	});
 });

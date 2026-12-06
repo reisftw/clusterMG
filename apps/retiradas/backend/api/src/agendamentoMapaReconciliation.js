@@ -469,11 +469,30 @@ function findCompletionEvidence(payload, serviceOrder) {
 			return !normalizedOs || !itemOs || itemOs === normalizedOs;
 		})
 		.find((item) => {
-			const status = normalizeText(firstText(item, ["status", "status_ordem_servico", "situacao", "descricao_status"]));
-			const type = normalizeText(firstText(item, ["tipo", "tipo_ordem_servico", "descricao", "servico"]));
+			const status = normalizeText(firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]));
+			const type = normalizeText(firstText(item, ["tipo", "source_type", "tipo_ordem_servico", "descricao", "servico"]));
 			const removed = item.equipamento_retirado === true || item.retirada_equipamento === true || item.recolhido === true;
 			return /finaliz|conclu|encerr|baixad/.test(status) && (removed || /retir|cancelamento|recolh/.test(type));
 		});
+}
+
+async function loadSynchronizedHubsoftOrders(appointments) {
+	const numbers = [...new Set(appointments.map((record) => firstText(record.data || {}, ["os", "num_os", "numero_os"])).filter(Boolean))];
+	if (!numbers.length) return new Map();
+	try {
+		const result = await db.query(
+			`select distinct on (hubsoft_number)
+			 hubsoft_number,source_status,source_type,raw_excerpt,updated_at
+			 from hubsoft_sync_records
+			 where active=true and hubsoft_number=any($1::text[])
+			 order by hubsoft_number,updated_at desc`,
+			[numbers],
+		);
+		return new Map(result.rows.map((row) => [normalizeServiceOrder(row.hubsoft_number), row]));
+	} catch (error) {
+		if (error?.code !== "42P01") console.warn("[agendamentoMapaReconciliation] Falha ao ler O.S. sincronizadas:", error?.message || error);
+		return new Map();
+	}
 }
 
 async function mapWithConcurrency(items, concurrency, mapper) {
@@ -494,16 +513,20 @@ async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const eligibility = getAutomaticEligibility(data, context);
 	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
-	let payload;
-	try {
-		payload = await context.hubsoftIntegration.searchOrdensServico({
-			busca: data.os ? "ordem_servico" : "codigo_cliente",
-			termo_busca: data.os || data.codigo_cliente,
-			limit: 20,
-			exibir_atendimento: true,
-		});
-	} catch {
-		return { kind: "skipped", reason: "hubsoft_indisponivel", checked: true };
+	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
+	let payload = synchronized || null;
+	const synchronizedStatus = normalizeText(synchronized?.source_status);
+	if (!synchronizedStatus) {
+		try {
+			payload = await context.hubsoftIntegration.searchOrdensServico({
+				busca: data.os ? "ordem_servico" : "codigo_cliente",
+				termo_busca: data.os || data.codigo_cliente,
+				limit: 20,
+				exibir_atendimento: true,
+			});
+		} catch {
+			return { kind: "skipped", reason: "hubsoft_indisponivel", checked: true };
+		}
 	}
 	const evidence = findCompletionEvidence(payload, data.os);
 	if (!evidence) {
@@ -538,6 +561,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 	const workflow = require("./agendamentos/agendamentoWorkflow");
 	const appointments = await listCollection(APPOINTMENTS_COLLECTION);
 	const orders = await listCollection(MAP_COLLECTION);
+	const synchronizedOrders = await loadSynchronizedHubsoftOrders(appointments);
 	const checkedAt = nowIso();
 	const today = currentDateKey();
 	const summary = {
@@ -560,6 +584,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		today,
 		startDate,
 		checkedAt,
+		synchronizedOrders,
 	}));
 	results.forEach((result) => {
 		if (result.checked) summary.checked += 1;
