@@ -513,17 +513,27 @@ describe("agendamentoMapaReconciliation", () => {
 		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
 			db: makeDbMock(),
 			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
-				documentId: "ag-hoje-aberta",
-				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
-			}]) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [
+				{
+					documentId: "ag-hoje-aberta",
+					data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
+				},
+				{
+					documentId: "ag-hoje-recontato",
+					data: { database_id: "id-hoje-recontato", os: "014326004000535006", data: "2026-12-06", status: "Aguardando recontato" },
+				},
+			]) },
 			notifications: {}, hubsoft, workflow,
 		});
 
 		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_hoje_aberta" });
 
-		expect(workflow.transition).not.toHaveBeenCalled();
-		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
+		expect(workflow.transition).toHaveBeenCalledOnce();
+		expect(workflow.transition).toHaveBeenCalledWith("id-hoje-recontato", expect.objectContaining({
+			status: "Aguardando dia",
+			reason: expect.stringContaining("ainda não venceu"),
+		}), expect.any(Object));
+		expect(summary).toMatchObject({ checked: 2, concluidos: 0, aindaAbertos: 2, recontatos: 0, restauradosPrazo: 1 });
 	});
 
 	it("conclui por devolucao ao estoque mesmo quando a O.S. ainda aparece aberta", async () => {

@@ -657,6 +657,17 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
+		const appointmentDate = toDateKey(data.data || data.data_agendamento);
+		if (data.status === STATUS_RECONTACT && appointmentDate >= context.today) {
+			await context.workflow.transition(appointmentId, {
+				status: STATUS_WAITING,
+				reason: "Correção automática: a data agendada ainda não venceu.",
+				source: "hubsoft_automatico",
+				automatic: true,
+				data: { os: data.os || "", checkedAt: context.checkedAt },
+			}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
+			return { kind: "restored", checked: true, updated: { id: appointmentId, status: STATUS_WAITING, os: data.os || "" } };
+		}
 		if (shouldPreserveOpenAppointment(data, context.today)) {
 			return { kind: "open", checked: true };
 		}
@@ -708,6 +719,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		concluidos: 0,
 		aindaAbertos: 0,
 		recontatos: 0,
+		restauradosPrazo: 0,
 		skipped: {},
 		updated: [],
 	};
@@ -735,6 +747,11 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		if (result.kind === "recontact") {
 			summary.aindaAbertos += 1;
 			summary.recontatos += 1;
+			summary.updated.push(result.updated);
+		}
+		if (result.kind === "restored") {
+			summary.aindaAbertos += 1;
+			summary.restauradosPrazo += 1;
 			summary.updated.push(result.updated);
 		}
 		if (result.kind === "completed") {
