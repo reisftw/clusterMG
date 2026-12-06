@@ -73,6 +73,36 @@ jobs:
               .finally(() => db.closePool());
           '
 
+          echo "=== Appointment counts by status and date ==="
+          node -e '
+            const db = require("./src/db");
+            const repository = require("./src/agendamentosRepository");
+            const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+            const dateKey = (value) => {
+              const text = String(value || "").trim();
+              if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+              const parsed = new Date(text);
+              return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+            };
+            repository.listAllAppointmentDocuments()
+              .then((records) => {
+                const counts = {};
+                for (const record of records) {
+                  const data = record.data || {};
+                  const status = String(data.status || "Sem status");
+                  const date = dateKey(data.data || data.data_agendamento);
+                  counts[status] ||= { total: 0, vencidos_ou_hoje: 0, futuros: 0, sem_data: 0 };
+                  counts[status].total += 1;
+                  if (!date) counts[status].sem_data += 1;
+                  else if (date <= today) counts[status].vencidos_ou_hoje += 1;
+                  else counts[status].futuros += 1;
+                }
+                console.log(JSON.stringify({ today, total: records.length, counts }, null, 2));
+              })
+              .catch((error) => { console.error(error?.stack || error); process.exitCode = 1; })
+              .finally(() => db.closePool());
+          '
+
           echo "=== Appointment reconciliation logs (last 24 hours) ==="
           journalctl -u retiradas-api.service --since '24 hours ago' --no-pager \
             | grep -F 'agendamentoMapaReconciliation' | tail -100 || true
