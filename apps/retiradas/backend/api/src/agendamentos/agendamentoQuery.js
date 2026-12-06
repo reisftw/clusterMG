@@ -29,6 +29,7 @@ async function list(query = {}, user = {}) {
 	if (query.endDate) addFilter(where, params, "data<=?::date", query.endDate);
 	if (query.period === "today") where.push("data=current_date");
 	if (query.period === "upcoming") where.push("data>=current_date and status<>'Cancelado'");
+	if (query.period === "pending") where.push("status not in ('Entregue','Concluido','Cancelado')");
 	if (query.period === "recontacts") where.push("status='Aguardando recontato'");
 	if (query.period === "waiting_customer") where.push("status='Aguardando cliente'");
 	if (query.search) {

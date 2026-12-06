@@ -99,6 +99,17 @@ function getWorkflowService() {
 	return require("../agendamentoWorkflow");
 }
 
+async function appointmentForAction(req) {
+	const current = await agendamentosRepository.getAppointment(req.params.id);
+	if (!current) {
+		const error = new Error("Agendamento não encontrado.");
+		error.statusCode = 404;
+		throw error;
+	}
+	assertRegionalRecordAccess(req.user, current);
+	return current;
+}
+
 function createAgendamentosRouter({
 	requireAnyPermission,
 	requireAuthenticated,
@@ -198,17 +209,6 @@ function createAgendamentosRouter({
 			}
 		},
 	);
-
-	async function appointmentForAction(req) {
-		const current = await agendamentosRepository.getAppointment(req.params.id);
-		if (!current) {
-			const error = new Error("Agendamento não encontrado.");
-			error.statusCode = 404;
-			throw error;
-		}
-		assertRegionalRecordAccess(req.user, current);
-		return current;
-	}
 
 	router.get("/:id/historico", requireView, async (req, res, next) => {
 		try {
