@@ -9,12 +9,14 @@ const STATUS_WAITING = "Aguardando dia";
 const STATUS_SENT_TO_TECHNICIAN = "Enviado ao tecnico";
 const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
+const STATUS_RECONTACT = "Aguardando recontato";
 const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
 let completedAppointmentsWorkerTimer = null;
 let completedAppointmentsInitialRunTimer = null;
 let completedAppointmentsWorkerRunning = false;
+let completedAppointmentsYearQueued = false;
 let completedAppointmentsLastRun = null;
 let completedAppointmentsLastError = "";
 
@@ -434,11 +436,13 @@ async function reconcileAppointmentsWithMapa({
 	return summary;
 }
 
-function getAutomaticEligibility(data, { today }) {
+function getAutomaticEligibility(data, { today, startDate = "" }) {
 	const date = toDateKey(data.data || data.data_agendamento);
 	if (!date) return { ok: false, reason: "sem_data" };
-	if (date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
+	if (data.status === STATUS_WAITING && date >= today) return { ok: false, reason: "aguardando_dia" };
+	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
+	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -502,7 +506,16 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_indisponivel", checked: true };
 	}
 	const evidence = findCompletionEvidence(payload, data.os);
-	if (!evidence) return { kind: "open", checked: true };
+	if (!evidence) {
+		await context.workflow.transition(record.documentId, {
+			status: STATUS_RECONTACT,
+			reason: "Retirada não confirmada no HubSoft após a data agendada.",
+			source: "hubsoft_automatico",
+			automatic: true,
+			data: { os: data.os || "", checkedAt: context.checkedAt },
+		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
+		return { kind: "recontact", checked: true, updated: { id: record.documentId, status: STATUS_RECONTACT, os: data.os || "" } };
+	}
 	await context.workflow.transition(record.documentId, {
 		status: STATUS_COLLECTED,
 		reason: "Conclusão confirmada por evidência do HubSoft.",
@@ -519,6 +532,7 @@ async function reconcileAutomaticAppointment(record, context) {
 
 async function reconcileSentTechnicianAppointmentsWithMapa({
 	reason = "scheduler_horario",
+	startDate = "",
 } = {}) {
 	const hubsoftIntegration = require("./hubsoftIntegration");
 	const workflow = require("./agendamentos/agendamentoWorkflow");
@@ -535,6 +549,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		checked: 0,
 		concluidos: 0,
 		aindaAbertos: 0,
+		recontatos: 0,
 		skipped: {},
 		updated: [],
 	};
@@ -543,11 +558,17 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		hubsoftIntegration,
 		workflow,
 		today,
+		startDate,
 		checkedAt,
 	}));
 	results.forEach((result) => {
 		if (result.checked) summary.checked += 1;
 		if (result.kind === "open") summary.aindaAbertos += 1;
+		if (result.kind === "recontact") {
+			summary.aindaAbertos += 1;
+			summary.recontatos += 1;
+			summary.updated.push(result.updated);
+		}
 		if (result.kind === "completed") {
 			summary.concluidos += 1;
 			summary.updated.push(result.updated);
@@ -561,6 +582,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 async function runCompletedAppointmentsReconciliation({
 	reason = "scheduler_horario",
 	source = "automatico",
+	startDate = "",
 } = {}) {
 	if (completedAppointmentsWorkerRunning) {
 		return { ok: true, skipped: "em_execucao" };
@@ -575,7 +597,7 @@ async function runCompletedAppointmentsReconciliation({
 		const lockResult = await lockClient.query("select pg_try_advisory_lock($1) acquired", [2026120501]);
 		lockAcquired = lockResult.rows[0]?.acquired === true;
 		if (!lockAcquired) return { ok: true, skipped: "em_execucao_em_outra_instancia" };
-		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason });
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason, startDate });
 		await saveCompletedAppointmentsWorkerStatus({ summary, source });
 		console.log(
 			`[agendamentoMapaReconciliation] Verificacao de 30 minutos concluida: ${summary.concluidos} agendamento(s) concluidos.`,
@@ -598,6 +620,22 @@ async function runCompletedAppointmentsReconciliation({
 		lockClient?.release();
 		completedAppointmentsWorkerRunning = false;
 	}
+}
+
+function startYearReconciliation() {
+	if (completedAppointmentsWorkerRunning || completedAppointmentsYearQueued) return { started: false, reason: "em_execucao" };
+	const year = Number(currentDateKey().slice(0, 4));
+	const startDate = `${year}-01-01`;
+	completedAppointmentsYearQueued = true;
+	setImmediate(() => {
+		completedAppointmentsYearQueued = false;
+		runCompletedAppointmentsReconciliation({
+			reason: "varredura_anual_forcada",
+			source: "manual_anual",
+			startDate,
+		}).catch(() => {});
+	});
+	return { started: true, startDate };
 }
 
 async function saveCompletedAppointmentsWorkerStatus({
@@ -674,7 +712,7 @@ async function getCompletedAppointmentsWorkerStatus() {
 	const data = persisted?.data || {};
 	return {
 		active: Boolean(completedAppointmentsWorkerTimer),
-		running: completedAppointmentsWorkerRunning,
+		running: completedAppointmentsWorkerRunning || completedAppointmentsYearQueued,
 		lastRun: data.lastRun || completedAppointmentsLastRun,
 		lastAutomaticRun: data.lastAutomaticRun || null,
 		lastError: completedAppointmentsLastError || data.lastError || "",
@@ -687,6 +725,7 @@ module.exports = {
 	reconcileAppointmentsWithMapa,
 	reconcileSentTechnicianAppointmentsWithMapa,
 	runCompletedAppointmentsReconciliation,
+	startYearReconciliation,
 	startCompletedAppointmentsWorker,
 	stopCompletedAppointmentsWorker,
 	getCompletedAppointmentsWorkerStatus,

@@ -255,7 +255,7 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(release).toHaveBeenCalledTimes(1);
 	});
 
-	it("conclui somente com evidencia positiva do HubSoft, nunca pela ausencia no mapa", async () => {
+	it("conclui com evidencia, envia vencidos sem recolhimento para recontato e preserva datas futuras", async () => {
 		const documents = {
 			listAllDocuments: vi.fn(async () => [
 				{
@@ -305,6 +305,15 @@ describe("agendamentoMapaReconciliation", () => {
 						status: "Aguardando recontato",
 					},
 				},
+				{
+					documentId: "ag-futuro",
+					data: {
+						os: "014326006170948632",
+						codigo_cliente: "459",
+						data: "2027-01-10",
+						status: "Aguardando dia",
+					},
+				},
 			]),
 			deleteAppointmentLogsByType: vi.fn(async () => 0),
 			recordAppointmentLog: vi.fn(async () => ({})),
@@ -332,13 +341,18 @@ describe("agendamentoMapaReconciliation", () => {
 			reason: "teste",
 		});
 
-		expect(workflow.transition).toHaveBeenCalledTimes(1);
+		expect(workflow.transition).toHaveBeenCalledTimes(3);
 		expect(workflow.transition.mock.calls[0][0]).toBe("ag-fechada");
 		expect(workflow.transition.mock.calls[0][1]).toMatchObject({
 			status: "Concluido",
 			automatic: true,
 			source: "hubsoft_automatico",
 		});
+		expect(workflow.transition.mock.calls.slice(1).map((call) => [call[0], call[1].status])).toEqual([
+			["ag-aberta", "Aguardando recontato"],
+			["ag-aguardando-dia", "Aguardando recontato"],
+		]);
+		expect(workflow.transition.mock.calls.some((call) => call[0] === "ag-futuro")).toBe(false);
 		expect(agendamentosRepository.saveAppointment).not.toHaveBeenCalled();
 		expect(agendamentosRepository.recordAppointmentLog).not.toHaveBeenCalled();
 		expect(agendamentosRepository.deleteAppointmentLogsByType).not.toHaveBeenCalled();
@@ -346,6 +360,7 @@ describe("agendamentoMapaReconciliation", () => {
 			checked: 3,
 			concluidos: 1,
 			aindaAbertos: 2,
+			recontatos: 2,
 			mapOrders: 1,
 		});
 	});

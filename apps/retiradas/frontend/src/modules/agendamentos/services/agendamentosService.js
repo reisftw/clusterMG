@@ -105,6 +105,20 @@ export const executarVerificacaoAgendamentos = async () =>
 		method: "POST",
 	});
 
+export const executarVerificacaoAnualAgendamentos = async () =>
+	requestVpsApi("/agendamentos/reconciliacao/ano/executar", {
+		method: "POST",
+	});
+
+export const buscarConfiguracaoRecontato = () =>
+	requestVpsApi("/agendamentos/configuracao/recontato");
+
+export const salvarConfiguracaoRecontato = (message) =>
+	requestVpsApi("/agendamentos/configuracao/recontato", {
+		method: "PUT",
+		body: JSON.stringify({ message }),
+	});
+
 function getMatchData(slice) {
 	if (slice?.data?.resumo) return slice.data;
 	if (slice?.resumo) return slice;
