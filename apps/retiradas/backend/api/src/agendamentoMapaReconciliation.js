@@ -11,6 +11,7 @@ const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
 const STATUS_RECONTACT = "Aguardando recontato";
 const STATUS_WAITING_CUSTOMER = "Aguardando cliente";
+const AUTOMATIC_STATUSES = [STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT, STATUS_WAITING_CUSTOMER];
 const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
@@ -443,7 +444,7 @@ function getAutomaticEligibility(data, { today, startDate = "" }) {
 	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
 	if (data.status === STATUS_WAITING && date > today) return { ok: false, reason: "aguardando_dia" };
 	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (!AUTOMATIC_STATUSES.includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -612,6 +613,7 @@ function shouldPreserveOpenAppointment(data, today) {
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
+	if (!AUTOMATIC_STATUSES.includes(data.status)) return { kind: "skipped", reason: "status_nao_elegivel" };
 	const stockReturn = findStockReturnEvidence(data, context.stockReturnMovements);
 	if (stockReturn) {
 		await context.workflow.transition(appointmentId, {

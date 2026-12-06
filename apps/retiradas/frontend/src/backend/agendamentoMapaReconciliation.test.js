@@ -538,10 +538,16 @@ describe("agendamentoMapaReconciliation", () => {
 		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
 			db,
 			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
-				documentId: "ag-devolvido",
-				data: { database_id: "id-devolvido", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Aguardando recontato" },
-			}]) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [
+				{
+					documentId: "ag-devolvido",
+					data: { database_id: "id-devolvido", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Aguardando recontato" },
+				},
+				{
+					documentId: "ag-ja-entregue",
+					data: { database_id: "id-ja-entregue", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Entregue" },
+				},
+			]) },
 			notifications: {}, hubsoft, workflow,
 		});
 
@@ -554,6 +560,7 @@ describe("agendamentoMapaReconciliation", () => {
 			reason: expect.stringContaining("devolução ao estoque"),
 		}), expect.any(Object));
 		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
+		expect(summary.skipped).toMatchObject({ status_nao_elegivel: 1 });
 	});
 
 	it("ignora movimentacao de estoque anterior ao agendamento", async () => {
