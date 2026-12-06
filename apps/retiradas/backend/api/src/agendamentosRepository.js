@@ -247,6 +247,7 @@ function mapAppointment(row = {}) {
 		row,
 		mergeTimestampFields(
 			{
+				database_id: row.id || "",
 				codigo_cliente: row.codigo_cliente || "",
 				cliente_nome: row.cliente_nome || "",
 				telefone: row.telefone || "",

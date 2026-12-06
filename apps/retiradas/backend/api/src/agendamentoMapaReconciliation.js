@@ -9,12 +9,14 @@ const STATUS_WAITING = "Aguardando dia";
 const STATUS_SENT_TO_TECHNICIAN = "Enviado ao tecnico";
 const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
-const COMPLETED_APPOINTMENTS_INTERVAL_MS = 60 * 60 * 1000;
+const STATUS_RECONTACT = "Aguardando recontato";
+const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
 let completedAppointmentsWorkerTimer = null;
 let completedAppointmentsInitialRunTimer = null;
 let completedAppointmentsWorkerRunning = false;
+let completedAppointmentsYearQueued = false;
 let completedAppointmentsLastRun = null;
 let completedAppointmentsLastError = "";
 
@@ -86,12 +88,6 @@ function isWaitingAppointment(data = {}) {
 	return (
 		normalizeText(data.status || STATUS_WAITING) ===
 		normalizeText(STATUS_WAITING)
-	);
-}
-
-function isSentToTechnicianAppointment(data = {}) {
-	return (
-		normalizeText(data.status) === normalizeText(STATUS_SENT_TO_TECHNICIAN)
 	);
 }
 
@@ -193,17 +189,6 @@ function findMatchingOrder(appointment = {}, indexes) {
 		};
 	}
 	return { matched: false, reason: "", order: null };
-}
-
-function shouldEvaluateSentToTechnicianAppointment(data = {}, { today }) {
-	const dateKey = toDateKey(
-		data.data || data.data_agendamento || data.agendamento_data,
-	);
-	if (!dateKey) return { ok: false, reason: "sem_data" };
-	if (dateKey > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (!isSentToTechnicianAppointment(data))
-		return { ok: false, reason: "status_nao_elegivel" };
-	return { ok: true, dateKey };
 }
 
 async function listCollection(collectionPath) {
@@ -451,53 +436,190 @@ async function reconcileAppointmentsWithMapa({
 	return summary;
 }
 
-async function saveCompletedAppointmentLog({
-	record,
-	before,
-	after,
-	reason,
-	checkedAt,
-	client,
-}) {
-	const id = `os_finalizada_${checkedAt.replace(/\D/g, "")}_${record.documentId}`;
-	await agendamentosRepository.recordAppointmentLog(
-		{
-			tipo: "conclusao_automatica_os_finalizada",
-			origem: reason,
-			agendamento_id: record.documentId,
-			codigo_cliente: firstText(before, [
-				"codigo_cliente",
-				"codigo",
-				"cod_cliente",
-			]),
-			cliente_nome: firstText(before, [
-				"cliente_nome",
-				"nome_cliente",
-				"cliente",
-				"nome",
-			]),
-			cidade: firstText(before, ["cidade"]),
-			data_agendamento: firstText(before, ["data", "data_agendamento"]),
-			hora: firstText(before, ["hora", "horario"]),
-			status_anterior: before.status || STATUS_SENT_TO_TECHNICIAN,
-			status_novo: after.status,
-			resultado: "concluido",
-			motivo: "O.S. nao localizada no mapa de O.S. em aberto.",
-			criterio: "os_codigo_cliente_nome",
-			os_encontrada: firstText(before, ["os", "num_os", "numero_os"]),
-			criado_em: checkedAt,
-		},
-		{ id, client },
+function getAutomaticEligibility(data, { today, startDate = "" }) {
+	const date = toDateKey(data.data || data.data_agendamento);
+	if (!date) return { ok: false, reason: "sem_data" };
+	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
+	if (data.status === STATUS_WAITING && date >= today) return { ok: false, reason: "aguardando_dia" };
+	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
+	if (![STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED].includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	return { ok: true };
+}
+
+function flattenObjects(payload) {
+	const objects = [];
+	const visit = (value) => {
+		if (!value || typeof value !== "object") return;
+		if (Array.isArray(value)) {
+			value.forEach(visit);
+			return;
+		}
+		objects.push(value);
+		Object.values(value).forEach(visit);
+	};
+	visit(payload);
+	return objects;
+}
+
+function findCompletionEvidence(payload, serviceOrder) {
+	const normalizedOs = normalizeServiceOrder(serviceOrder);
+	return flattenObjects(payload)
+		.filter((item) => {
+			const itemOs = normalizeServiceOrder(firstText(item, ["os", "numero_os", "id_ordem_servico", "numero"]));
+			return !normalizedOs || !itemOs || itemOs === normalizedOs;
+		})
+		.find((item) => {
+			const status = normalizeText(firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]));
+			const type = normalizeText(firstText(item, ["tipo", "source_type", "tipo_ordem_servico", "descricao", "servico"]));
+			const removed = item.equipamento_retirado === true || item.retirada_equipamento === true || item.recolhido === true;
+			return /finaliz|conclu|encerr|baixad/.test(status) && (removed || /retir|cancelamento|recolh/.test(type));
+		});
+}
+
+function findServiceOrderCandidates(payload, serviceOrder) {
+	const normalizedOs = normalizeServiceOrder(serviceOrder);
+	return flattenObjects(payload).filter((item) => {
+		const itemOs = normalizeServiceOrder(firstText(item, ["os", "numero_os", "num_os", "id_ordem_servico", "numero"]));
+		const status = firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]);
+		const type = firstText(item, ["tipo", "source_type", "tipo_ordem_servico", "descricao", "servico"]);
+		if (!itemOs && !status && !type) return false;
+		return !normalizedOs || !itemOs || itemOs === normalizedOs;
+	});
+}
+
+function classifyServiceOrderState(payload, serviceOrder, { onlineResponse = false } = {}) {
+	if (findCompletionEvidence(payload, serviceOrder)) return { state: "completed", reason: "evidence" };
+	const candidates = findServiceOrderCandidates(payload, serviceOrder);
+	const hasOpenOrder = candidates.some((item) => {
+		const status = normalizeText(firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]));
+		return status && !/finaliz|conclu|encerr|baixad|cancelad/.test(status);
+	});
+	if (hasOpenOrder) return { state: "open", reason: "open_service_order" };
+	if (onlineResponse) return { state: "completed", reason: "no_open_service_order" };
+	return { state: "unknown", reason: "inconclusive_sync" };
+}
+
+async function loadSynchronizedHubsoftOrders(appointments) {
+	const numbers = [...new Set(appointments.map((record) => firstText(record.data || {}, ["os", "num_os", "numero_os"])).filter(Boolean))];
+	if (!numbers.length) return new Map();
+	try {
+		const result = await db.query(
+			`select distinct on (hubsoft_number)
+			 hubsoft_number,source_status,source_type,raw_excerpt,updated_at
+			 from hubsoft_sync_records
+			 where active=true and hubsoft_number=any($1::text[])
+			 order by hubsoft_number,updated_at desc`,
+			[numbers],
+		);
+		return new Map(result.rows.map((row) => [normalizeServiceOrder(row.hubsoft_number), row]));
+	} catch (error) {
+		if (error?.code !== "42P01") console.warn("[agendamentoMapaReconciliation] Falha ao ler O.S. sincronizadas:", error?.message || error);
+		return new Map();
+	}
+}
+
+async function mapWithConcurrency(items, concurrency, mapper) {
+	const results = new Array(items.length);
+	let nextIndex = 0;
+	async function worker() {
+		const index = nextIndex;
+		nextIndex += 1;
+		if (index >= items.length) return;
+		results[index] = await mapper(items[index]);
+		return worker();
+	}
+	await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+	return results;
+}
+
+function buildOpenMapOrderIndex(orders) {
+	const serviceOrders = new Set();
+	const customers = new Set();
+	for (const record of orders) {
+		const data = record.data || record;
+		const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
+		const customer = normalizeText(firstText(data, ["codigo_cliente", "cliente_codigo", "cod_cliente"]));
+		if (serviceOrder) serviceOrders.add(serviceOrder);
+		if (customer) customers.add(customer);
+	}
+	return { serviceOrders, customers };
+}
+
+function hasOpenMapOrder(index, data) {
+	const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
+	const customer = normalizeText(firstText(data, ["codigo_cliente", "cliente_codigo", "cod_cliente"]));
+	return Boolean(
+		(serviceOrder && index.serviceOrders.has(serviceOrder)) ||
+		(customer && index.customers.has(customer)),
 	);
+}
+
+async function reconcileAutomaticAppointment(record, context) {
+	const data = record.data || {};
+	const appointmentId = data.database_id || record.documentId;
+	const eligibility = getAutomaticEligibility(data, context);
+	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
+	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
+	let payload = synchronized || null;
+	let onlineResponse = false;
+	const synchronizedStatus = normalizeText(synchronized?.source_status);
+	if (!synchronizedStatus) {
+		try {
+			payload = await context.hubsoftIntegration.searchOrdensServico({
+				busca: data.os ? "ordem_servico" : "codigo_cliente",
+				termo_busca: data.os || data.codigo_cliente,
+				limit: 20,
+				exibir_atendimento: true,
+			});
+			onlineResponse = true;
+		} catch {
+			const openInMap = hasOpenMapOrder(context.openMapOrderIndex, data);
+			payload = openInMap
+				? { ordens_servico: [{ numero_os: data.os || "", status: "Pendente", tipo_ordem_servico: "Retirada" }] }
+				: { ordens_servico: [] };
+			onlineResponse = true;
+		}
+	}
+	const orderState = classifyServiceOrderState(payload, data.os, { onlineResponse });
+	if (orderState.state === "unknown") {
+		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
+	}
+	if (orderState.state === "open") {
+		await context.workflow.transition(appointmentId, {
+			status: STATUS_RECONTACT,
+			reason: "O.S. ainda aberta no HubSoft após a data agendada.",
+			source: "hubsoft_automatico",
+			automatic: true,
+			data: { os: data.os || "", checkedAt: context.checkedAt },
+		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
+		return { kind: "recontact", checked: true, updated: { id: appointmentId, status: STATUS_RECONTACT, os: data.os || "" } };
+	}
+	await context.workflow.transition(appointmentId, {
+		status: STATUS_COLLECTED,
+		reason: orderState.reason === "no_open_service_order"
+			? "Conclusão automática: cliente não possui mais O.S. aberta no HubSoft."
+			: "Conclusão confirmada por evidência do HubSoft.",
+		source: "hubsoft_automatico",
+		automatic: true,
+		data: { os: data.os || "", checkedAt: context.checkedAt, evidence: orderState.reason },
+	}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
+	return {
+		kind: "completed",
+		checked: true,
+		updated: { id: appointmentId, status: STATUS_COLLECTED, os: firstText(data, ["os", "num_os", "numero_os"]) },
+	};
 }
 
 async function reconcileSentTechnicianAppointmentsWithMapa({
 	reason = "scheduler_horario",
+	startDate = "",
 } = {}) {
-	const [orders, appointments] = await Promise.all([
-		listCollection(MAP_COLLECTION),
-		listCollection(APPOINTMENTS_COLLECTION),
-	]);
+	const hubsoftIntegration = require("./hubsoftIntegration");
+	const workflow = require("./agendamentos/agendamentoWorkflow");
+	const appointments = await listCollection(APPOINTMENTS_COLLECTION);
+	const orders = await listCollection(MAP_COLLECTION);
+	const openMapOrderIndex = buildOpenMapOrderIndex(orders);
+	const synchronizedOrders = await loadSynchronizedHubsoftOrders(appointments);
 	const checkedAt = nowIso();
 	const today = currentDateKey();
 	const summary = {
@@ -509,75 +631,41 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		checked: 0,
 		concluidos: 0,
 		aindaAbertos: 0,
+		recontatos: 0,
 		skipped: {},
 		updated: [],
 	};
 
-	if (!orders.length) {
-		summary.skipped.mapa_vazio = appointments.length;
-		return summary;
-	}
-
-	const indexes = buildOrderIndexes(orders);
-	for (const record of appointments) {
-		const data = record.data || {};
-		const eligibility = shouldEvaluateSentToTechnicianAppointment(data, {
-			today,
-		});
-		if (!eligibility.ok) {
-			summary.skipped[eligibility.reason] =
-				(summary.skipped[eligibility.reason] || 0) + 1;
-			continue;
-		}
-
-		summary.checked += 1;
-		const match = findMatchingOrder(data, indexes);
-		if (match.matched) {
-			summary.aindaAbertos += 1;
-			continue;
-		}
-
-		const nextData = {
-			...data,
-			status: STATUS_COLLECTED,
-			recolhido_em: checkedAt,
-			motivo_recolhido: "O.S. nao localizada no mapa de O.S. em aberto.",
-			verificacao_mapa: {
-				status: "nao_encontrado_no_mapa",
-				verificado_em: checkedAt,
-				origem: reason,
-				criterio: "os_codigo_cliente_nome",
-			},
-			atualizado_em: checkedAt,
-		};
-
-		const client = await db.connect();
+	const results = await mapWithConcurrency(appointments, 3, async (record) => {
 		try {
-			await client.query("begin");
-			await updateAppointment(record, nextData, { client });
-			await saveCompletedAppointmentLog({
-				record,
-				before: data,
-				after: nextData,
-				reason,
+			return await reconcileAutomaticAppointment(record, {
+				hubsoftIntegration,
+				workflow,
+				today,
+				startDate,
 				checkedAt,
-				client,
+				synchronizedOrders,
+				openMapOrderIndex,
 			});
-			await client.query("commit");
 		} catch (error) {
-			await client.query("rollback").catch(() => {});
-			throw error;
-		} finally {
-			client.release();
+			console.warn("[agendamentoMapaReconciliation] Agendamento ignorado:", error?.message || error);
+			return { kind: "skipped", reason: "falha_na_transicao", checked: true };
 		}
-
-		summary.concluidos += 1;
-		summary.updated.push({
-			id: record.documentId,
-			status: STATUS_COLLECTED,
-			os: firstText(data, ["os", "num_os", "numero_os"]),
-		});
-	}
+	});
+	results.forEach((result) => {
+		if (result.checked) summary.checked += 1;
+		if (result.kind === "open") summary.aindaAbertos += 1;
+		if (result.kind === "recontact") {
+			summary.aindaAbertos += 1;
+			summary.recontatos += 1;
+			summary.updated.push(result.updated);
+		}
+		if (result.kind === "completed") {
+			summary.concluidos += 1;
+			summary.updated.push(result.updated);
+		}
+		if (result.kind === "skipped") summary.skipped[result.reason] = (summary.skipped[result.reason] || 0) + 1;
+	});
 
 	return summary;
 }
@@ -585,6 +673,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 async function runCompletedAppointmentsReconciliation({
 	reason = "scheduler_horario",
 	source = "automatico",
+	startDate = "",
 } = {}) {
 	if (completedAppointmentsWorkerRunning) {
 		return { ok: true, skipped: "em_execucao" };
@@ -592,11 +681,17 @@ async function runCompletedAppointmentsReconciliation({
 	completedAppointmentsWorkerRunning = true;
 	completedAppointmentsLastRun = nowIso();
 	completedAppointmentsLastError = "";
+	let lockClient = null;
+	let lockAcquired = false;
 	try {
-		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason });
+		lockClient = await db.connect();
+		const lockResult = await lockClient.query("select pg_try_advisory_lock($1) acquired", [2026120501]);
+		lockAcquired = lockResult.rows[0]?.acquired === true;
+		if (!lockAcquired) return { ok: true, skipped: "em_execucao_em_outra_instancia" };
+		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason, startDate });
 		await saveCompletedAppointmentsWorkerStatus({ summary, source });
 		console.log(
-			`[agendamentoMapaReconciliation] Verificacao horaria concluida: ${summary.concluidos} agendamento(s) concluidos.`,
+			`[agendamentoMapaReconciliation] Verificacao de 30 minutos concluida: ${summary.concluidos} agendamento(s) concluidos.`,
 		);
 		return summary;
 	} catch (error) {
@@ -612,8 +707,26 @@ async function runCompletedAppointmentsReconciliation({
 		);
 		throw error;
 	} finally {
+		if (lockAcquired) await lockClient?.query("select pg_advisory_unlock($1)", [2026120501]).catch(() => {});
+		lockClient?.release();
 		completedAppointmentsWorkerRunning = false;
 	}
+}
+
+function startYearReconciliation() {
+	if (completedAppointmentsWorkerRunning || completedAppointmentsYearQueued) return { started: false, reason: "em_execucao" };
+	const year = Number(currentDateKey().slice(0, 4));
+	const startDate = `${year}-01-01`;
+	completedAppointmentsYearQueued = true;
+	setImmediate(() => {
+		completedAppointmentsYearQueued = false;
+		runCompletedAppointmentsReconciliation({
+			reason: "varredura_anual_forcada",
+			source: "manual_anual",
+			startDate,
+		}).catch(() => {});
+	});
+	return { started: true, startDate };
 }
 
 async function saveCompletedAppointmentsWorkerStatus({
@@ -667,7 +780,7 @@ function startCompletedAppointmentsWorker() {
 	}, 60 * 1000);
 	completedAppointmentsInitialRunTimer.unref?.();
 	console.log(
-		"[agendamentoMapaReconciliation] Rotina horaria de conclusao automatica iniciada.",
+		"[agendamentoMapaReconciliation] Rotina de 30 minutos de conclusao automatica iniciada.",
 	);
 }
 
@@ -690,7 +803,7 @@ async function getCompletedAppointmentsWorkerStatus() {
 	const data = persisted?.data || {};
 	return {
 		active: Boolean(completedAppointmentsWorkerTimer),
-		running: completedAppointmentsWorkerRunning,
+		running: completedAppointmentsWorkerRunning || completedAppointmentsYearQueued,
 		lastRun: data.lastRun || completedAppointmentsLastRun,
 		lastAutomaticRun: data.lastAutomaticRun || null,
 		lastError: completedAppointmentsLastError || data.lastError || "",
@@ -703,6 +816,7 @@ module.exports = {
 	reconcileAppointmentsWithMapa,
 	reconcileSentTechnicianAppointmentsWithMapa,
 	runCompletedAppointmentsReconciliation,
+	startYearReconciliation,
 	startCompletedAppointmentsWorker,
 	stopCompletedAppointmentsWorker,
 	getCompletedAppointmentsWorkerStatus,

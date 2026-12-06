@@ -4,6 +4,8 @@
 	"Entregue",
 	"Concluido",
 	"Nao recolhido",
+	"Aguardando recontato",
+	"Aguardando cliente",
 	"Cancelado",
 ];
 
@@ -15,5 +17,7 @@ export const STATUS_STYLES = {
 	Entregue: "bg-emerald-50 text-emerald-700 border-emerald-200",
 	Concluido: "bg-emerald-50 text-emerald-700 border-emerald-200",
 	"Nao recolhido": "bg-orange-50 text-orange-700 border-orange-200",
+	"Aguardando recontato": "bg-orange-50 text-orange-700 border-orange-300",
+	"Aguardando cliente": "bg-yellow-50 text-yellow-800 border-yellow-300",
 	Cancelado: "bg-red-50 text-red-700 border-red-200",
 };
