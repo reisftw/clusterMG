@@ -380,7 +380,7 @@ describe("agendamentoMapaReconciliation", () => {
 			documents: { listAllDocuments: vi.fn(async () => []) },
 			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
 				documentId: "ag-sincronizada",
-				data: { os: "014326004000534921", data: "2026-08-01", status: "Enviado ao tecnico" },
+				data: { database_id: "id-real", os: "014326004000534921", data: "2026-08-01", status: "Enviado ao tecnico" },
 			}]) },
 			notifications: {}, hubsoft, workflow,
 		});
@@ -388,7 +388,7 @@ describe("agendamentoMapaReconciliation", () => {
 		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_fallback" });
 
 		expect(hubsoft.searchOrdensServico).not.toHaveBeenCalled();
-		expect(workflow.transition).toHaveBeenCalledWith("ag-sincronizada", expect.objectContaining({
+		expect(workflow.transition).toHaveBeenCalledWith("id-real", expect.objectContaining({
 			status: "Concluido",
 			source: "hubsoft_automatico",
 		}), expect.any(Object));
