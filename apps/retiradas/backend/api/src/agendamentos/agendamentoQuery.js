@@ -1,6 +1,8 @@
 const db = require("../db");
 const { getUserRegional } = require("../security/regionalScope");
 
+const PENDING_STATUS_SQL = "status in ('Aguardando dia','Enviado ao tecnico','Nao recolhido')";
+
 function int(value, fallback, max = 100) {
 	const parsed = Number.parseInt(value, 10);
 	return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), max) : fallback;
@@ -29,7 +31,7 @@ async function list(query = {}, user = {}) {
 	if (query.endDate) addFilter(where, params, "data<=?::date", query.endDate);
 	if (query.period === "today") where.push("data=current_date");
 	if (query.period === "upcoming") where.push("data>=current_date and status<>'Cancelado'");
-	if (query.period === "pending") where.push("status not in ('Entregue','Concluido','Cancelado')");
+	if (query.period === "pending") where.push(PENDING_STATUS_SQL);
 	if (query.period === "recontacts") where.push("status='Aguardando recontato'");
 	if (query.period === "waiting_customer") where.push("status='Aguardando cliente'");
 	if (query.search) {
@@ -70,7 +72,7 @@ async function summary(user = {}) {
 	const result = await db.query(
 		`select
 		 count(*) filter (where data=current_date)::int hoje,
-		 count(*) filter (where status not in ('Entregue','Concluido','Cancelado'))::int pendentes,
+		 count(*) filter (where ${PENDING_STATUS_SQL})::int pendentes,
 		 count(*) filter (where status='Aguardando recontato')::int recontatos,
 		 count(*) filter (where status='Aguardando cliente')::int aguardando_cliente,
 		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos,
