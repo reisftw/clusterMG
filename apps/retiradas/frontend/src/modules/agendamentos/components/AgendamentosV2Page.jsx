@@ -47,6 +47,12 @@ function StatusBadge({ status }) {
 	return <span className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[status] || "border-gray-200 bg-gray-50 text-gray-600"}`}>{status || "Aguardando dia"}</span>;
 }
 
+function appointmentCardBorder(recontact, waitingCustomer) {
+	if (recontact) return "border-orange-200";
+	if (waitingCustomer) return "border-yellow-200";
+	return "border-gray-100";
+}
+
 function MetricCard({ label, value, tone, icon: Icon, selected, onClick }) {
 	const tones = {
 		blue: "border-blue-200 bg-blue-50 text-blue-700",
@@ -154,7 +160,7 @@ export default function AgendamentosV2Page() {
 	];
 	const cards = [
 		["Hoje", summary.hoje, "blue", CalendarClock, "today"],
-		["Pendentes", summary.pendentes, "amber", Clock, "all"],
+		["Pendentes", summary.pendentes, "amber", Clock, "pending"],
 		["Recontatos", summary.recontatos, "orange", Phone, "recontacts"],
 		["Aguardando cliente", summary.aguardando_cliente, "yellow", MessageCircle, "waiting_customer"],
 		["Concluídos", summary.concluidos, "green", CheckCircle2, "completed"],
@@ -195,7 +201,7 @@ export default function AgendamentosV2Page() {
 				const recontact = item.status === "Aguardando recontato";
 				const waitingCustomer = item.status === "Aguardando cliente";
 				const sent = item.status === "Enviado ao tecnico";
-				return <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${recontact ? "border-orange-200" : waitingCustomer ? "border-yellow-200" : "border-gray-100"}`}>
+				return <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${appointmentCardBorder(recontact, waitingCustomer)}`}>
 					<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
 					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={item.sla_excedido ? "font-bold text-red-600" : ""}><b>SLA:</b> {item.sla_excedido ? "Excedido" : formatDateTime(item.sla_limite_em)}</span></div>
 					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
@@ -210,7 +216,7 @@ export default function AgendamentosV2Page() {
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}
 						<button type="button" onClick={() => showHistory(item)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><History size={14}/>Histórico</button>
 						{canManage && <button type="button" onClick={() => setModal(item)} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar</button>}
-						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
+						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) void runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
 					</div>
 				</article>;
 			})}
@@ -221,7 +227,7 @@ export default function AgendamentosV2Page() {
 
 		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><CalendarDays className="text-blue-600" size={18}/><h2 className="font-bold capitalize">{month.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2></div><div className="flex gap-1"><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()-1, 1))} className="rounded-lg border p-2"><ChevronLeft size={16}/></button><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()+1, 1))} className="rounded-lg border p-2"><ChevronRight size={16}/></button></div></div>
 			<div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400">{["DOM","SEG","TER","QUA","QUI","SEX","SÁB"].map((day) => <span key={day}>{day}</span>)}</div>
-			<div className="mt-1 grid grid-cols-7 gap-1">{calendarDays(month).map((day) => <button key={day.key} type="button" onClick={() => grouped[day.key]?.length && setSelectedDay(day.key)} className={`min-h-16 rounded-lg border p-2 text-left ${day.key === todayKey() ? "border-blue-400 bg-blue-50" : "border-gray-100"} ${day.current ? "text-gray-700" : "text-gray-300"}`}><span className="text-xs font-bold">{day.date.getDate()}</span>{grouped[day.key]?.length ? <div className="mt-2 flex items-center justify-between"><span className="rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{grouped[day.key].length}</span>{dailyTotals[day.key]?.recontacts ? <span className="h-2 w-2 rounded-full bg-orange-500"/> : null}</div> : null}</button>)}</div>
+			<div className="mt-1 grid grid-cols-7 gap-1">{calendarDays(month).map((day) => <button key={day.key} type="button" onClick={() => { if (grouped[day.key]?.length) setSelectedDay(day.key); }} className={`min-h-16 rounded-lg border p-2 text-left ${day.key === todayKey() ? "border-blue-400 bg-blue-50" : "border-gray-100"} ${day.current ? "text-gray-700" : "text-gray-300"}`}><span className="text-xs font-bold">{day.date.getDate()}</span>{grouped[day.key]?.length ? <div className="mt-2 flex items-center justify-between"><span className="rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{grouped[day.key].length}</span>{dailyTotals[day.key]?.recontacts ? <span className="h-2 w-2 rounded-full bg-orange-500"/> : null}</div> : null}</button>)}</div>
 		</div>
 
 		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><h2 className="font-bold text-gray-950">Recolhimentos por dia</h2><p className="text-xs text-gray-500">Agendados, concluídos e recontatos no mês selecionado.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(dailyTotals).sort(([a],[b]) => b.localeCompare(a)).slice(0, 12).map(([day, totals]) => <div key={day} className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-bold">{formatDate(day)}</p><p className="mt-1 text-xs text-gray-600">{totals.total} agendados · {totals.completed} concluídos · {totals.recontacts} recontatos</p></div>)}</div></div>

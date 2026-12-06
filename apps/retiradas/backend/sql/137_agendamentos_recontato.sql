@@ -60,6 +60,5 @@ select a.id, 'HISTORICO_INICIAL', a.status, 'migration',
        'Registro existente incorporado ao historico operacional',
        coalesce(a.criado_em, a.created_at, now())
   from agendamentos a
- where not exists (
-   select 1 from agendamentos_historico h where h.agendamento_id = a.id
- );
+  left join agendamentos_historico h on h.agendamento_id = a.id
+ where h.id is null;
