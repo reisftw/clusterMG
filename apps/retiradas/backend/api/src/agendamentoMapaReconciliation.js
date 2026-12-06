@@ -529,7 +529,7 @@ async function loadStockReturnEvidence(appointments) {
 	if (!serviceOrders.length && !customerNames.length) return [];
 	try {
 		const result = await db.query(
-			String.raw`select id,os_numero,parceiro_nome,emitido_em,observacao_raw,movimento_estoque_id,nota_id
+			`select id,os_numero,parceiro_nome,emitido_em,observacao_raw,movimento_estoque_id,nota_id
 			   from movimentacoes_estoque
 			  where (
 			    regexp_replace(upper(coalesce(os_numero,'')), '[^A-Z0-9]', '', 'g') = any($1::text[])
@@ -603,27 +603,30 @@ function hasOpenMapOrder(index, data) {
 	);
 }
 
-async function completeFromStockReturn({ appointmentId, data, stockReturn, context }) {
-	if (!stockReturn) return false;
-	await context.workflow.transition(appointmentId, {
-		status: STATUS_COLLECTED,
-		reason: "Conclusão automática: devolução ao estoque confirmada pelo Playground.",
-		source: "playground_automatico",
-		automatic: true,
-		data: {
-			os: data.os || "",
-			checkedAt: context.checkedAt,
-			movementId: stockReturn.movimento_estoque_id || stockReturn.nota_id || stockReturn.id,
-		},
-	}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
-	return true;
+function shouldPreserveOpenAppointment(data, today) {
+	const appointmentDate = toDateKey(data.data || data.data_agendamento);
+	return (
+		(appointmentDate >= today && ![STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) ||
+		[STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)
+	);
 }
 
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
 	const stockReturn = findStockReturnEvidence(data, context.stockReturnMovements);
-	if (await completeFromStockReturn({ appointmentId, data, stockReturn, context })) {
+	if (stockReturn) {
+		await context.workflow.transition(appointmentId, {
+			status: STATUS_COLLECTED,
+			reason: "Conclusão automática: devolução ao estoque confirmada pelo Playground.",
+			source: "playground_automatico",
+			automatic: true,
+			data: {
+				os: data.os || "",
+				checkedAt: context.checkedAt,
+				movementId: stockReturn.movimento_estoque_id || stockReturn.nota_id || stockReturn.id,
+			},
+		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
 		return { kind: "completed", checked: true, updated: { id: appointmentId, status: STATUS_COLLECTED, os: data.os || "" } };
 	}
 	const eligibility = getAutomaticEligibility(data, context);
@@ -654,11 +657,7 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
-		const appointmentDate = toDateKey(data.data || data.data_agendamento);
-		if (appointmentDate >= context.today && ![STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
-			return { kind: "open", checked: true };
-		}
-		if ([STATUS_RECONTACT, STATUS_WAITING_CUSTOMER].includes(data.status)) {
+		if (shouldPreserveOpenAppointment(data, context.today)) {
 			return { kind: "open", checked: true };
 		}
 		await context.workflow.transition(appointmentId, {
