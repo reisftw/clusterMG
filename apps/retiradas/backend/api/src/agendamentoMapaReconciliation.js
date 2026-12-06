@@ -532,6 +532,28 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 	return results;
 }
 
+function buildOpenMapOrderIndex(orders) {
+	const serviceOrders = new Set();
+	const customers = new Set();
+	for (const record of orders) {
+		const data = record.data || record;
+		const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
+		const customer = normalizeText(firstText(data, ["codigo_cliente", "cliente_codigo", "cod_cliente"]));
+		if (serviceOrder) serviceOrders.add(serviceOrder);
+		if (customer) customers.add(customer);
+	}
+	return { serviceOrders, customers };
+}
+
+function hasOpenMapOrder(index, data) {
+	const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
+	const customer = normalizeText(firstText(data, ["codigo_cliente", "cliente_codigo", "cod_cliente"]));
+	return Boolean(
+		(serviceOrder && index.serviceOrders.has(serviceOrder)) ||
+		(customer && index.customers.has(customer)),
+	);
+}
+
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
@@ -551,7 +573,11 @@ async function reconcileAutomaticAppointment(record, context) {
 			});
 			onlineResponse = true;
 		} catch {
-			return { kind: "skipped", reason: "hubsoft_indisponivel", checked: true };
+			const openInMap = hasOpenMapOrder(context.openMapOrderIndex, data);
+			payload = openInMap
+				? { ordens_servico: [{ numero_os: data.os || "", status: "Pendente", tipo_ordem_servico: "Retirada" }] }
+				: { ordens_servico: [] };
+			onlineResponse = true;
 		}
 	}
 	const orderState = classifyServiceOrderState(payload, data.os, { onlineResponse });
@@ -592,6 +618,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 	const workflow = require("./agendamentos/agendamentoWorkflow");
 	const appointments = await listCollection(APPOINTMENTS_COLLECTION);
 	const orders = await listCollection(MAP_COLLECTION);
+	const openMapOrderIndex = buildOpenMapOrderIndex(orders);
 	const synchronizedOrders = await loadSynchronizedHubsoftOrders(appointments);
 	const checkedAt = nowIso();
 	const today = currentDateKey();
@@ -618,6 +645,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 				startDate,
 				checkedAt,
 				synchronizedOrders,
+				openMapOrderIndex,
 			});
 		} catch (error) {
 			console.warn("[agendamentoMapaReconciliation] Agendamento ignorado:", error?.message || error);
