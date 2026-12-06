@@ -11,7 +11,7 @@ const STATUS_COLLECTED = "Concluido";
 const STATUS_NOT_COLLECTED = "Nao recolhido";
 const STATUS_RECONTACT = "Aguardando recontato";
 const STATUS_WAITING_CUSTOMER = "Aguardando cliente";
-const AUTOMATIC_STATUSES = [STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT, STATUS_WAITING_CUSTOMER];
+const AUTOMATIC_STATUSES = new Set([STATUS_WAITING, STATUS_SENT_TO_TECHNICIAN, STATUS_NOT_COLLECTED, STATUS_RECONTACT, STATUS_WAITING_CUSTOMER]);
 const COMPLETED_APPOINTMENTS_INTERVAL_MS = 30 * 60 * 1000;
 const RECONCILIATION_STATUS_PATH = "agendamento_reconciliacao/status";
 
@@ -444,7 +444,7 @@ function getAutomaticEligibility(data, { today, startDate = "" }) {
 	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
 	if (data.status === STATUS_WAITING && date > today) return { ok: false, reason: "aguardando_dia" };
 	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
-	if (!AUTOMATIC_STATUSES.includes(data.status)) return { ok: false, reason: "status_nao_elegivel" };
+	if (!AUTOMATIC_STATUSES.has(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
 
@@ -556,6 +556,7 @@ async function loadStockReturnEvidence(appointments) {
 }
 
 function findStockReturnEvidence(data, movements = []) {
+	if (!AUTOMATIC_STATUSES.has(data.status)) return undefined;
 	const serviceOrder = normalizeServiceOrder(firstText(data, ["os", "num_os", "numero_os"]));
 	const customerName = normalizeText(firstText(data, ["cliente_nome", "nome_cliente", "cliente", "nome"]));
 	const lowerBound = new Date(firstText(data, ["criado_em", "criadoEm", "data", "data_agendamento"]));
@@ -613,7 +614,6 @@ function shouldPreserveOpenAppointment(data, today) {
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
-	if (!AUTOMATIC_STATUSES.includes(data.status)) return { kind: "skipped", reason: "status_nao_elegivel" };
 	const stockReturn = findStockReturnEvidence(data, context.stockReturnMovements);
 	if (stockReturn) {
 		await context.workflow.transition(appointmentId, {
@@ -657,17 +657,6 @@ async function reconcileAutomaticAppointment(record, context) {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
 	if (orderState.state === "open") {
-		const appointmentDate = toDateKey(data.data || data.data_agendamento);
-		if (data.status === STATUS_RECONTACT && appointmentDate >= context.today) {
-			await context.workflow.transition(appointmentId, {
-				status: STATUS_WAITING,
-				reason: "Correção automática: a data agendada ainda não venceu.",
-				source: "hubsoft_automatico",
-				automatic: true,
-				data: { os: data.os || "", checkedAt: context.checkedAt },
-			}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
-			return { kind: "restored", checked: true, updated: { id: appointmentId, status: STATUS_WAITING, os: data.os || "" } };
-		}
 		if (shouldPreserveOpenAppointment(data, context.today)) {
 			return { kind: "open", checked: true };
 		}
@@ -719,7 +708,6 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		concluidos: 0,
 		aindaAbertos: 0,
 		recontatos: 0,
-		restauradosPrazo: 0,
 		skipped: {},
 		updated: [],
 	};
@@ -747,11 +735,6 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		if (result.kind === "recontact") {
 			summary.aindaAbertos += 1;
 			summary.recontatos += 1;
-			summary.updated.push(result.updated);
-		}
-		if (result.kind === "restored") {
-			summary.aindaAbertos += 1;
-			summary.restauradosPrazo += 1;
 			summary.updated.push(result.updated);
 		}
 		if (result.kind === "completed") {

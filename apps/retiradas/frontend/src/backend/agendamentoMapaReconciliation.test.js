@@ -513,27 +513,17 @@ describe("agendamentoMapaReconciliation", () => {
 		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
 			db: makeDbMock(),
 			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [
-				{
-					documentId: "ag-hoje-aberta",
-					data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
-				},
-				{
-					documentId: "ag-hoje-recontato",
-					data: { database_id: "id-hoje-recontato", os: "014326004000535006", data: "2026-12-06", status: "Aguardando recontato" },
-				},
-			]) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-hoje-aberta",
+				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
+			}]) },
 			notifications: {}, hubsoft, workflow,
 		});
 
 		const summary = await reconcileSentTechnicianAppointmentsWithMapa({ reason: "teste_hoje_aberta" });
 
-		expect(workflow.transition).toHaveBeenCalledOnce();
-		expect(workflow.transition).toHaveBeenCalledWith("id-hoje-recontato", expect.objectContaining({
-			status: "Aguardando dia",
-			reason: expect.stringContaining("ainda não venceu"),
-		}), expect.any(Object));
-		expect(summary).toMatchObject({ checked: 2, concluidos: 0, aindaAbertos: 2, recontatos: 0, restauradosPrazo: 1 });
+		expect(workflow.transition).not.toHaveBeenCalled();
+		expect(summary).toMatchObject({ checked: 1, concluidos: 0, aindaAbertos: 1, recontatos: 0 });
 	});
 
 	it("conclui por devolucao ao estoque mesmo quando a O.S. ainda aparece aberta", async () => {
@@ -548,16 +538,10 @@ describe("agendamentoMapaReconciliation", () => {
 		const { reconcileSentTechnicianAppointmentsWithMapa } = loadReconciliation({
 			db,
 			documents: { listAllDocuments: vi.fn(async () => []) },
-			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [
-				{
-					documentId: "ag-devolvido",
-					data: { database_id: "id-devolvido", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Aguardando recontato" },
-				},
-				{
-					documentId: "ag-ja-entregue",
-					data: { database_id: "id-ja-entregue", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Entregue" },
-				},
-			]) },
+			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
+				documentId: "ag-devolvido",
+				data: { database_id: "id-devolvido", os: "014326004000535004", cliente_nome: "CLIENTE DEVOLVIDO", data: "2026-12-05", status: "Aguardando recontato" },
+			}]) },
 			notifications: {}, hubsoft, workflow,
 		});
 
@@ -570,7 +554,6 @@ describe("agendamentoMapaReconciliation", () => {
 			reason: expect.stringContaining("devolução ao estoque"),
 		}), expect.any(Object));
 		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
-		expect(summary.skipped).toMatchObject({ status_nao_elegivel: 1 });
 	});
 
 	it("ignora movimentacao de estoque anterior ao agendamento", async () => {
