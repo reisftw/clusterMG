@@ -1027,7 +1027,11 @@ function AppointmentRealtimeModal({ appointments = [] }) {
 						<div className="acomp-appointment-group" key={group.key}>
 							<div className="acomp-appointment-time">
 								<strong>{formatLongDate(group.data)}</strong>
-								<span>{group.hora || "Sem horário"}</span>
+								<span
+									className={/^\d{2}:\d{2}$/.test(group.hora) ? "" : "is-period"}
+								>
+									{group.hora}
+								</span>
 							</div>
 							<div className="acomp-appointment-list">
 								{group.items.map((appointment) => (

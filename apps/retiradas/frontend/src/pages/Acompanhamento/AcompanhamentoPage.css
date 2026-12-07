@@ -5777,6 +5777,11 @@
 	line-height: 1;
 }
 
+.acomp-appointment-time span.is-period {
+	font-size: clamp(18px, 2vw, 30px);
+	overflow-wrap: anywhere;
+}
+
 .acomp-appointment-list {
 	display: grid;
 	gap: 10px;
