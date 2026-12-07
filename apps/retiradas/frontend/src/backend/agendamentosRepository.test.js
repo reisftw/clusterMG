@@ -104,7 +104,8 @@ describe("agendamentosRepository", () => {
 			cliente_nome: "Cliente Janeiro",
 			data: "2026-01-15",
 		});
-		expect(dbQuery.mock.calls[0][0]).toContain("where data >= $1 and data <= $2");
+		expect(dbQuery.mock.calls[0][0]).toContain("where a.data >= $1 and a.data <= $2");
+		expect(dbQuery.mock.calls[0][0]).toContain("where evento = 'REAGENDADO'");
 		expect(dbQuery.mock.calls[0][1]).toEqual([
 			"2026-01-01",
 			"2026-01-31",

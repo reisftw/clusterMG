@@ -1,6 +1,6 @@
 import {
 	CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight,
-	Clock, History, MessageCircle, Phone, Plus, RefreshCw, Search,
+	Clock, Copy, History, MessageCircle, Phone, Plus, RefreshCw, Search,
 	PackageCheck, PackageX, Settings, Trash2, UserCheck, UserMinus, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -20,6 +20,7 @@ import {
 } from "../services/agendamentosService";
 import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
 import AgendamentoModal from "./AgendamentoModal";
+import { appointmentTime, formatDailyAppointmentsWhatsapp } from "./agendamentosDaily";
 
 const PAGE_SIZE = 20;
 const todayKey = () => {
@@ -50,6 +51,14 @@ const calendarDays = (month) => {
 		const date = new Date(start); date.setDate(start.getDate() + index);
 		return { date, key: dateKey(date), current: date.getMonth() === month.getMonth() };
 	});
+};
+
+const DAILY_STATUS_TRANSITIONS = {
+	"Aguardando dia": ["Enviado ao tecnico", "Concluido", "Aguardando recontato", "Cancelado"],
+	"Enviado ao tecnico": ["Concluido", "Entregue", "Nao recolhido", "Aguardando recontato", "Cancelado"],
+	"Nao recolhido": ["Concluido", "Aguardando recontato", "Cancelado"],
+	"Aguardando recontato": ["Aguardando cliente", "Aguardando dia", "Concluido", "Cancelado"],
+	"Aguardando cliente": ["Aguardando dia", "Aguardando recontato", "Cancelado"],
 };
 
 function StatusBadge({ status }) {
@@ -116,6 +125,7 @@ export default function AgendamentosV2Page() {
 	const [saving, setSaving] = useState(false);
 	const [reconciliation, setReconciliation] = useState(null);
 	const [recontactSettings, setRecontactSettings] = useState(null);
+	const [copiedDay, setCopiedDay] = useState(false);
 
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
 	useEffect(() => setPage(1), [period, status, technician, debouncedSearch]);
@@ -171,6 +181,18 @@ export default function AgendamentosV2Page() {
 			const result = await abrirWhatsappAgendamento(item.id, {});
 			window.open(result.url, "_blank", "noopener,noreferrer");
 		});
+	}
+
+	async function copySelectedDay() {
+		try {
+			await navigator.clipboard.writeText(
+				formatDailyAppointmentsWhatsapp(selectedItems, selectedDay),
+			);
+			setCopiedDay(true);
+			window.setTimeout(() => setCopiedDay(false), 1800);
+		} catch {
+			setError("Não foi possível copiar os agendamentos. Verifique a permissão da área de transferência.");
+		}
 	}
 
 	const quickFilters = [
@@ -257,7 +279,32 @@ export default function AgendamentosV2Page() {
 		<div className="grid gap-3 md:grid-cols-3"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{metrics.fila_recontato || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
 
 		{modal && <AgendamentoModal agendamento={modal.id ? modal : null} tecnicos={technicians} onClose={() => setModal(null)} onSalvar={async (payload) => { if (modal.id) await atualizarAgendamento(modal.id, payload); else await criarAgendamento(payload); setModal(null); await load(); }}/>} 
-		{selectedDay && <Overlay title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => setSelectedDay("")}><div className="space-y-2">{selectedItems.map((item) => <div key={item.id} className="rounded-xl border p-3"><div className="flex justify-between gap-2"><div><p className="font-bold">{item.cliente_nome || item.codigo_cliente}</p><p className="text-xs text-gray-500">{item.hora || item.turno || "Sem horário"} · {item.tecnico_nome || "A definir"}</p></div><StatusBadge status={item.status}/></div></div>)}</div></Overlay>}
+		{selectedDay && <Overlay title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => { setSelectedDay(""); setCopiedDay(false); }}>
+			<div className="mb-4 flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+				<p className="text-sm font-semibold text-emerald-900">Lista pronta com código, cliente, horário e cidade.</p>
+				<button type="button" onClick={copySelectedDay} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><Copy size={16}/>{copiedDay ? "Copiado" : "Copiar para WhatsApp"}</button>
+			</div>
+			<div className="space-y-2">{selectedItems.map((item) => {
+				const transitions = DAILY_STATUS_TRANSITIONS[item.status] || [];
+				return <div key={item.id} className="rounded-xl border p-3">
+					<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+						<div className="min-w-0">
+							<p className="font-bold text-gray-950">({item.codigo_cliente || "Sem código"}) {item.cliente_nome || "Cliente sem nome"}</p>
+							<p className="mt-1 text-xs text-gray-500">{appointmentTime(item)} · {item.tecnico_nome || "A definir"}</p>
+							<p className="mt-1 text-xs font-semibold text-gray-700">{item.cidade || "Cidade não informada"}</p>
+						</div>
+						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">Status
+							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) void runAction(() => transicionarAgendamento(item.id, { status: nextStatus, reason: `Status alterado pelo Backoffice no calendário diário: ${item.status} → ${nextStatus}.` })); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
+								<option value={item.status}>{item.status}</option>
+								{transitions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+							</select>
+						</label> : (
+							<StatusBadge status={item.status}/>
+						)}
+					</div>
+				</div>;
+			})}</div>
+		</Overlay>}
 		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{String(entry.evento || "Evento").replaceAll("_", " ")}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
 		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "reschedule" && <RescheduleModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => reagendarAgendamento(action.item.id, payload))}/>} 

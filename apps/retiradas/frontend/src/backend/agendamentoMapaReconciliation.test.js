@@ -506,6 +506,7 @@ describe("agendamentoMapaReconciliation", () => {
 	});
 
 	it("mantem o agendamento de hoje quando a O.S. continua aberta", async () => {
+		const today = new Date().toISOString().slice(0, 10);
 		const workflow = { transition: vi.fn(async () => ({})) };
 		const hubsoft = { searchOrdensServico: vi.fn(async () => ({
 			ordens_servico: [{ numero_os: "014326004000535006", status: "Pendente", tipo_ordem_servico: "Retirada" }],
@@ -515,7 +516,7 @@ describe("agendamentoMapaReconciliation", () => {
 			documents: { listAllDocuments: vi.fn(async () => []) },
 			agendamentosRepository: { listAllAppointmentDocuments: vi.fn(async () => [{
 				documentId: "ag-hoje-aberta",
-				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: "2026-12-06", status: "Aguardando dia" },
+				data: { database_id: "id-hoje-aberta", os: "014326004000535006", data: today, status: "Aguardando dia" },
 			}]) },
 			notifications: {}, hubsoft, workflow,
 		});

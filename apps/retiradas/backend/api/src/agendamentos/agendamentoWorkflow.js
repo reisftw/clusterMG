@@ -1,5 +1,6 @@
 const db = require("../db");
 const documents = require("../documents");
+const { broadcastRealtime } = require("../realtime");
 
 const RECONTACT_SETTINGS_PATH = "agendamento_configuracao/recontato";
 const DEFAULT_RECONTACT_MESSAGE = `Olá, {{primeiro_nome}}! Tudo bem? 😊
@@ -221,17 +222,21 @@ async function recordContactAttempt(id, user, { channel = "WhatsApp", note = "" 
 
 async function reschedule(id, user, { date, time = "", shift = "", phone = "", reason = "", note = "", technician = "" }) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) throw httpError(422, "Informe uma nova data válida.");
-	return withLockedAppointment(id, async (client, row) => {
+	const by = actor(user);
+	const item = await withLockedAppointment(id, async (client, row) => {
 		if (![STATUS.RECONTACT, STATUS.CUSTOMER].includes(row.status)) throw httpError(409, "O agendamento não está disponível para reagendamento.");
 		const normalized = phone ? normalizePhone(phone) : "";
 		if (phone && !normalized) throw httpError(422, "Telefone inválido.");
 		const result = await client.query(
-			`update agendamentos set status=$2,data_original=coalesce(data_original,data),data=$3,hora=nullif($4,'')::time,turno=nullif($5,''),telefone=coalesce(nullif($6,''),telefone),tecnico_nome=coalesce(nullif($7,''),tecnico_nome),reagendamento_numero=coalesce(reagendamento_numero,0)+1,tentativa_retirada=greatest(tentativa_retirada+1,2),sla_limite_em=null,recontato_em=null,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, STATUS.WAITING, date, time, shift, normalized, technician],
+			`update agendamentos set status=$2,data_original=coalesce(data_original,data),data=$3,hora=nullif($4,'')::time,turno=nullif($5,''),telefone=coalesce(nullif($6,''),telefone),tecnico_nome=coalesce(nullif($7,''),tecnico_nome),reagendamento_numero=coalesce(reagendamento_numero,0)+1,tentativa_retirada=greatest(tentativa_retirada+1,2),sla_limite_em=null,recontato_em=null,atualizado_por_id=$8,atualizado_por_nome=$9,atualizado_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+			[id, STATUS.WAITING, date, time, shift, normalized, technician, by.id, by.name],
 		);
 		await addHistory(client, row, { event: "REAGENDADO", from: row.status, to: STATUS.WAITING, user, reason, data: { previousDate: row.data, date, time, shift, note, technician } });
 		return result.rows[0];
 	});
+	broadcastRealtime("agendamentos", { action: "rescheduled", collectionPath: "agendamentos", documentId: item.id, data: item });
+	broadcastRealtime("acompanhamento", { action: "rescheduled", collectionPath: "agendamentos", documentId: item.id, eventType: "agendamento_upsert", data: item });
+	return item;
 }
 
 async function history(id) {

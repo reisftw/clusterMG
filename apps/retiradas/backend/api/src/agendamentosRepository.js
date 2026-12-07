@@ -282,6 +282,9 @@ function mapAppointment(row = {}) {
 				motivo_nao_recolhimento: row.motivo_nao_recolhimento || "",
 				bloco_reagendamento_id: row.bloco_reagendamento_id || "",
 				reagendamento_numero: row.reagendamento_numero,
+				reagendamentos_creditos: Array.isArray(row.reagendamentos_creditos)
+					? row.reagendamentos_creditos
+					: [],
 				enviado_reagendamento: row.enviado_reagendamento,
 				mercado_compra_id: row.mercado_compra_id || "",
 				mercado_compra_status: row.mercado_compra_status || "",
@@ -762,20 +765,32 @@ async function listAppointmentDocuments({
 	const params = [];
 	if (start) {
 		params.push(start);
-		where.push(`data >= $${params.length}`);
+		where.push(`a.data >= $${params.length}`);
 	}
 	if (end) {
 		params.push(end);
-		where.push(`data <= $${params.length}`);
+		where.push(`a.data <= $${params.length}`);
 	}
 	params.push(normalizeLimit(limit), normalizeOffset(offset));
 	const limitParam = params.length - 1;
 	const offsetParam = params.length;
 	const config = CONFIG[COLLECTIONS.appointments];
 	const result = await db.query(
-		`select * from ${config.table}
+		`select a.*, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
+		 from ${config.table} a
+		 left join (
+			select agendamento_id,
+			       jsonb_agg(jsonb_build_object(
+				   'usuario_id', usuario_id,
+				   'usuario_nome', usuario_nome,
+				   'criado_em', criado_em
+			       ) order by criado_em) as creditos
+			  from agendamentos_historico
+			 where evento = 'REAGENDADO'
+			 group by agendamento_id
+		 ) r on r.agendamento_id = a.id
 		 where ${where.join(" and ")}
-		 order by ${config.orderBy}
+		 order by a.data asc, a.created_at asc
 		 limit $${limitParam} offset $${offsetParam}`,
 		params,
 	);
