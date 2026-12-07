@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 process.env.PGPASSWORD ||= "test";
+const db = require("../db");
 const workflow = require("./agendamentoWorkflow");
 
 test("valida transicoes operacionais", () => {
@@ -60,4 +61,38 @@ test("mensagem normaliza data completa do banco e nunca exibe Invalid Date", () 
 	assert.match(timestamp, /05\/12\/2026/);
 	assert.match(invalid, /a data combinada/);
 	assert.doesNotMatch(invalid, /Invalid Date/);
+});
+
+test("transicao por id legado atualiza o id interno do agendamento", async () => {
+	const originalConnect = db.connect;
+	const queries = [];
+	db.connect = async () => ({
+		query: async (sql, params = []) => {
+			queries.push({ sql, params });
+			if (String(sql).includes("select * from agendamentos")) {
+				return { rows: [{ id: "internal-123", document_id_original: "wa_123", status: "Aguardando dia" }] };
+			}
+			if (String(sql).includes("update agendamentos set status")) {
+				return { rows: [{ id: "internal-123", status: "Enviado ao tecnico" }] };
+			}
+			return { rows: [] };
+		},
+		release: () => {},
+	});
+
+	try {
+		const item = await workflow.transition(
+			"wa_123",
+			{ status: "Enviado ao tecnico", reason: "Teste" },
+			{ uid: "admin", displayName: "Administrador" },
+		);
+		const lookup = queries.find(({ sql }) => String(sql).includes("select * from agendamentos"));
+		const update = queries.find(({ sql }) => String(sql).includes("update agendamentos set status"));
+
+		assert.deepEqual(lookup.params, ["wa_123", "agendamentos/wa_123"]);
+		assert.equal(update.params[0], "internal-123");
+		assert.equal(item.status, "Enviado ao tecnico");
+	} finally {
+		db.connect = originalConnect;
+	}
 });

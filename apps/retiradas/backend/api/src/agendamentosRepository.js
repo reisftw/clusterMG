@@ -817,7 +817,16 @@ async function listAllAppointments() {
 }
 
 async function getAppointment(id) {
-	return dataFromDocument(await getDocument(`${COLLECTIONS.appointments}/${text(id)}`));
+	const documentId = text(id);
+	const document = await getDocument(`${COLLECTIONS.appointments}/${documentId}`);
+	if (document) return dataFromDocument(document);
+
+	const config = CONFIG[COLLECTIONS.appointments];
+	const result = await db.query(
+		`select * from ${config.table} where document_id_original = $1 limit 1`,
+		[documentId],
+	);
+	return result.rows[0] ? dataFromDocument(config.mapper(result.rows[0])) : null;
 }
 
 async function saveAppointment(id, payload = {}, { client } = {}) {

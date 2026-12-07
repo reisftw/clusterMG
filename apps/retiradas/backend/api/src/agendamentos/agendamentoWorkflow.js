@@ -131,7 +131,13 @@ async function withLockedAppointment(id, callback) {
 	const client = await db.connect();
 	try {
 		await client.query("begin");
-		const result = await client.query("select * from agendamentos where id=$1 for update", [id]);
+		const lookupId = String(id || "").trim();
+		const result = await client.query(
+			`select * from agendamentos
+			 where id=$1 or document_id_original=$1 or legacy_path=$2
+			 limit 1 for update`,
+			[lookupId, `agendamentos/${lookupId}`],
+		);
 		if (!result.rows[0]) throw httpError(404, "Agendamento não encontrado.");
 		const value = await callback(client, result.rows[0]);
 		await client.query("commit");
@@ -168,7 +174,7 @@ async function transition(id, { status, reason = "", source = "manual", data = {
 			 conclusao_automatica=case when $4 then $5 else conclusao_automatica end,
 			 conclusao_evidencia=case when $4 then $6::jsonb else conclusao_evidencia end,
 			 lock_version=lock_version+1 where id=$1 returning *`,
-			[id, status, recontact, completed, automatic, JSON.stringify(data), slaHours],
+			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours],
 		);
 		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
 		return result.rows[0];
@@ -184,7 +190,7 @@ async function claim(id, user) {
 		if (!new Set([STATUS.RECONTACT, STATUS.CUSTOMER]).has(row.status)) throw httpError(409, "Este agendamento não está disponível para tratativa.");
 		const result = await client.query(
 			`update agendamentos set responsavel_id=$2,responsavel_nome=$3,assumido_em=coalesce(assumido_em,now()),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, by.id, by.name],
+			[row.id, by.id, by.name],
 		);
 		await addHistory(client, row, { event: "TRATATIVA_ASSUMIDA", user });
 		return result.rows[0];
@@ -195,7 +201,7 @@ async function release(id, user, { targetId = "", targetName = "" } = {}) {
 	return withLockedAppointment(id, async (client, row) => {
 		const result = await client.query(
 			`update agendamentos set responsavel_id=nullif($2,''),responsavel_nome=nullif($3,''),assumido_em=case when $2='' then null else now() end,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, targetId, targetName],
+			[row.id, targetId, targetName],
 		);
 		await addHistory(client, row, { event: targetId ? "TRATATIVA_TRANSFERIDA" : "TRATATIVA_LIBERADA", user, data: { targetId, targetName } });
 		return result.rows[0];
@@ -208,7 +214,7 @@ async function openWhatsapp(id, user, { phone = "" } = {}) {
 		if (!normalized) throw httpError(422, "Telefone ausente ou inválido.");
 		const settings = await getRecontactSettings();
 		const message = buildWhatsappMessage(row, settings.message);
-		await client.query("update agendamentos set whatsapp_aberto_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1", [id]);
+		await client.query("update agendamentos set whatsapp_aberto_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1", [row.id]);
 		await addHistory(client, row, { event: "WHATSAPP_ABERTO", user, channel: "WhatsApp", data: { phone: normalized } });
 		return { phone: normalized, message, url: `https://wa.me/${normalized}?text=${encodeURIComponent(message)}` };
 	});
@@ -220,7 +226,7 @@ async function confirmContact(id, user, { channel = "WhatsApp", phone = "", note
 		const normalized = phone ? normalizePhone(phone) : "";
 		const result = await client.query(
 			`update agendamentos set status=$2,tentativas_contato=tentativas_contato+1,ultimo_contato_em=now(),ultimo_contato_canal=$3,telefone=coalesce(nullif($4,''),telefone),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, STATUS.CUSTOMER, channel, normalized],
+			[row.id, STATUS.CUSTOMER, channel, normalized],
 		);
 		await addHistory(client, row, { event: "CONTATO_CONFIRMADO", from: row.status, to: STATUS.CUSTOMER, user, channel, reason: note, data: { phone: normalized } });
 		return result.rows[0];
@@ -231,7 +237,7 @@ async function recordContactAttempt(id, user, { channel = "WhatsApp", note = "" 
 	return withLockedAppointment(id, async (client, row) => {
 		const result = await client.query(
 			`update agendamentos set tentativas_contato=tentativas_contato+1,ultimo_contato_em=now(),ultimo_contato_canal=$2,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, channel],
+			[row.id, channel],
 		);
 		await addHistory(client, row, { event: "TENTATIVA_CONTATO", user, channel, reason: note });
 		return result.rows[0];
@@ -247,7 +253,7 @@ async function reschedule(id, user, { date, time = "", shift = "", phone = "", r
 		if (phone && !normalized) throw httpError(422, "Telefone inválido.");
 		const result = await client.query(
 			`update agendamentos set status=$2,data_original=coalesce(data_original,data),data=$3,hora=nullif($4,'')::time,turno=nullif($5,''),telefone=coalesce(nullif($6,''),telefone),tecnico_nome=coalesce(nullif($7,''),tecnico_nome),reagendamento_numero=coalesce(reagendamento_numero,0)+1,tentativa_retirada=greatest(tentativa_retirada+1,2),sla_limite_em=null,recontato_em=null,atualizado_por_id=$8,atualizado_por_nome=$9,atualizado_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[id, STATUS.WAITING, date, time, shift, normalized, technician, by.id, by.name],
+			[row.id, STATUS.WAITING, date, time, shift, normalized, technician, by.id, by.name],
 		);
 		await addHistory(client, row, { event: "REAGENDADO", from: row.status, to: STATUS.WAITING, user, reason, data: { previousDate: row.data, date, time, shift, note, technician } });
 		return result.rows[0];
@@ -258,7 +264,14 @@ async function reschedule(id, user, { date, time = "", shift = "", phone = "", r
 }
 
 async function history(id) {
-	const result = await db.query("select * from agendamentos_historico where agendamento_id=$1 order by criado_em desc,id desc", [id]);
+	const lookupId = String(id || "").trim();
+	const result = await db.query(
+		`select h.* from agendamentos_historico h
+		 join agendamentos a on a.id=h.agendamento_id
+		 where a.id=$1 or a.document_id_original=$1 or a.legacy_path=$2
+		 order by h.criado_em desc,h.id desc`,
+		[lookupId, `agendamentos/${lookupId}`],
+	);
 	return result.rows;
 }
 
