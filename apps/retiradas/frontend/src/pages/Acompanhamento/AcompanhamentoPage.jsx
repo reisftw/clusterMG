@@ -78,6 +78,7 @@ import {
 	useAcompanhamentoResumoData,
 } from "./hooks/useAcompanhamentoResumoData";
 import RevoDashboard from "./themes/standard-v2/RevoDashboard";
+import RevoChristmasDashboard from "./themes/christmas-v2/RevoChristmasDashboard";
 import "./AcompanhamentoPage.css";
 import "./AcompanhamentoChristmas2026.css";
 
@@ -4034,7 +4035,20 @@ export default function AcompanhamentoPage() {
 		<main
 			className={`acomp-page ${cursorIdle ? "is-cursor-idle" : ""} ${festiveTheme ? `acomp-festive-page is-${festiveTheme}` : "is-standard-v2"} ${festiveTheme === "christmas" ? "is-christmas-2026" : ""}`}
 		>
-			{festiveTheme ? (
+			{festiveTheme === "christmas" ? (
+				<RevoChristmasDashboard
+					source={{
+						dashboard,
+						diarioBoardData,
+						lastRefresh,
+						loading,
+						now,
+						onOpenConfig: () => setConfigOpen(true),
+						operationalSummary,
+						patrimonioData,
+					}}
+				/>
+			) : festiveTheme ? (
 				<>
 					<AcompanhamentoThemeStage
 						festiveTheme={festiveTheme}
