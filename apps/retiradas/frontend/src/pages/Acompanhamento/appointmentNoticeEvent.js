@@ -16,6 +16,20 @@ function resolveNoticeId(event, data) {
 	].join("-");
 }
 
+function normalizeAppointmentDate(value) {
+	const text = String(value || "").trim();
+	const iso = text.match(/^(\d{4}-\d{2}-\d{2})/);
+	if (iso) return iso[1];
+	const local = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+	return local ? `${local[3]}-${local[2]}-${local[1]}` : "";
+}
+
+function normalizeAppointmentTime(value) {
+	const text = String(value || "").trim();
+	const clock = text.match(/^(\d{2}:\d{2})/);
+	return clock ? clock[1] : text;
+}
+
 export function normalizeAppointmentNotice(event = {}) {
 	if (event.collectionPath !== COLLECTIONS.AGENDAMENTOS) return null;
 	const data = event.data && typeof event.data === "object" ? event.data : {};
@@ -30,8 +44,11 @@ export function normalizeAppointmentNotice(event = {}) {
 	if (!isCurrentNotice(createdAt, event.action)) return null;
 
 	const id = resolveNoticeId(event, data);
-	const date = data.data || data.data_agendamento || "";
-	const time = data.hora || data.hora_agendamento || data.turno || "";
+	const date = normalizeAppointmentDate(data.data || data.data_agendamento);
+	const time = normalizeAppointmentTime(
+		data.hora || data.hora_agendamento || data.turno,
+	);
+	if (!date || !time) return null;
 
 	return {
 		id,
@@ -46,7 +63,7 @@ export function normalizeAppointmentNotice(event = {}) {
 				: "Cliente não informado"),
 		codigo: data.codigo_cliente || data.contrato || data.os || "",
 		data: date,
-		hora: time || "Sem horário",
+		hora: time,
 		agendadoPor:
 			(rescheduleAttempt > 0 && data.atualizado_por_nome) ||
 			data.agendado_por_nome ||
