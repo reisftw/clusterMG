@@ -2179,31 +2179,43 @@ function DailyDeliveryPanel({ data }) {
 
 function WeeklyProductionPanel({ data }) {
 	const currentStatus = data.currentWeek.status;
+	const dailyTotal = getDailyClosedTotal(data);
 	return (
-		<section className="acomp-panel acomp-weekly-production-panel">
-			<div className="acomp-panel-title">
-				<TrendingUp size={18} />
-				<h2>PRODUÇÃO SEMANAL</h2>
-			</div>
-			<div className={`acomp-weekly-production-main is-${currentStatus.tone}`}>
-				<strong>{formatNumber(data.currentWeek.delivered)}</strong>
-				<span>{currentStatus.label}</span>
-			</div>
-			<div className="acomp-weekly-production-scale">
-				<p className="is-good">
-					<b>Em dia!</b>
-					<span>+600</span>
-				</p>
-				<p className="is-warn">
-					<b>Em melhora</b>
-					<span>400-600</span>
-				</p>
-				<p className="is-bad">
-					<b>Em alerta</b>
-					<span>-400</span>
-				</p>
-			</div>
-		</section>
+		<OperationalRotation>
+			<section className="acomp-panel acomp-production-panel is-daily">
+				<div className="acomp-panel-title">
+					<TrendingUp size={18} />
+					<h2>PRODUÇÃO DO DIA</h2>
+					<span>{formatDiarioDateLabel(data.referenceDateKey)}</span>
+				</div>
+				<strong style={{ fontSize: 36 }}>{formatNumber(dailyTotal)}</strong>
+				<p>entregas realizadas hoje</p>
+			</section>
+			<section className="acomp-panel acomp-weekly-production-panel">
+				<div className="acomp-panel-title">
+					<TrendingUp size={18} />
+					<h2>PRODUÇÃO SEMANAL</h2>
+				</div>
+				<div className={`acomp-weekly-production-main is-${currentStatus.tone}`}>
+					<strong>{formatNumber(data.currentWeek.delivered)}</strong>
+					<span>{currentStatus.label}</span>
+				</div>
+				<div className="acomp-weekly-production-scale">
+					<p className="is-good">
+						<b>Em dia!</b>
+						<span>+600</span>
+					</p>
+					<p className="is-warn">
+						<b>Em melhora</b>
+						<span>400-600</span>
+					</p>
+					<p className="is-bad">
+						<b>Em alerta</b>
+						<span>-400</span>
+					</p>
+				</div>
+			</section>
+		</OperationalRotation>
 	);
 }
 
