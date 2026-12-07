@@ -77,11 +77,20 @@ function firstName(value) {
 	return String(value || "").trim().split(/\s+/)[0] || "";
 }
 
+function formatAppointmentDate(value) {
+	if (!value) return "";
+	const raw = value instanceof Date ? value : String(value).trim();
+	const dateOnly = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw);
+	const parsed = value instanceof Date
+		? new Date(value.getTime())
+		: new Date(dateOnly ? `${raw}T12:00:00` : raw);
+	if (Number.isNaN(parsed.getTime())) return "";
+	return parsed.toLocaleDateString("pt-BR", { timeZone: dateOnly ? "America/Sao_Paulo" : undefined });
+}
+
 function buildWhatsappMessage(appointment = {}, template = DEFAULT_RECONTACT_MESSAGE) {
 	const name = firstName(appointment.cliente_nome);
-	const date = appointment.data
-		? new Date(`${appointment.data}T12:00:00`).toLocaleDateString("pt-BR")
-		: "";
+	const date = formatAppointmentDate(appointment.data);
 	return String(template || DEFAULT_RECONTACT_MESSAGE)
 		.replaceAll("{{primeiro_nome}}", name || "cliente")
 		.replaceAll("{{nome_cliente}}", String(appointment.cliente_nome || "cliente").trim())
@@ -244,4 +253,4 @@ async function history(id) {
 	return result.rows;
 }
 
-module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };
+module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };

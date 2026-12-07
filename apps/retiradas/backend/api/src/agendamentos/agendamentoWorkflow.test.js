@@ -35,3 +35,18 @@ test("mensagem configuravel substitui as variaveis suportadas", () => {
 	);
 	assert.equal(message, "Oi Maria, data 05/12/2026, O.S. 123.");
 });
+
+test("mensagem normaliza data completa do banco e nunca exibe Invalid Date", () => {
+	const timestamp = workflow.buildWhatsappMessage({
+		cliente_nome: "Maria Silva",
+		data: "2026-12-05T03:00:00.000Z",
+	});
+	const invalid = workflow.buildWhatsappMessage({
+		cliente_nome: "Maria Silva",
+		data: "data-invalida",
+	});
+
+	assert.match(timestamp, /05\/12\/2026/);
+	assert.match(invalid, /a data combinada/);
+	assert.doesNotMatch(invalid, /Invalid Date/);
+});
