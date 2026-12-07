@@ -476,34 +476,51 @@ function countRealtimeBy(items, getKey, fallback = "Nao informado", limit = 8) {
 
 function buildRealtimeAttendantRanking(items = [], limit = 8) {
 	const totals = new Map();
+	const add = (key, label, amount = 1) => {
+		if (!key || label === "Sem atendente" || amount <= 0) return;
+		const current = totals.get(key) || { label, total: 0 };
+		current.total += amount;
+		totals.set(key, current);
+	};
 
 	(Array.isArray(items) ? items : [])
 		.filter((item) => item?.status !== "Cancelado")
 		.forEach((item) => {
-			const key =
+			const originalKey =
 				item.atendente_id ||
 				item.criado_por_id ||
-				item.atualizado_por_id ||
 				item.agendado_por_id ||
 				item.usuario_id ||
+				item.atualizado_por_id ||
 				item.atendente_nome ||
 				item.criado_por_nome ||
-				item.atualizado_por_nome ||
 				item.agendado_por_nome ||
-				item.usuario_nome ||
+				item.usuario_nome || item.atualizado_por_nome ||
 				"";
-			const label = normalizeLabel(
+			const originalLabel = normalizeLabel(
 				item.atendente_nome ||
 					item.criado_por_nome ||
-					item.atualizado_por_nome ||
 					item.agendado_por_nome ||
-					item.usuario_nome,
+					item.usuario_nome || item.atualizado_por_nome,
 				"Sem atendente",
 			);
-			if (!key || label === "Sem atendente") return;
-			const current = totals.get(key) || { label, total: 0 };
-			current.total += 1;
-			totals.set(key, current);
+			add(originalKey, originalLabel);
+
+			const credits = Array.isArray(item.reagendamentos_creditos)
+				? item.reagendamentos_creditos
+				: [];
+			credits.forEach((credit) => {
+				const creditKey = credit.usuario_id || credit.usuario_nome || "";
+				add(
+					creditKey,
+					normalizeLabel(credit.usuario_nome, "Sem atendente"),
+				);
+			});
+			if (!credits.length && Number(item.reagendamento_numero || 0) > 0) {
+				const rescheduleKey = item.atualizado_por_id || item.atualizado_por_nome || "";
+				const rescheduleLabel = normalizeLabel(item.atualizado_por_nome, "Sem atendente");
+				add(rescheduleKey, rescheduleLabel, Number(item.reagendamento_numero));
+			}
 		});
 
 	return [...totals.values()]
@@ -3143,6 +3160,7 @@ export default function AcompanhamentoPage() {
 	const appointmentNoticeAudioContextRef = useRef(null);
 	const appointmentNoticeAudioAtRef = useRef(0);
 	const knownAppointmentIdsRef = useRef(new Set());
+	const knownAppointmentAttemptsRef = useRef(new Map());
 	const appointmentsSnapshotReadyRef = useRef(false);
 	const operationalSummaryRef = useRef(null);
 	const diarioBoardDataRef = useRef(null);
@@ -3486,6 +3504,12 @@ export default function AcompanhamentoPage() {
 
 			if (!appointmentsSnapshotReadyRef.current) {
 				knownAppointmentIdsRef.current = currentIds;
+				knownAppointmentAttemptsRef.current = new Map(
+					items.map((item) => [
+						String(item.id || item.documentId || ""),
+						Number(item.reagendamento_numero || 0),
+					]),
+				);
 				appointmentsSnapshotReadyRef.current = true;
 				return;
 			}
@@ -3494,7 +3518,12 @@ export default function AcompanhamentoPage() {
 			items
 				.filter((item) => {
 					const id = String(item.id || item.documentId || "");
-					if (!id || knownAppointmentIdsRef.current.has(id)) return false;
+					if (!id) return false;
+					const isNew = !knownAppointmentIdsRef.current.has(id);
+					const previousAttempts = knownAppointmentAttemptsRef.current.get(id) || 0;
+					const currentAttempts = Number(item.reagendamento_numero || 0);
+					const wasRescheduled = currentAttempts > previousAttempts && item.status === "Aguardando dia";
+					if (!isNew && !wasRescheduled) return false;
 					const createdAt =
 						item.criado_em ||
 						item.createdAt ||
@@ -3510,6 +3539,12 @@ export default function AcompanhamentoPage() {
 				);
 
 			knownAppointmentIdsRef.current = currentIds;
+			knownAppointmentAttemptsRef.current = new Map(
+				items.map((item) => [
+					String(item.id || item.documentId || ""),
+					Number(item.reagendamento_numero || 0),
+				]),
+			);
 		};
 
 		loadNewAppointments().catch(console.error);
