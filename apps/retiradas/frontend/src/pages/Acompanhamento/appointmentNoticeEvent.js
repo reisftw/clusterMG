@@ -1,5 +1,21 @@
 import { COLLECTIONS } from "../../constants/dataCollections";
 
+function isCurrentNotice(value, action, now = Date.now()) {
+	if (action === "delete") return false;
+	if (!value) return true;
+	const timestamp = new Date(value).getTime();
+	return !Number.isFinite(timestamp) || now - timestamp <= 90_000;
+}
+
+function resolveNoticeId(event, data) {
+	if (event.documentId || data.id) return event.documentId || data.id;
+	return [
+		data.codigo_cliente || "",
+		data.data || "",
+		data.hora || data.turno || "",
+	].join("-");
+}
+
 export function normalizeAppointmentNotice(event = {}) {
 	if (event.collectionPath !== COLLECTIONS.AGENDAMENTOS) return null;
 	const data = event.data && typeof event.data === "object" ? event.data : {};
@@ -11,16 +27,9 @@ export function normalizeAppointmentNotice(event = {}) {
 		data.createdAt ||
 		data.created_at ||
 		event.emittedAt;
-	const createdTime = createdAt ? new Date(createdAt).getTime() : Date.now();
-	const isRecent = Number.isFinite(createdTime)
-		? Date.now() - createdTime <= 90 * 1000
-		: true;
-	if (!isRecent || event.action === "delete") return null;
+	if (!isCurrentNotice(createdAt, event.action)) return null;
 
-	const id =
-		event.documentId ||
-		data.id ||
-		`${data.codigo_cliente || ""}-${data.data || ""}-${data.hora || data.turno || ""}`;
+	const id = resolveNoticeId(event, data);
 	const date = data.data || data.data_agendamento || "";
 	const time = data.hora || data.hora_agendamento || data.turno || "";
 
