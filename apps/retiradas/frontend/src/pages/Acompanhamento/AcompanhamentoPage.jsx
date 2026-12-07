@@ -4036,18 +4036,26 @@ export default function AcompanhamentoPage() {
 			className={`acomp-page ${cursorIdle ? "is-cursor-idle" : ""} ${festiveTheme ? `acomp-festive-page is-${festiveTheme}` : "is-standard-v2"} ${festiveTheme === "christmas" ? "is-christmas-2026" : ""}`}
 		>
 			{festiveTheme === "christmas" ? (
-				<RevoChristmasDashboard
-					source={{
-						dashboard,
-						diarioBoardData,
-						lastRefresh,
-						loading,
-						now,
-						onOpenConfig: () => setConfigOpen(true),
-						operationalSummary,
-						patrimonioData,
-					}}
-				/>
+				<>
+					<FestiveOverlay
+						config={panelConfig.festive}
+						flightKey={0}
+						grinchPeek={null}
+						particlesActive
+					/>
+					<RevoChristmasDashboard
+						source={{
+							dashboard,
+							diarioBoardData,
+							lastRefresh,
+							loading,
+							now,
+							onOpenConfig: () => setConfigOpen(true),
+							operationalSummary,
+							patrimonioData,
+						}}
+					/>
+				</>
 			) : festiveTheme ? (
 				<>
 					<AcompanhamentoThemeStage
