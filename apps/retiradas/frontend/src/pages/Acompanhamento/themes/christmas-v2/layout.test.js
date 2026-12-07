@@ -14,7 +14,11 @@ describe("painel Natal V2.2", () => {
       highlights: [],
       highlightRows: [],
       match: [],
-      week: { total: 0, detail: "Semana atual", items: [] },
+      week: {
+        total: 8,
+        detail: "Semana atual",
+        items: [{ label: "Hoje", value: 8, isCurrent: true }],
+      },
       hours: [],
       kpis: Array.from({ length: 6 }, (_, index) => ({
         label: `KPI ${index}`,
@@ -28,7 +32,11 @@ describe("painel Natal V2.2", () => {
       schedule: [],
       open: [],
       regional: [],
-      days: { total: 0, detail: "ENTREGAS HOJE", items: [] },
+      days: {
+        total: 8,
+        detail: "ENTREGAS HOJE",
+        items: [{ label: "Hoje", value: 8, isCurrent: true }],
+      },
       cancel: { value: 0, detail: "clientes cancelados hoje." },
       fines: { value: 0, detail: "NA SEMANA ATUAL" },
       patrimony: { value: "R$ 0", detail: "0 equipamentos" },
@@ -45,6 +53,7 @@ describe("painel Natal V2.2", () => {
     expect(markup.match(/data-card=/g)).toHaveLength(20);
     expect(markup).toContain("rv-dashboard rv-natal");
     expect(markup).toContain("rv-snowfall");
+    expect(markup.match(/rv-bar-slot is-current/g)).toHaveLength(2);
     expect(markup).toContain("/treno.png");
     expect(markup).toContain("/arvore.png");
     expect(markup).toContain("/vila.png");
