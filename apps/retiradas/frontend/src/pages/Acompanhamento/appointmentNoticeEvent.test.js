@@ -33,4 +33,26 @@ describe("normalizeAppointmentNotice", () => {
 		});
 		expect(second.noticeKey).toBe("agendamento-1:attempt:2");
 	});
+
+	it("ignora evento antigo sem impedir um reagendamento atualizado", () => {
+		const oldCreatedAt = "2026-01-02T10:00:00.000Z";
+		const oldEvent = normalizeAppointmentNotice({
+			collectionPath: "agendamentos",
+			documentId: "agendamento-2",
+			data: { criado_em: oldCreatedAt },
+		});
+		const rescheduled = normalizeAppointmentNotice({
+			collectionPath: "agendamentos",
+			documentId: "agendamento-2",
+			action: "rescheduled",
+			data: {
+				criado_em: oldCreatedAt,
+				atualizado_em: new Date().toISOString(),
+				reagendamento_numero: 1,
+			},
+		});
+
+		expect(oldEvent).toBeNull();
+		expect(rescheduled?.noticeKey).toBe("agendamento-2:attempt:1");
+	});
 });
