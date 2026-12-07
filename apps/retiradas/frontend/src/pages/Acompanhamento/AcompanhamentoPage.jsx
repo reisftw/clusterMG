@@ -73,6 +73,12 @@ import {
 	resolveAppointmentNoticeSound,
 } from "./appointmentNoticeSound";
 import {
+	appointmentNoticeActor,
+	appointmentNoticeAttempt,
+	appointmentNoticeIdentity,
+	appointmentNoticeTimestamp,
+} from "./appointmentNoticeEvent";
+import {
 	invalidateAcompanhamentoResumoCache,
 	useAcompanhamentoResumoData,
 } from "./hooks/useAcompanhamentoResumoData";
@@ -363,8 +369,7 @@ function formatLongDate(value) {
 function normalizeAppointmentNotice(event = {}) {
 	if (event.collectionPath !== COLLECTIONS.AGENDAMENTOS) return null;
 	const data = event.data && typeof event.data === "object" ? event.data : {};
-	const createdAt =
-		data.criado_em || data.createdAt || data.created_at || event.emittedAt;
+	const createdAt = appointmentNoticeTimestamp(data, event.emittedAt);
 	const createdTime = createdAt ? new Date(createdAt).getTime() : Date.now();
 	const isRecent = Number.isFinite(createdTime)
 		? Date.now() - createdTime <= 90 * 1000
@@ -380,6 +385,7 @@ function normalizeAppointmentNotice(event = {}) {
 
 	return {
 		id,
+		noticeKey: appointmentNoticeIdentity(id, data),
 		key: `${date || "-"}|${time || "-"}`,
 		cliente:
 			data.cliente_nome ||
@@ -391,12 +397,7 @@ function normalizeAppointmentNotice(event = {}) {
 		codigo: data.codigo_cliente || data.contrato || data.os || "",
 		data: date,
 		hora: time || "Sem horário",
-		agendadoPor:
-			data.agendado_por_nome ||
-			data.atendente_nome ||
-			data.criado_por_nome ||
-			data.usuario_nome ||
-			"Não informado",
+		agendadoPor: appointmentNoticeActor(data),
 		cidade: data.cidade || "",
 	};
 }
@@ -3438,9 +3439,10 @@ export default function AcompanhamentoPage() {
 		(event) => {
 			const appointment = normalizeAppointmentNotice(event);
 			if (!appointment?.id) return;
-			if (appointmentNoticeIdsRef.current.has(appointment.id)) return;
+			const noticeKey = appointment.noticeKey || appointment.id;
+			if (appointmentNoticeIdsRef.current.has(noticeKey)) return;
 
-			appointmentNoticeIdsRef.current.add(appointment.id);
+			appointmentNoticeIdsRef.current.add(noticeKey);
 			playAppointmentNoticeSound();
 			setAppointmentNoticeItems((current) => {
 				const next = [
@@ -3521,10 +3523,11 @@ export default function AcompanhamentoPage() {
 					if (!id) return false;
 					const isNew = !knownAppointmentIdsRef.current.has(id);
 					const previousAttempts = knownAppointmentAttemptsRef.current.get(id) || 0;
-					const currentAttempts = Number(item.reagendamento_numero || 0);
+					const currentAttempts = appointmentNoticeAttempt(item);
 					const wasRescheduled = currentAttempts > previousAttempts && item.status === "Aguardando dia";
 					if (!isNew && !wasRescheduled) return false;
 					const createdAt =
+						(wasRescheduled && item.atualizado_em) ||
 						item.criado_em ||
 						item.createdAt ||
 						item.created_at ||

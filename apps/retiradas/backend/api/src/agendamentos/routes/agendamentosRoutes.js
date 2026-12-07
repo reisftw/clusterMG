@@ -47,12 +47,12 @@ function getActorId(user = {}) {
 
 function getActorName(user = {}) {
 	return String(
-		user.displayName ||
-			user.display_name ||
-			user.nome ||
+		user.profile?.nome ||
 			user.profile?.displayName ||
 			user.profile?.display_name ||
-			user.profile?.nome ||
+			user.nome ||
+			user.displayName ||
+			user.display_name ||
 			user.email ||
 			user.uid ||
 			"Usuario",

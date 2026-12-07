@@ -47,7 +47,16 @@ function actor(user = {}) {
 		.join(" ");
 	return {
 		id: String(user.uid || user.id || user.email || "").trim(),
-		name: String(user.displayName || user.nome || user.name || emailName || "Sistema").trim(),
+		name: String(
+			user.profile?.nome ||
+			user.profile?.displayName ||
+			user.profile?.display_name ||
+			user.nome ||
+			user.name ||
+			user.displayName ||
+			emailName ||
+			"Sistema",
+		).trim(),
 	};
 }
 
@@ -253,4 +262,4 @@ async function history(id) {
 	return result.rows;
 }
 
-module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };
+module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, actor, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };

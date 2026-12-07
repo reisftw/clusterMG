@@ -21,6 +21,17 @@ test("normaliza somente telefones brasileiros validos", () => {
 	assert.equal(workflow.normalizePhone("123"), "");
 });
 
+test("prioriza o nome completo do perfil sobre o nome abreviado da sessao", () => {
+	assert.equal(
+		workflow.actor({
+			uid: "pamela",
+			displayName: "Pamelasilva",
+			profile: { nome: "PAMELA GONCALVES SILVA" },
+		}).name,
+		"PAMELA GONCALVES SILVA",
+	);
+});
+
 test("mensagem adapta nome e data sem placeholders", () => {
 	const message = workflow.buildWhatsappMessage({ cliente_nome: "Maria Silva", data: "2026-12-05" });
 	assert.match(message, /Olá, Maria/);
