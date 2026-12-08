@@ -2003,8 +2003,9 @@ function RecentDeliveriesCard({ items }) {
 }
 
 function DeliveryTrendChart({ items }) {
-	const chartItems = items.length ? items : [{ dia: 0, total: 0 }];
-	const lastItem = items[items.length - 1] || null;
+	const recentItems = items.slice(-7);
+	const chartItems = recentItems.length ? recentItems : [{ dia: 0, total: 0 }];
+	const lastItem = recentItems[recentItems.length - 1] || null;
 	const cumulative = [];
 	chartItems.reduce((sum, item) => {
 		const next = sum + Number(item.total || 0);
@@ -2037,7 +2038,7 @@ function DeliveryTrendChart({ items }) {
 				<TrendingUp size={19} />
 				<h2>ENTREGAS POR DIA</h2>
 			</div>
-			{items.length ? (
+			{recentItems.length ? (
 				<>
 					<div className="acomp-delivery-head">
 						<div>
@@ -2046,7 +2047,7 @@ function DeliveryTrendChart({ items }) {
 						</div>
 						<span>
 							Ultimos
-							<small>{items.length} dias</small>
+							<small>{recentItems.length} dias</small>
 						</span>
 					</div>
 					<svg
@@ -2080,8 +2081,8 @@ function DeliveryTrendChart({ items }) {
 						) : null}
 					</svg>
 					<div className="acomp-delivery-days">
-						<span>Dia {items[0].dia}</span>
-						<span>Dia {items[items.length - 1].dia}</span>
+						<span>Dia {recentItems[0].dia}</span>
+						<span>Dia {recentItems[recentItems.length - 1].dia}</span>
 					</div>
 				</>
 			) : (
@@ -2973,9 +2974,11 @@ function AcompanhamentoMainGrid({
 function AcompanhamentoModals({
 	activeAd,
 	appointmentNoticeItems,
+	closeMapNotice,
 	closeMetaShowcase,
 	configOpen,
 	dashboard,
+	mapNotice,
 	metaShowcase,
 	patrimonioData,
 	patrimonioShowcase,
@@ -2991,43 +2994,59 @@ function AcompanhamentoModals({
 	showMetaShowcase,
 	showPatrimonioShowcase,
 }) {
+	let commonOverlay = null;
+	if (configOpen) {
+		commonOverlay = (
+			<ConfigPanel
+				config={panelConfig}
+				onChange={setPanelConfig}
+				onClose={onCloseConfig}
+				onTestAd={showAdNow}
+				onTestMeta={(status) => {
+					showMetaShowcase(status);
+					onCloseConfig();
+				}}
+				onTestPatrimonio={showPatrimonioShowcase}
+				onTestFestive={showFestiveNow}
+				onTestGrinch={showGrinchNow}
+				onUploadImages={(images) =>
+					Promise.all(images.map(uploadAcompanhamentoAd))
+				}
+				onRemoveImage={deleteAcompanhamentoAd}
+				onTestAppointmentSound={onTestAppointmentSound}
+			/>
+		);
+	} else if (mapNotice) {
+		commonOverlay = <MapUpdateNotice update={mapNotice} onClose={closeMapNotice} />;
+	} else if (realtimeNotice) {
+		commonOverlay = <RealtimeUpdateModal notice={realtimeNotice} />;
+	} else if (activeAd) {
+		commonOverlay = <AdOverlay image={activeAd} />;
+	} else if (metaShowcase) {
+		commonOverlay = (
+			<MetaShowcaseModal
+				tiles={[
+					dashboard.metaSempreTile,
+					dashboard.metaOnnetTile,
+					dashboard.metaConsolidadaTile,
+				]}
+				statusOverride={metaShowcase.statusOverride}
+				onClose={closeMetaShowcase}
+			/>
+		);
+	} else if (patrimonioShowcase && patrimonioData) {
+		commonOverlay = (
+			<PatrimonioShowcaseModal
+				data={patrimonioData}
+				onClose={closePatrimonioShowcase}
+			/>
+		);
+	}
+
 	return (
 		<>
-			{configOpen ? (
-				<ConfigPanel
-					config={panelConfig}
-					onChange={setPanelConfig}
-					onClose={onCloseConfig}
-					onTestAd={showAdNow}
-					onTestMeta={(status) => {
-						showMetaShowcase(status);
-						onCloseConfig();
-					}}
-					onTestPatrimonio={showPatrimonioShowcase}
-					onTestFestive={showFestiveNow}
-					onTestGrinch={showGrinchNow}
-					onUploadImages={(images) =>
-						Promise.all(images.map(uploadAcompanhamentoAd))
-					}
-					onRemoveImage={deleteAcompanhamentoAd}
-					onTestAppointmentSound={onTestAppointmentSound}
-				/>
-			) : null}
-			<AdOverlay image={activeAd} />
-			{metaShowcase ? (
-				<MetaShowcaseModal
-					tiles={[
-						dashboard.metaSempreTile,
-						dashboard.metaOnnetTile,
-						dashboard.metaConsolidadaTile,
-					]}
-					statusOverride={metaShowcase.statusOverride}
-					onClose={closeMetaShowcase}
-				/>
-			) : null}
-			{patrimonioShowcase && patrimonioData ? <PatrimonioShowcaseModal data={patrimonioData} onClose={closePatrimonioShowcase} /> : null}
+			{commonOverlay}
 			<AppointmentRealtimeModal appointments={appointmentNoticeItems} />
-			<RealtimeUpdateModal notice={realtimeNotice} />
 		</>
 	);
 }
@@ -4114,20 +4133,21 @@ export default function AcompanhamentoPage() {
 					}}
 				/>
 			)}
-			<MapUpdateNotice update={mapNotice} onClose={closeMapNotice} />
 			<AcompanhamentoModals
 				activeAd={activeAd}
 				appointmentNoticeItems={appointmentNoticeItems}
+				closeMapNotice={closeMapNotice}
 				closeMetaShowcase={closeMetaShowcase}
 				configOpen={configOpen}
 				dashboard={dashboard}
+				mapNotice={mapNotice}
 				metaShowcase={metaShowcase}
 				patrimonioData={patrimonioData}
 				patrimonioShowcase={patrimonioShowcase}
 				closePatrimonioShowcase={closePatrimonioShowcase}
 				onCloseConfig={() => setConfigOpen(false)}
 				panelConfig={panelConfig}
-				realtimeNotice={mapNotice ? null : realtimeNotice}
+				realtimeNotice={realtimeNotice}
 				setPanelConfig={setPanelConfig}
 				onTestAppointmentSound={(sound) =>
 					playAppointmentNoticeSound(sound, true)

@@ -273,14 +273,21 @@ export function dashboard(
         ),
         card(
           "week",
-          "PRODUÇÃO SEMANAL",
+          d.week?.title ?? "PRODUÇÃO SEMANAL",
           "calendar",
           div(
             "rv-total",
             txt("rv-big", num(d.week?.total)),
             txt("rv-muted", d.week?.detail),
           ),
-          bars(d.week?.items),
+          d.week?.title === "PRODUÇÃO DO DIA" ? null : bars(d.week?.items),
+          d.onWeekToggle
+            ? E(
+                "button",
+                { type: "button", className: "rv-week-switch", onClick: d.onWeekToggle },
+                d.week?.title === "PRODUÇÃO DO DIA" ? "Ver semana" : "Ver dia",
+              )
+            : null,
         ),
         card(
           "hours",

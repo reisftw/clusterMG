@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { dashboard as renderDashboard } from "./layout.mjs";
-import { buildStandardDashboardData } from "./dashboardAdapter";
+import { useRotatingProduction } from "./useRotatingProduction";
 import "./revo.css";
 
 const HIGHLIGHT_ROTATION_MS = 10_000;
@@ -16,15 +16,7 @@ export default function RevoDashboard({ source }) {
     return () => window.clearTimeout(timer);
   }, [highlightTab]);
 
-  const data = useMemo(
-    () =>
-      buildStandardDashboardData({
-        ...source,
-        highlightTab,
-        onHighlightTab: setHighlightTab,
-      }),
-    [source, highlightTab],
-  );
+  const data = useRotatingProduction(source, highlightTab, setHighlightTab);
 
   return renderDashboard(
     (type, props, ...children) => React.createElement(type, props, ...children),
