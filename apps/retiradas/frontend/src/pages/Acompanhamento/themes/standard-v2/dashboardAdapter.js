@@ -189,7 +189,7 @@ export function buildStandardDashboardData({
         weekly.averagePerDay != null
           ? `Média diária: ${weekly.averagePerDay} · Semana ${weekly.week}`
           : `Semana ${diarioBoardData?.currentWeek?.week || "atual"}`,
-      items: (weekly.days || diarioBoardData?.weekDays || []).map((item) => ({
+      items: (weekly.days || diarioBoardData?.weekDays || []).slice(-7).map((item) => ({
         label: String(item.date || "")
           .slice(5)
           .split("-")

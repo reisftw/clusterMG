@@ -90,4 +90,27 @@ describe("buildStandardDashboardData", () => {
       }),
     ).not.toThrow();
   });
+
+  it("limita produção semanal e entregas diárias aos sete dias mais recentes", () => {
+    const days = Array.from({ length: 10 }, (_, index) => ({
+      date: `2026-12-${String(index + 1).padStart(2, "0")}`,
+      total: index + 1,
+    }));
+    const data = buildStandardDashboardData({
+      dashboard: {
+        entregasDiarias: days.map((item, index) => ({ dia: index + 1, total: item.total })),
+      },
+      operationalSummary: {
+        date: "2026-12-10",
+        hourlyEvolution: [],
+        hourlyProduction: [],
+        weeklyProduction: { days },
+      },
+    });
+
+    expect(data.week.items).toHaveLength(7);
+    expect(data.week.items[0].label).toBe("04/12");
+    expect(data.days.items).toHaveLength(7);
+    expect(data.days.items[0].label).toBe("DIA 4");
+  });
 });

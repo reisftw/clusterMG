@@ -321,7 +321,7 @@ export function AutomaticProduction({ summary }) {
 				<p>Média diária: {weekly.averagePerDay}</p>
 			</div>
 			<div className="acomp-production-days">
-				{weekly.days.map((day) => (
+				{weekly.days.slice(-7).map((day) => (
 					<div key={day.date}>
 						<span>{day.date.slice(8)}/{day.date.slice(5, 7)}</span>
 						<strong>{day.total}</strong>
