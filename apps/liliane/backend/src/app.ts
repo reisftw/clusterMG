@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
@@ -7,7 +8,7 @@ import PDFDocument from "pdfkit";
 import argon2 from "argon2";
 import { changePassword, confirmMfa, login, logout, requireAuth, requireCsrf, requirePasswordChanged, requireRole, resetPasswordWithTotp, startMfa } from "./auth.js";
 import { config } from "./config.js";
-import { hmac, sha256 } from "./crypto.js";
+import { encrypt, hmac, sha256 } from "./crypto.js";
 import { pool, transaction } from "./db.js";
 import { evolution, providerMessageId } from "./evolution.js";
 
@@ -33,9 +34,34 @@ const exactCents = (amountCents: unknown, legacyAmount: unknown): number | null 
 const providerEventId = (body: Record<string, unknown>): string => clean(body.id || (body.data as Record<string, unknown> | undefined)?.id || body.eventId || sha256(JSON.stringify(body)), 240);
 const instanceOf = (body: Record<string, unknown>): string => clean(body.instance || (body.data as Record<string, unknown> | undefined)?.instance, 120);
 const eventTypeOf = (body: Record<string, unknown>): string => clean(body.event || body.type, 120).toLowerCase();
-const messageKeyId = (body: Record<string, unknown>): string => clean(((body.data || {}) as Record<string, unknown>).key && ((((body.data || {}) as Record<string, unknown>).key as Record<string, unknown>).id), 240);
+const dataRecords = (body: Record<string, unknown>): Record<string, unknown>[] => {
+  const data = body.data;
+  const records = Array.isArray(data) ? data : data && typeof data === "object" ? [data] : [];
+  return records.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
+};
+const messageKeyId = (body: Record<string, unknown>): string => {
+  for (const data of dataRecords(body)) {
+    const key = (data.key || {}) as Record<string, unknown>;
+    const update = (data.update || {}) as Record<string, unknown>;
+    const updateKey = (update.key || {}) as Record<string, unknown>;
+    const id = clean(key.id || updateKey.id, 240);
+    if (id) return id;
+  }
+  return "";
+};
 const param = (value: string | string[] | undefined): string => Array.isArray(value) ? value[0] || "" : value || "";
-const voteIdentity = (value: unknown): string => clean(value, 240).split("@")[0]!.replace(/\D/g, "");
+const voteIdentity = (value: unknown): string => clean(value, 240).split("@")[0]!.split(":")[0]!.replace(/\D/g, "");
+const voteIdentityAliases = (value: unknown): Set<string> => {
+  const digits = voteIdentity(value);
+  const aliases = new Set<string>(digits ? [digits] : []);
+  if (digits.startsWith("55") && digits.length === 13 && digits[4] === "9") aliases.add(`${digits.slice(0, 4)}${digits.slice(5)}`);
+  if (digits.startsWith("55") && digits.length === 12) aliases.add(`${digits.slice(0, 4)}9${digits.slice(4)}`);
+  return aliases;
+};
+export const sameVoteIdentity = (left: unknown, right: unknown): boolean => {
+  const rightAliases = voteIdentityAliases(right);
+  return [...voteIdentityAliases(left)].some((identity) => rightAliases.has(identity));
+};
 const requestScope = (req: Request, alias = "r"): { sql: string; values: unknown[] } => req.authUser?.role === "ADMIN" ? { sql: "1=1", values: [] } : { sql: `${alias}.requester_id=$1`, values: [req.authUser!.id] };
 const pollOptions = ["✅ Aprovar", "❌ Reprovar", "🔎 Acompanhar tratativa"];
 const pollOptionName = (value: unknown): string => {
@@ -48,16 +74,20 @@ const pollOptionName = (value: unknown): string => {
   return pollOptions.find((option) => crypto.createHash("sha256").update(option).digest("hex") === selectedHash) || "";
 };
 
-export function parseVoteEvent(body: Record<string, unknown>): { pollId: string; voter: string; selected: string } {
-  const data = (body.data || {}) as Record<string, unknown>;
+function parseVoteRecord(data: Record<string, unknown>): { pollId: string; voter: string; selected: string } {
   const key = (data.key || {}) as Record<string, unknown>;
   const message = (data.message || {}) as Record<string, unknown>;
-  const update = (message.pollUpdateMessage || data.pollUpdateMessage || {}) as Record<string, unknown>;
-  const creationKey = (update.pollCreationMessageKey || {}) as Record<string, unknown>;
-  const vote = (update.vote || {}) as Record<string, unknown>;
+  const envelope = (data.update || {}) as Record<string, unknown>;
+  const envelopeMessage = (envelope.message || {}) as Record<string, unknown>;
+  const pollUpdate = (message.pollUpdateMessage || envelopeMessage.pollUpdateMessage || data.pollUpdateMessage || envelope.pollUpdateMessage || {}) as Record<string, unknown>;
+  const creationKey = (pollUpdate.pollCreationMessageKey || {}) as Record<string, unknown>;
+  const vote = (pollUpdate.vote || {}) as Record<string, unknown>;
   const directSelectedOptions = Array.isArray(vote.selectedOptions) ? vote.selectedOptions : [];
-  const pollUpdates = Array.isArray(data.pollUpdates) ? data.pollUpdates as Record<string, unknown>[] : [];
-  const selectedUpdate = pollUpdates.find((item) => Array.isArray(item.voters) && item.voters.length > 0) || pollUpdates[0] || {};
+  const pollUpdates = (Array.isArray(data.pollUpdates) ? data.pollUpdates : Array.isArray(envelope.pollUpdates) ? envelope.pollUpdates : []) as Record<string, unknown>[];
+  const selectedUpdate = pollUpdates.find((item) => Array.isArray(item.voters) && item.voters.length > 0)
+    || pollUpdates.find((item) => item.vote || item.selectedOption || item.optionName)
+    || pollUpdates[0]
+    || {};
   const voters = Array.isArray(selectedUpdate.voters) ? selectedUpdate.voters : [];
   const updateVote = (selectedUpdate.vote || {}) as Record<string, unknown>;
   const selectedOptions = Array.isArray(updateVote.selectedOptions) ? updateVote.selectedOptions : [];
@@ -65,10 +95,21 @@ export function parseVoteEvent(body: Record<string, unknown>): { pollId: string;
   const selectedOptionName = pollOptionName(selectedOption);
   const pollKey = (selectedUpdate.pollUpdateMessageKey || selectedUpdate.pollCreationMessageKey || selectedUpdate.key || {}) as Record<string, unknown>;
   return {
-    pollId: clean(data.pollId || data.messageId || creationKey.id || pollKey.id || key.id, 240),
-    voter: clean(data.voter || data.remoteJidAlt || data.remoteJid || data.participant || key.participant || key.remoteJidAlt || key.remoteJid || voters[0], 240),
+    pollId: clean(data.pollId || data.messageId || envelope.pollId || envelope.messageId || creationKey.id || pollKey.id || key.id, 240),
+    voter: clean(data.voter || envelope.voter || data.remoteJidAlt || data.remoteJid || data.participant || key.participant || key.remoteJidAlt || key.remoteJid || voters[0], 240),
     selected: clean(data.selectedOption || data.optionName || (typeof data.vote === "string" ? data.vote : "") || vote.name || pollOptionName(directSelectedOptions[0]) || selectedOptionName || selectedUpdate.name || selectedUpdate.optionName, 120).toLowerCase(),
   };
+}
+
+export function parseVoteEvent(body: Record<string, unknown>): { pollId: string; voter: string; selected: string } {
+  const records = dataRecords(body);
+  let fallback = { pollId: "", voter: "", selected: "" };
+  for (const record of records) {
+    const parsed = parseVoteRecord(record);
+    if (!fallback.pollId && (parsed.pollId || parsed.voter || parsed.selected)) fallback = parsed;
+    if (parsed.pollId && parsed.voter && decisionFromSelected(parsed.selected)) return parsed;
+  }
+  return fallback;
 }
 
 async function resolvedVoteEvent(body: Record<string, unknown>): Promise<{ pollId: string; voter: string; selected: string }> {
@@ -102,7 +143,7 @@ export function decisionEvent(previous: string | null, current: string): { type:
 }
 
 export function parseTextDecision(body: Record<string, unknown>): { protocol: string; voter: string; decision: "APPROVED" | "REJECTED" | "FOLLOW_UP" } | null {
-  const data = (body.data || {}) as Record<string, unknown>;
+  const data = dataRecords(body)[0] || {};
   const key = (data.key || {}) as Record<string, unknown>;
   const message = (data.message || {}) as Record<string, unknown>;
   const extended = (message.extendedTextMessage || {}) as Record<string, unknown>;
@@ -152,7 +193,12 @@ export function createApp() {
   app.use((req, res, next) => req.path.startsWith("/webhooks/") ? next() : requirePasswordChanged(req, res, next));
 
   app.get("/dashboard", asyncRoute(async (req, res) => {
-    await pool.query("update approval_requests set status='EXPIRED',updated_at=now() where status='PENDING' and deadline_at<now()");
+    await pool.query(`update approval_requests r set status='EXPIRED',updated_at=now()
+      where r.status='PENDING' and r.deadline_at<now()
+        and not exists (
+          select 1 from approval_messages m join webhook_events w on w.poll_id=m.provider_poll_id
+           where m.request_id=r.id and w.received_at<=r.deadline_at and w.status in ('RECEIVED','REVIEW','FAILED')
+        )`);
     const scope = requestScope(req);
     const [counts, recent] = await Promise.all([
       pool.query(`select status,count(*)::int total from approval_requests r where ${scope.sql} group by status`, scope.values),
@@ -328,18 +374,31 @@ export function createApp() {
     if (req.params.secret !== config.webhookSecret) { res.status(404).end(); return; }
     const body = req.body as Record<string, unknown>; const eventId = providerEventId(body); const instance = instanceOf(body); const eventType = eventTypeOf(body);
     if (instance !== config.evolutionInstance) { res.status(202).json({ ignored: true }); return; }
-    const inserted = await pool.query("insert into webhook_events(provider_event_id,instance_name,event_type,payload_hash,status) values($1,$2,$3,$4,'RECEIVED') on conflict(provider_event_id) do nothing returning id", [eventId, instance, eventType, sha256(JSON.stringify(body))]);
-    if (!inserted.rowCount) { res.status(200).json({ duplicate: true }); return; }
+    const serializedBody = JSON.stringify(body);
+    const inserted = await pool.query(`insert into webhook_events(provider_event_id,instance_name,event_type,payload_hash,payload_encrypted,status,attempts,last_attempt_at)
+      values($1,$2,$3,$4,$5,'RECEIVED',1,now())
+      on conflict(provider_event_id) do update set
+        payload_hash=excluded.payload_hash,
+        payload_encrypted=excluded.payload_encrypted,
+        attempts=webhook_events.attempts+1,
+        last_attempt_at=now()
+      returning id,received_at,status`, [eventId, instance, eventType, sha256(serializedBody), encrypt(serializedBody)]);
+    if (inserted.rows[0]?.status === "PROCESSED") { res.status(200).json({ duplicate: true, processed: true }); return; }
     if (!config.decisionsEnabled) { await pool.query("update webhook_events set status='REVIEW',reason='Decisões bloqueadas até homologação real',processed_at=now() where provider_event_id=$1", [eventId]); res.status(202).json({ review: true }); return; }
     const { pollId, voter, selected } = await resolvedVoteEvent(body); const textDecision = parseTextDecision(body); const parsedDecision = decisionFromSelected(selected) || textDecision?.decision;
+    await pool.query("update webhook_events set poll_id=$2,voter_identity=$3,selected_decision=$4 where provider_event_id=$1", [eventId, pollId || null, voteIdentity(voter || textDecision?.voter) || null, parsedDecision || null]);
     if ((!pollId && !textDecision?.protocol) || !(voter || textDecision?.voter) || !parsedDecision) { await pool.query("update webhook_events set status='REVIEW',reason='Evento de voto não verificável',processed_at=now() where provider_event_id=$1", [eventId]); res.status(202).json({ review: true }); return; }
+    await pool.query("update webhook_events set status='REVIEW',reason='Voto extraído aguardando validação',processed_at=null where provider_event_id=$1", [eventId]);
     const finalized = await transaction(async (client) => {
       const lookup = textDecision
         ? await client.query("select r.*,a.id approver_id,m.recipient_snapshot,d.decision previous_decision from approval_messages m join approval_requests r on r.id=m.request_id join approvers a on a.id=r.approver_id left join approval_decisions d on d.request_id=r.id where r.protocol=$1 and m.kind='POLL' for update of r,m", [textDecision.protocol])
         : await client.query("select r.*,a.id approver_id,m.recipient_snapshot,d.decision previous_decision from approval_messages m join approval_requests r on r.id=m.request_id join approvers a on a.id=r.approver_id left join approval_decisions d on d.request_id=r.id where m.provider_poll_id=$1 for update of r,m", [pollId]);
-      const row = lookup.rows[0]; if (!row || !["PENDING", "APPROVED", "REJECTED", "FOLLOW_UP"].includes(row.status) || (!row.previous_decision && row.deadline_at && new Date(row.deadline_at) < new Date())) throw Object.assign(new Error("Solicitação não está aberta."), { status: 409 });
+      const row = lookup.rows[0];
+      const receivedAt = inserted.rows[0]?.received_at ? new Date(inserted.rows[0].received_at) : new Date();
+      const receivedBeforeDeadline = !row?.deadline_at || receivedAt <= new Date(row.deadline_at);
+      if (!row || !["PENDING", "APPROVED", "REJECTED", "FOLLOW_UP", "EXPIRED"].includes(row.status) || (!row.previous_decision && !receivedBeforeDeadline)) throw Object.assign(new Error("Solicitação não está aberta."), { status: 409 });
       const verifiedVoter = textDecision?.voter || voter;
-      if (voteIdentity(verifiedVoter) !== voteIdentity(row.recipient_snapshot)) throw Object.assign(new Error("Votante não autorizado."), { status: 403 });
+      if (!sameVoteIdentity(verifiedVoter, row.recipient_snapshot)) throw Object.assign(new Error("Votante não autorizado."), { status: 403 });
       const decision = parsedDecision; const integrity = hmac(`${row.id}|${decision}|${eventId}`);
       if (row.previous_decision === decision) {
         await client.query("update webhook_events set status='PROCESSED',reason='Voto repetido sem alteração',processed_at=now() where provider_event_id=$1", [eventId]);
@@ -367,10 +426,12 @@ export function createApp() {
   app.get("/requests/:id/receipt.pdf", asyncRoute(async (req, res) => {
     const scope = requestScope(req); const result = await pool.query(`select r.*,u.display_name requester_name,a.full_name approver_name,a.internal_id approver_internal_id,a.phone_e164 approver_phone,a.identity_confirmed_at,d.id decision_id,d.decision,d.decided_at,d.provider_message_id,d.integrity_hash from approval_requests r join users u on u.id=r.requester_id join approvers a on a.id=r.approver_id join approval_decisions d on d.request_id=r.id where r.id=$${scope.values.length + 1} and ${scope.sql}`, [...scope.values, param(req.params.id)]);
     const row = result.rows[0]; if (!row) { res.status(404).json({ error: "Comprovante indisponível." }); return; }
-    res.type("application/pdf").attachment(`${row.protocol}.pdf`); const pdf = new PDFDocument({ size: "A4", margin: 48, info: { Title: `${row.protocol} - ${row.subject}`, Author: "Sempre Internet" } }); pdf.pipe(res);
     const logo = fileURLToPath(new URL("../assets/sempre-logo.png", import.meta.url));
+    res.type("application/pdf").attachment(`${row.protocol}.pdf`); const pdf = new PDFDocument({ size: "A4", margin: 48, info: { Title: `${row.protocol} - ${row.subject}`, Author: "Sempre Internet" } }); pdf.pipe(res);
     const navy = "#102A43"; const blue = "#155EEF"; const border = "#D9E2EC"; const soft = "#F5F8FC"; const green = "#067647"; const red = "#B42318";
-    pdf.image(logo, 48, 35, { fit: [115, 58] }).fillColor(navy).fontSize(9).text("COMPROVANTE DE DECISÃO", 330, 45, { width: 217, align: "right" }).fillColor("#667085").fontSize(8).text(row.protocol, 330, 62, { width: 217, align: "right" });
+    if (existsSync(logo)) pdf.image(logo, 48, 35, { fit: [115, 58] });
+    else pdf.fillColor(navy).fontSize(19).text("SEMPRE", 48, 45, { width: 115 });
+    pdf.fillColor(navy).fontSize(9).text("COMPROVANTE DE DECISÃO", 330, 45, { width: 217, align: "right" }).fillColor("#667085").fontSize(8).text(row.protocol, 330, 62, { width: 217, align: "right" });
     pdf.moveTo(48, 100).lineTo(547, 100).strokeColor(border).stroke();
     pdf.fillColor(navy).fontSize(21).text(row.subject, 48, 122, { width: 385 });
     const decision = row.decision === "APPROVED" ? "APROVADA" : row.decision === "REJECTED" ? "REPROVADA" : "EM ACOMPANHAMENTO";

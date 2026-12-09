@@ -4,7 +4,7 @@ set -Eeuo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Execute como root." >&2; exit 1; }
 
 package_dir="$(cd "$(dirname "$0")" && pwd)"
-version="$(sed -n 's/^VERSION=//p' "$package_dir/VERSAO.txt")"
+version="$(sed -n 's/^VERSION=//p' "$package_dir/VERSAO.txt" | tr -d '\r')"
 release_id="company-${version}"
 root=/opt/liliane
 release="$root/releases/$release_id"

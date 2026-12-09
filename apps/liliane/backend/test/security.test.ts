@@ -89,6 +89,28 @@ test("webhook aceita opção da Evolution representada como objeto", async () =>
   assert.equal(parsed.selected, "❌ reprovar");
 });
 
+test("webhook reconhece messages.update com data em lista e update aninhado", async () => {
+  const { parseVoteEvent } = await import("../src/app.js");
+  const parsed = parseVoteEvent({ data: [{
+    key: { remoteJid: "553195965027@s.whatsapp.net" },
+    update: {
+      pollUpdates: [{
+        pollUpdateMessageKey: { id: "poll-lista" },
+        voters: ["553195965027@s.whatsapp.net"],
+        vote: { selectedOptions: [{ name: "✅ Aprovar" }] },
+      }],
+    },
+  }] });
+  assert.deepEqual(parsed, { pollId: "poll-lista", voter: "553195965027@s.whatsapp.net", selected: "✅ aprovar" });
+});
+
+test("identidade brasileira aceita JID com ou sem o nono dígito", async () => {
+  const { sameVoteIdentity } = await import("../src/app.js");
+  assert.equal(sameVoteIdentity("+5531995965027", "553195965027@s.whatsapp.net"), true);
+  assert.equal(sameVoteIdentity("5531984667498", "553184667498@s.whatsapp.net"), true);
+  assert.equal(sameVoteIdentity("5531995965027", "553195965028@s.whatsapp.net"), false);
+});
+
 test("webhook decodifica hash binário da opção da enquete", async () => {
   const crypto = await import("node:crypto");
   const { parseVoteEvent } = await import("../src/app.js");
