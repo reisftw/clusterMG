@@ -122,16 +122,18 @@ function generateReturnReceiptPdf(snapshot = {}) {
 
 		field(doc, "Cliente", snapshot.clientName, 40, 116, 325);
 		field(doc, "Código do cliente", snapshot.clientCode, 385, 116, 170);
-		field(doc, "Ordem de serviço", snapshot.serviceOrderNumber, 40, 164, 245);
-		field(doc, "Tipo", snapshot.serviceOrderType, 305, 164, 250);
-		field(doc, "Técnico responsável", snapshot.technicianName, 40, 212, 325);
-		field(doc, "Finalização", formatDateTime(snapshot.completedAt), 385, 212, 170);
+		field(doc, "Contrato", snapshot.contract?.number || snapshot.contract?.id, 40, 164, 155);
+		field(doc, "Serviço contratado", snapshot.contract?.serviceName, 215, 164, 340);
+		field(doc, "Ordem de serviço", snapshot.serviceOrderNumber, 40, 212, 245);
+		field(doc, "Tipo", snapshot.serviceOrderType, 305, 212, 250);
+		field(doc, "Técnico responsável", snapshot.technicianName, 40, 260, 325);
+		field(doc, "Finalização", formatDateTime(snapshot.completedAt), 385, 260, 170);
 
-		const afterEquipment = renderEquipment(doc, snapshot.equipment, 262);
+		const afterEquipment = renderEquipment(doc, snapshot.equipment, 310);
 		const statementY = afterEquipment + 18;
 		doc.font("Helvetica-Bold").fontSize(10).fillColor(accent).text("DECLARAÇÃO", 40, statementY);
 		doc.font("Helvetica").fontSize(10).fillColor(COLORS.ink).text(
-			`Declaramos, para os devidos fins, que a retirada vinculada ao cliente ${text(snapshot.clientName)} foi concluída por meio da O.S. ${text(snapshot.serviceOrderNumber)}. Os dados de equipamento apresentados foram obtidos das bases internas disponíveis na data de emissão deste documento, formalizando o encerramento operacional da devolução, sem prejuízo de eventuais obrigações contratuais independentes.`,
+			`Declaramos, para os devidos fins, que a retirada vinculada ao cliente ${text(snapshot.clientName)}, contrato ${text(snapshot.contract?.number || snapshot.contract?.id)}, foi concluída por meio da O.S. ${text(snapshot.serviceOrderNumber)}. Os dados de equipamento apresentados foram obtidos das bases internas disponíveis na data de emissão deste documento, formalizando o encerramento operacional da devolução, sem prejuízo de eventuais obrigações contratuais independentes.`,
 			40,
 			statementY + 20,
 			{ width: 515, align: "justify", lineGap: 3 },
