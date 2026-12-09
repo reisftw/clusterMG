@@ -35,6 +35,7 @@ const movimentacoesOrdensFechadas = require("./movimentacoesOrdensFechadas");
 const logisticaIntegration = require("./logisticaIntegration");
 const hubsoftIntegration = require("./hubsoftIntegration");
 const hubsoftSyncProfiles = require("./hubsoftSyncProfiles");
+const upgradeEquipmentAudit = require("./upgradeEquipmentAudit");
 const cvortexIntegration = require("./cvortexIntegration");
 const seniorIntegration = require("./seniorIntegration");
 const rolePermissions = require("./rolePermissions");
@@ -3054,6 +3055,15 @@ function createApp() {
 			}
 		},
 	);
+
+	app.get("/api/public/upgrade-equipment", publicReadLimiter, async (req, res, next) => {
+		try {
+			res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+			res.json(await upgradeEquipmentAudit.list(req.query || {}));
+		} catch (error) {
+			next(error);
+		}
+	});
 
 	app.get("/api/public/static/:domain", publicReadLimiter, async (req, res, next) => {
 		try {
@@ -6140,6 +6150,15 @@ function createApp() {
 
 	hubsoftSyncProfiles.startScheduler(app, { portReleaseService });
 	serviceOrderCancellationsService.startAutomaticSyncWorker(app);
+	if (!app.locals.upgradeEquipmentAuditTimer) {
+		const execute = () => upgradeEquipmentAudit.runIfDue().catch((error) => console.error("[upgradeEquipmentAudit] Falha na varredura:", error?.message || error));
+		const bootstrap = setTimeout(execute, 20_000);
+		bootstrap.unref?.();
+		const timer = setInterval(execute, 60_000);
+		timer.unref?.();
+		app.locals.upgradeEquipmentAuditBootstrapTimer = bootstrap;
+		app.locals.upgradeEquipmentAuditTimer = timer;
+	}
 
 	app.use((error, req, res, next) => {
 		if (res.headersSent) {
