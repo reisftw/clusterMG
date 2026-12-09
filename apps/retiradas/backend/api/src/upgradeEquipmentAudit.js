@@ -92,6 +92,15 @@ function clientKey(order) {
 	const client = service.cliente || {};
 	return clean(client.codigo_cliente || service.id_cliente || client.id_cliente);
 }
+async function mapLimit(items, limit, worker) {
+	let cursor = 0;
+	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+		while (cursor < items.length) {
+			const index = cursor; cursor += 1;
+			await worker(items[index]);
+		}
+	}));
+}
 async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today() } = {}) {
 	if (running) return running;
 	running = (async () => {
@@ -110,17 +119,16 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 			const candidates = orders.filter(isClosed).map((order) => ({ order, reason: candidateReason(order) })).filter((item) => item.reason);
 			let findings = 0;
 			if (fullScan) await db.query("update upgrade_equipment_findings set status='RESOLVED', resolved_at=now() where status='PENDING'");
-			for (const [key] of withdrawalsByClient) {
-				await db.query("update upgrade_equipment_findings set status='WITHDRAWAL_FOUND', resolved_at=now(), last_seen_at=now() where status='PENDING' and (client_code=$1 or client_id::text=$1)", [key]);
-			}
-			for (const { order, reason } of candidates) {
+			const withdrawalKeys = [...withdrawalsByClient.keys()];
+			if (withdrawalKeys.length) await db.query("update upgrade_equipment_findings set status='WITHDRAWAL_FOUND', resolved_at=now(), last_seen_at=now() where status='PENDING' and (client_code=any($1::text[]) or client_id::text=any($1::text[]))", [withdrawalKeys]);
+			await mapLimit(candidates, 8, async ({ order, reason }) => {
 				const service = order.cliente_servico || {};
 				const client = service.cliente || {};
 				const upgradeAt = new Date(order.data_termino_executado || order.data_cadastro).getTime();
 				const withdrawal = (withdrawalsByClient.get(clientKey(order)) || []).find((item) => new Date(item.data_cadastro).getTime() >= upgradeAt - 7 * 86_400_000);
-				if (withdrawal) continue;
+				if (withdrawal) return;
 				const equipment = await currentEquipment(session, service.id_cliente_servico).catch(() => []);
-				if (!equipment.length) continue;
+				if (!equipment.length) return;
 				const plans = parsePlans(order.descricao_abertura || order.descricao_servico);
 				await db.query(`insert into upgrade_equipment_findings
 					(upgrade_order_id,upgrade_order_number,upgrade_finished_at,client_id,client_code,client_name,service_id,city,old_plan,new_plan,reason,equipment,evidence,last_seen_at)
@@ -131,7 +139,7 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 					plans.oldPlan, plans.newPlan, reason, JSON.stringify(equipment), JSON.stringify({ opening: clean(order.descricao_abertura).slice(0, 2000), closing: clean(order.descricao_fechamento).slice(0, 2000) }),
 				]);
 				findings += 1;
-			}
+			});
 			await db.query("update upgrade_equipment_runs set status='COMPLETE',orders_scanned=$2,candidates=$3,findings=$4,finished_at=now() where id=$1", [runId, orders.length, candidates.length, findings]);
 			return { runId, ordersScanned: orders.length, candidates: candidates.length, findings };
 		} catch (error) {
