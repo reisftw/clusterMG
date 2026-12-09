@@ -12,6 +12,11 @@ function normalize(value) {
 function today() {
 	return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
+function daysAgo(days) {
+	const date = new Date();
+	date.setUTCDate(date.getUTCDate() - days);
+	return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
 function rowsOf(payload) { return payload?.ordens_servico?.data || []; }
 function parsePlans(text) {
 	const source = clean(text);
@@ -94,6 +99,7 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 		const runId = runResult.rows[0].id;
 		try {
 			const session = await hub.createAutomationSession();
+			const fullScan = startDate === `${endDate.slice(0, 4)}-01-01`;
 			const [orders, withdrawalOrders] = await Promise.all([fetchUpgradeOrders(session, startDate, endDate), fetchWithdrawalOrders(session, startDate, endDate)]);
 			const withdrawalsByClient = new Map();
 			for (const order of withdrawalOrders) {
@@ -103,7 +109,10 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 			}
 			const candidates = orders.filter(isClosed).map((order) => ({ order, reason: candidateReason(order) })).filter((item) => item.reason);
 			let findings = 0;
-			await db.query("update upgrade_equipment_findings set status='RESOLVED', resolved_at=now() where status='PENDING'");
+			if (fullScan) await db.query("update upgrade_equipment_findings set status='RESOLVED', resolved_at=now() where status='PENDING'");
+			for (const [key] of withdrawalsByClient) {
+				await db.query("update upgrade_equipment_findings set status='WITHDRAWAL_FOUND', resolved_at=now(), last_seen_at=now() where status='PENDING' and (client_code=$1 or client_id::text=$1)", [key]);
+			}
 			for (const { order, reason } of candidates) {
 				const service = order.cliente_servico || {};
 				const client = service.cliente || {};
@@ -136,7 +145,7 @@ async function runIfDue() {
 	const result = await db.query("select finished_at from upgrade_equipment_runs where status='COMPLETE' order by finished_at desc limit 1");
 	const last = result.rows[0]?.finished_at ? new Date(result.rows[0].finished_at).getTime() : 0;
 	if (Date.now() - last < INTERVAL_MS) return null;
-	return run();
+	return run(last ? { startDate: daysAgo(7), endDate: today() } : undefined);
 }
 async function list({ page = 1, limit = 25, search = "" } = {}) {
 	const safePage = Math.max(1, Number(page) || 1); const safeLimit = Math.min(100, Math.max(10, Number(limit) || 25));
