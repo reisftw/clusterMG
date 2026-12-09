@@ -43,6 +43,16 @@ function rowsOf(payload = {}) {
 }
 
 function mapContract(row = {}) {
+	if (row.id && row.clientCode) {
+		return {
+			id: text(row.id),
+			clientCode: digits(row.clientCode),
+			number: text(row.number || row.id),
+			serviceId: text(row.serviceId),
+			serviceName: text(row.serviceName),
+			status: text(row.status),
+		};
+	}
 	const service = row.cliente_servico || row.acesso || row.servico || row;
 	const plan = service.servico || service.plano || {};
 	const client = row.cliente || service.cliente || row;
@@ -54,7 +64,13 @@ function mapContract(row = {}) {
 		number,
 		serviceId: text(service.id_servico || plan.id_servico || plan.id),
 		serviceName: text(plan.descricao || service.display || service.descricao || service.nome),
-		status: text(service.status || service.status_contrato || row.status),
+		status: text(
+			service.status ||
+				service.status_contrato ||
+				service.servico_status?.descricao ||
+				service.servico_status?.display ||
+				row.status,
+		),
 	};
 }
 
@@ -392,15 +408,58 @@ function mapReceipt(row = {}) {
 	};
 }
 
-async function findContracts(code) {
+function contractsFromOrders(orders = [], code = "") {
+	return orders
+		.map((order) => order?.raw_excerpt || order)
+		.map(mapContract)
+		.filter(
+			(contract) =>
+				contract.id &&
+				contract.clientCode &&
+				contract.clientCode === code,
+		);
+}
+
+function clientIdsFromOrders(orders = []) {
+	return [...new Set(orders.map((order) => {
+		const raw = order?.raw_excerpt || order || {};
+		return text(
+			raw.id_cliente ||
+				raw.cliente?.id_cliente ||
+				raw.cliente_servico?.id_cliente ||
+				raw.cliente_servico?.cliente?.id_cliente,
+		);
+	}).filter(Boolean))];
+}
+
+async function findContracts(code, verifiedOrders = []) {
 	const session = await hubsoftSyncProfiles.createAutomationSession();
-	const payload = await hubsoftSyncProfiles.automationRequest(
+	const clientContracts = [];
+	for (const clientId of clientIdsFromOrders(verifiedOrders)) {
+		const payload = await hubsoftSyncProfiles.automationRequest(
+			session,
+			`/api/v1/cliente/${encodeURIComponent(clientId)}`,
+		);
+		const client = payload?.cliente || payload?.data?.cliente || {};
+		if (digits(client.codigo_cliente) !== code) continue;
+		const services = Array.isArray(client.servicos) ? client.servicos : [];
+		clientContracts.push(...services.map((service) => ({
+			cliente: client,
+			cliente_servico: service,
+		})));
+	}
+	const activePayload = await hubsoftSyncProfiles.automationRequest(
 		session,
 		`/api/v1/cliente/acesso/paginado/100?page=1&busca=cliente&termo_busca=${encodeURIComponent(code)}`,
 	);
-	return dedupeContracts(rowsOf(payload)).filter(
-		(contract) => !contract.clientCode || contract.clientCode === code,
+	const activeContracts = dedupeContracts(rowsOf(activePayload)).filter(
+		(contract) => contract.clientCode === code,
 	);
+	return dedupeContracts([
+		...clientContracts,
+		...activeContracts,
+		...contractsFromOrders(verifiedOrders, code),
+	]);
 }
 
 function selectContract(contracts, requestedId) {
@@ -603,7 +662,7 @@ async function buildReceiptCandidate(rawCode, user = {}) {
 	const requiresManualEquipment = !existingReceipt && !equipment.some(
 		(item) => item.source === "MOVIMENTACAO",
 	);
-	const contracts = await findContracts(code);
+	const contracts = await findContracts(code, liveState.orders);
 	if (!contracts.length) {
 		throw errorWithStatus("Nenhum contrato foi encontrado para este cliente no HubSoft.", 422);
 	}
