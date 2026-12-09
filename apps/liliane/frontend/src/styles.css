@@ -33,6 +33,156 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(19, 103, 209
 .error { color: #9c1c28; background: #fff0f1; border: 1px solid #f3c8cc; }
 .success { color: #14653b; background: #edf9f2; border: 1px solid #bce6cc; }
 .qr { display: block; width: 210px; max-width: 100%; margin: 8px auto; }
+body:has(.lili-login-shell) { display: grid; place-items: center; background: #031b3e; }
+.lili-login-shell {
+  position: relative;
+  width: min(100vw, 177.6833vh);
+  width: min(100vw, 177.6833svh);
+  aspect-ratio: 1672 / 941;
+  min-height: 0;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #031b3e url("/liliane/login-lili/cenario-login.webp") center / 100% 100% no-repeat;
+}
+.lili-login-tribute { position: absolute; inset: 0 48.33% 0 0; }
+.lili-login-tribute img { display: none; width: 100%; height: 100%; object-fit: contain; }
+.lili-login-panel {
+  position: absolute;
+  left: 55.9%;
+  top: 11.8%;
+  width: 31.6%;
+  height: 73%;
+  display: flex;
+  flex-direction: column;
+  color: #071d43;
+  font-size: 1.32cqw;
+}
+.lili-login-heading { text-align: center; }
+.lili-login-shield {
+  width: 5.35cqw;
+  height: 5.15cqw;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 1.05cqw;
+  border-radius: 1.05cqw;
+  color: #fff;
+  background: linear-gradient(145deg, #007df8, #0344aa);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,.4);
+}
+.lili-login-shield svg { width: 60%; height: 60%; stroke-width: 2.5; }
+.lili-login-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .85cqw;
+  margin: 0;
+  color: #0645bc;
+  font-size: 1.34cqw;
+  font-weight: 800;
+  letter-spacing: .17cqw;
+  white-space: nowrap;
+}
+.lili-login-eyebrow::before,
+.lili-login-eyebrow::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #0761d2);
+}
+.lili-login-eyebrow::after { transform: rotate(180deg); }
+.lili-login-heading h1 {
+  margin: 1cqw -.6cqw .8cqw;
+  color: #071d43;
+  font-size: 3.38cqw;
+  line-height: 1.12;
+  letter-spacing: -.08cqw;
+  white-space: nowrap;
+}
+.lili-login-heading > p:last-child {
+  margin: 0 0 1.4cqw;
+  color: #52627c;
+  font-size: 1.47cqw;
+  line-height: 1.3;
+}
+.lili-login-form { display: grid; gap: 1.2cqw; }
+.lili-login-field { display: grid; gap: .42cqw; color: #071d43; font-size: 1.32cqw; font-weight: 750; }
+.lili-login-input {
+  height: 3.72cqw;
+  display: flex;
+  align-items: center;
+  gap: .9cqw;
+  padding: 0 1.25cqw;
+  border: 1px solid #a9bddb;
+  border-radius: .8cqw;
+  background: linear-gradient(110deg, #e6f0fc, #dce9fa);
+}
+.lili-login-input:focus-within { outline: 2px solid #076be0; outline-offset: 2px; }
+.lili-login-input > svg { width: 1.5cqw; height: 1.5cqw; flex: 0 0 auto; stroke-width: 1.8; }
+.lili-login-input input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #071426;
+  background: transparent;
+  font-size: 1.38cqw;
+}
+.lili-login-input input::placeholder { color: #65758c; }
+.lili-password-toggle {
+  width: 2.4cqw;
+  height: 2.4cqw;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: .45cqw;
+  color: #071d43;
+  background: transparent;
+}
+.lili-password-toggle:hover { background: rgba(7,109,224,.1); }
+.lili-password-toggle svg { width: 1.55cqw; height: 1.55cqw; }
+.lili-login-submit {
+  width: 100%;
+  height: 4cqw;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .7cqw;
+  margin-top: .65cqw;
+  padding: 0 1cqw;
+  border: 0;
+  border-radius: .85cqw;
+  color: #fff;
+  background: linear-gradient(165deg, #0879ef, #0343ae);
+  box-shadow: inset 0 1px 0 rgba(109,198,255,.5);
+  font-size: 1.65cqw;
+  font-weight: 800;
+}
+.lili-login-submit:not(:disabled):hover { filter: brightness(1.08); }
+.lili-login-submit svg { width: 1.8cqw; height: 1.8cqw; }
+.lili-login-link {
+  justify-self: center;
+  padding: .25cqw;
+  border: 0;
+  color: #0645bd;
+  background: transparent;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lili-login-form .error,
+.lili-login-form .success { margin: 0; padding: .65cqw .8cqw; font-size: .92cqw; }
+.lili-login-panel.secondary-step { top: 5%; height: 90%; }
+.lili-login-panel.secondary-step .lili-login-shield { width: 4cqw; height: 4cqw; margin-bottom: .55cqw; }
+.lili-login-panel.secondary-step .lili-login-heading h1 { margin-block: .45cqw; font-size: 2.55cqw; }
+.lili-login-panel.secondary-step .lili-login-heading > p:last-child { margin-bottom: .7cqw; font-size: 1.1cqw; }
+.lili-login-panel.secondary-step .lili-login-form { gap: .65cqw; }
+.lili-login-panel.secondary-step .lili-login-form h2 { margin: 0; font-size: 1.4cqw; }
+.lili-login-panel.secondary-step .lili-login-form label { gap: .25cqw; font-size: 1cqw; }
+.lili-login-panel.secondary-step .lili-login-form input { padding: .65cqw .8cqw; font-size: 1.05cqw; }
+.lili-login-panel.secondary-step .qr { width: 8cqw; margin: 0 auto; }
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 aside { position: sticky; top: 0; height: 100vh; padding: 22px 16px; display: flex; flex-direction: column; color: #fff; background: #0c2444; }
 .brand, .profile { display: flex; align-items: center; gap: 11px; }
@@ -142,4 +292,69 @@ legend { margin-bottom: 7px; color: #435067; font-size: 13px; font-weight: 700; 
   .request-modal form { padding-inline: 18px; }
   .request-modal form > footer { margin-inline: -18px; padding-inline: 18px; }
   .detail-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 850px), (max-height: 480px) {
+  body:has(.lili-login-shell) { background: #031b3e; }
+  .lili-login-shell {
+    width: 100%;
+    min-height: 100svh;
+    aspect-ratio: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    padding: 0 16px 28px;
+    overflow: visible;
+    background: radial-gradient(ellipse at 50% 25%, #0b4484, #031b3e 65%);
+  }
+  .lili-login-tribute {
+    position: relative;
+    inset: auto;
+    width: min(100%, 480px);
+    aspect-ratio: 864 / 941;
+    flex: 0 0 auto;
+  }
+  .lili-login-tribute img { display: block; }
+  .lili-login-panel,
+  .lili-login-panel.secondary-step {
+    position: relative;
+    inset: auto;
+    width: min(100%, 480px);
+    height: auto;
+    padding: 30px 25px;
+    border: 1px solid #9ddaff;
+    border-radius: 20px;
+    color: #071d43;
+    background: linear-gradient(135deg, #e3f0fc, #fff 45%, #d9e9fc);
+    box-shadow: 0 0 30px rgba(0,132,255,.2);
+    font-size: 16px;
+  }
+  .lili-login-shield,
+  .lili-login-panel.secondary-step .lili-login-shield { width: 64px; height: 64px; margin-bottom: 16px; border-radius: 14px; }
+  .lili-login-eyebrow { gap: 10px; font-size: 12px; letter-spacing: 1.5px; }
+  .lili-login-heading h1,
+  .lili-login-panel.secondary-step .lili-login-heading h1 { margin: 12px 0; font-size: clamp(27px, 7vw, 38px); letter-spacing: 0; white-space: normal; }
+  .lili-login-heading > p:last-child,
+  .lili-login-panel.secondary-step .lili-login-heading > p:last-child { margin-bottom: 24px; font-size: 16px; }
+  .lili-login-form,
+  .lili-login-panel.secondary-step .lili-login-form { gap: 18px; }
+  .lili-login-field,
+  .lili-login-panel.secondary-step .lili-login-form label { gap: 7px; font-size: 14px; }
+  .lili-login-input { height: 50px; gap: 10px; padding: 0 13px; border-radius: 10px; }
+  .lili-login-input > svg { width: 21px; height: 21px; }
+  .lili-login-input input,
+  .lili-login-panel.secondary-step .lili-login-form input { padding: 11px 12px; font-size: 16px; }
+  .lili-login-input input { padding: 0; }
+  .lili-password-toggle { width: 36px; height: 36px; border-radius: 7px; }
+  .lili-password-toggle svg { width: 21px; height: 21px; }
+  .lili-login-submit { height: 52px; gap: 8px; margin-top: 5px; border-radius: 10px; font-size: 19px; }
+  .lili-login-submit svg { width: 23px; height: 23px; }
+  .lili-login-link { padding: 4px; }
+  .lili-login-form .error,
+  .lili-login-form .success { padding: 11px 13px; font-size: 13px; }
+  .lili-login-panel.secondary-step .lili-login-form h2 { font-size: 20px; }
+  .lili-login-panel.secondary-step .qr { width: 190px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lili-login-shell * { scroll-behavior: auto; }
 }

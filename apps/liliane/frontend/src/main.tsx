@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ArrowRight,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Eye,
+  EyeOff,
   FileCheck2,
   FilePlus2,
   KeyRound,
+  LockKeyhole,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -17,6 +21,7 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  UserRound,
   UserPlus,
   Users,
   X,
@@ -134,11 +139,15 @@ function Login({ onReady }: { onReady: () => void }) {
   const [qr, setQr] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     setError("");
     setMessage("");
     const data = new FormData(event.currentTarget);
+    setSaving(true);
     try {
       if (step === "reset") {
         const next = String(data.get("newPassword"));
@@ -181,34 +190,70 @@ function Login({ onReady }: { onReady: () => void }) {
       onReady();
     } catch (caught) {
       setError((caught as Error).message);
+    } finally {
+      setSaving(false);
     }
   };
   return (
-    <main className="login-shell">
-      <section className="login-panel">
-        <div className="brand-mark">
+    <main className="lili-login-shell">
+      <section
+        className="lili-login-tribute"
+        aria-label="Uma homenagem à Liliane, referência de dedicação, organização e confiança em nossos processos."
+      >
+        <img
+          src="/liliane/login-lili/homenagem-lili.webp"
+          alt="Ilustração de Liliane, homenageada pelo Aprovações Lili."
+        />
+      </section>
+      <section
+        className={`lili-login-panel${step === "login" ? "" : " secondary-step"}`}
+        aria-labelledby="lili-login-title"
+      >
+        <header className="lili-login-heading">
+          <div className="lili-login-shield" aria-hidden="true">
           <ShieldCheck />
-        </div>
-        <p className="eyebrow">CONTROLE INTERNO</p>
-        <h1>Aprovações Lili</h1>
-        <p className="muted">
-          Solicitações e decisões registradas com segurança.
-        </p>
-        <form onSubmit={submit}>
+          </div>
+          <p className="lili-login-eyebrow">CONTROLE INTERNO</p>
+          <h1 id="lili-login-title">Aprovações Lili</h1>
+          <p>Solicitações e decisões registradas com segurança.</p>
+        </header>
+        <form className="lili-login-form" onSubmit={submit} aria-busy={saving}>
           {step === "login" ? (
             <>
-              <label>
-                Usuário
-                <input name="username" autoComplete="username" required />
+              <label className="lili-login-field">
+                <span>Usuário</span>
+                <span className="lili-login-input">
+                  <UserRound aria-hidden="true" />
+                  <input
+                    name="username"
+                    autoComplete="username"
+                    placeholder="Digite seu usuário"
+                    autoFocus
+                    required
+                  />
+                </span>
               </label>
-              <label>
-                Senha
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
+              <label className="lili-login-field">
+                <span>Senha</span>
+                <span className="lili-login-input">
+                  <LockKeyhole aria-hidden="true" />
+                  <input
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Digite sua senha"
+                    required
+                  />
+                  <button
+                    className="lili-password-toggle"
+                    type="button"
+                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </button>
+                </span>
               </label>
             </>
           ) : step === "reset" ? (
@@ -261,12 +306,19 @@ function Login({ onReady }: { onReady: () => void }) {
           )}
           {message && <p className="success">{message}</p>}
           {error && <p className="error">{error}</p>}
-          <button className="primary" type="submit">
-            {step === "reset" ? "Alterar senha" : "Continuar"}
+          <button className="lili-login-submit" type="submit" disabled={saving}>
+            <span>
+              {saving
+                ? "Aguarde..."
+                : step === "reset"
+                  ? "Alterar senha"
+                  : "Continuar"}
+            </span>
+            {!saving && <ArrowRight aria-hidden="true" />}
           </button>
           {step === "login" && (
             <button
-              className="link"
+              className="lili-login-link"
               type="button"
               onClick={() => {
                 setError("");
@@ -278,7 +330,7 @@ function Login({ onReady }: { onReady: () => void }) {
           )}
           {step === "reset" && (
             <button
-              className="link"
+              className="lili-login-link"
               type="button"
               onClick={() => {
                 setError("");
