@@ -28,6 +28,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { api } from "./api";
+import loginBackground from "./assets/cenario-login.webp";
+import tributeImage from "./assets/homenagem-lili.webp";
 import "./styles.css";
 
 if ("serviceWorker" in navigator) {
@@ -195,13 +197,16 @@ function Login({ onReady }: { onReady: () => void }) {
     }
   };
   return (
-    <main className="lili-login-shell">
+    <main
+      className="lili-login-shell"
+      style={{ "--lili-login-background": `url(${loginBackground})` } as React.CSSProperties}
+    >
       <section
         className="lili-login-tribute"
         aria-label="Uma homenagem à Liliane, referência de dedicação, organização e confiança em nossos processos."
       >
         <img
-          src="/liliane/login-lili/homenagem-lili.webp"
+          src={tributeImage}
           alt="Ilustração de Liliane, homenageada pelo Aprovações Lili."
         />
       </section>

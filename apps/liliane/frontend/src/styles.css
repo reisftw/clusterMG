@@ -44,7 +44,7 @@ body:has(.lili-login-shell) { display: grid; place-items: center; background: #0
   padding: 0;
   overflow: hidden;
   container-type: inline-size;
-  background: #031b3e url("/liliane/login-lili/cenario-login.webp") center / 100% 100% no-repeat;
+  background: #031b3e var(--lili-login-background, none) center / 100% 100% no-repeat;
 }
 .lili-login-tribute { position: absolute; inset: 0 48.33% 0 0; }
 .lili-login-tribute img { display: none; width: 100%; height: 100%; object-fit: contain; }
