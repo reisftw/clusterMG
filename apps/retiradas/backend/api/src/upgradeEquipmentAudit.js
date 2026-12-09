@@ -18,14 +18,19 @@ function daysAgo(days) {
 	return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 function rowsOf(payload) { return payload?.ordens_servico?.data || []; }
+function valueAfterLabels(source, labels) {
+	for (const line of clean(source).split(/\r?\n/)) {
+		const separator = line.indexOf(":");
+		if (separator < 0) continue;
+		const label = normalize(line.slice(0, separator)).replace(/\s+/g, " ");
+		if (labels.includes(label)) return line.slice(separator + 1).trim() || null;
+	}
+	return null;
+}
 function parsePlans(text) {
 	const source = clean(text);
-	const oldPlan = source.match(/PLANO\s+ANTIGO\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
-		|| source.match(/ALTERA(?:Ç|C)[AÃ]O\s+DE\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
-		|| null;
-	const newPlan = source.match(/PLANO\s+NOVO\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
-		|| source.match(/(?:^|\n)\s*PARA\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
-		|| null;
+	const oldPlan = valueAfterLabels(source, ["PLANO ANTIGO", "ALTERACAO DE"]);
+	const newPlan = valueAfterLabels(source, ["PLANO NOVO", "PARA"]);
 	return { oldPlan, newPlan };
 }
 function candidateReason(order) {
