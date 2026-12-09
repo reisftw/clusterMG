@@ -46,7 +46,7 @@ function isClosed(order) {
 	return Boolean(order.data_termino_executado) && ["FINALIZADO", "CONCLUIDO", "FECHADO"].some((item) => status.includes(item));
 }
 function equipmentName(item) {
-	return clean(item?.produto?.descricao || item?.produto?.nome || item?.descricao || item?.nome || item?.display);
+	return clean(item?.produto?.descricao || item?.produto?.nome || item?.produto || item?.imagem_label || item?.descricao || item?.nome || item?.display);
 }
 function isNetworkEquipment(item) {
 	return /\b(ONT|ONU|ROTEADOR|MESH|CAMERA|PONTO)\b/.test(normalize(equipmentName(item)));
@@ -132,7 +132,6 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 				const upgradeAt = new Date(order.data_termino_executado || order.data_cadastro).getTime();
 				const withdrawal = (withdrawalsByClient.get(clientKey(order)) || []).find((item) => new Date(item.data_cadastro).getTime() >= upgradeAt - 7 * 86_400_000);
 				const equipment = await currentEquipment(session, service.id_cliente_servico).catch(() => []);
-				if (!equipment.length) return;
 				const plans = parsePlans(order.descricao_abertura || order.descricao_servico);
 				await db.query(`insert into upgrade_equipment_findings
 					(upgrade_order_id,upgrade_order_number,upgrade_finished_at,client_id,client_code,client_name,service_id,city,old_plan,new_plan,reason,equipment,withdrawal_order_number,evidence,last_seen_at)
@@ -170,4 +169,4 @@ async function list({ page = 1, limit = 25, search = "" } = {}) {
 	return { items: items.rows, total: count.rows[0].total, page: safePage, limit: safeLimit, lastRun: latest.rows[0] || null, nextRunAt: latest.rows[0]?.finished_at ? new Date(new Date(latest.rows[0].finished_at).getTime() + INTERVAL_MS).toISOString() : null };
 }
 
-module.exports = { candidateReason, list, run, runIfDue };
+module.exports = { candidateReason, equipmentName, list, run, runIfDue };
