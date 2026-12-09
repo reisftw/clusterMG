@@ -3,6 +3,7 @@ const hub = require("./hubsoftSyncProfiles");
 
 const INTERVAL_MS = 30 * 60 * 1000;
 const UPGRADE_TYPE_ID = 65;
+const WITHDRAWAL_REVIEW_REASON = "O.S. de upgrade determinou retirada e o contrato ainda possui mais de um equipamento de rede";
 let running = null;
 
 function clean(value) { return String(value ?? "").trim(); }
@@ -30,15 +31,20 @@ function valueAfterLabels(source, labels) {
 function parsePlans(text) {
 	const source = clean(text);
 	const oldPlan = valueAfterLabels(source, ["PLANO ANTIGO", "ALTERACAO DE"]);
-	const newPlan = valueAfterLabels(source, ["PLANO NOVO", "PARA"]);
+	const newPlan = valueAfterLabels(source, ["PLANO NOVO", "PLANO ATUAL", "PARA"]);
 	return { oldPlan, newPlan };
 }
 function candidateReason(order) {
 	const opening = clean(order.descricao_abertura || order.descricao_servico);
+	const closing = normalize(order.descricao_fechamento);
 	const { oldPlan, newPlan } = parsePlans(opening);
 	const oldHasExtra = /SEGUNDO PONTO|2.? PONTO|PONTO ADICIONAL|MESH/.test(normalize(oldPlan));
 	const newHasExtra = /SEGUNDO PONTO|2.? PONTO|PONTO ADICIONAL|MESH/.test(normalize(newPlan));
 	if (oldHasExtra && !newHasExtra) return "Plano deixou de incluir segundo ponto ou equipamento adicional";
+	const closingMentionsExtra = /SEGUNDO PONTO|PONTO ADICIONAL|MESH/.test(closing);
+	if (newPlan && closingMentionsExtra && !newHasExtra) return "Fechamento técnico registrou segundo ponto ausente do plano atual";
+	const withdrawalRequested = /RETIRAR\s*:\s*(SIM|S|YES)/.test(normalize(opening));
+	if (newPlan && withdrawalRequested && !newHasExtra) return WITHDRAWAL_REVIEW_REASON;
 	return null;
 }
 function isClosed(order) {
@@ -97,6 +103,17 @@ function clientKey(order) {
 	const client = service.cliente || {};
 	return clean(client.codigo_cliente || service.id_cliente || client.id_cliente);
 }
+function latestCandidatePerService(items) {
+	const latest = new Map();
+	for (const item of items) {
+		const order = item.order;
+		const key = clean(order?.cliente_servico?.id_cliente_servico || clientKey(order) || order?.id_ordem_servico);
+		const timestamp = new Date(order?.data_termino_executado || order?.data_cadastro || 0).getTime();
+		const previous = latest.get(key);
+		if (!previous || timestamp > previous.timestamp) latest.set(key, { item, timestamp });
+	}
+	return [...latest.values()].map(({ item }) => item);
+}
 async function mapLimit(items, limit, worker) {
 	let cursor = 0;
 	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -121,7 +138,7 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 				if (!withdrawalsByClient.has(key)) withdrawalsByClient.set(key, []);
 				withdrawalsByClient.get(key).push(order);
 			}
-			const candidates = orders.filter(isClosed).map((order) => ({ order, reason: candidateReason(order) })).filter((item) => item.reason);
+			const candidates = latestCandidatePerService(orders.filter(isClosed).map((order) => ({ order, reason: candidateReason(order) })).filter((item) => item.reason));
 			let findings = 0;
 			if (fullScan) await db.query("update upgrade_equipment_findings set status='RESOLVED', resolved_at=now() where status='PENDING'");
 			const withdrawalKeys = [...withdrawalsByClient.keys()];
@@ -132,6 +149,7 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 				const upgradeAt = new Date(order.data_termino_executado || order.data_cadastro).getTime();
 				const withdrawal = (withdrawalsByClient.get(clientKey(order)) || []).find((item) => new Date(item.data_cadastro).getTime() >= upgradeAt - 7 * 86_400_000);
 				const equipment = await currentEquipment(session, service.id_cliente_servico).catch(() => []);
+				if (reason === WITHDRAWAL_REVIEW_REASON && equipment.length < 2) return;
 				const plans = parsePlans(order.descricao_abertura || order.descricao_servico);
 				await db.query(`insert into upgrade_equipment_findings
 					(upgrade_order_id,upgrade_order_number,upgrade_finished_at,client_id,client_code,client_name,service_id,city,old_plan,new_plan,reason,equipment,withdrawal_order_number,evidence,last_seen_at)
@@ -169,4 +187,4 @@ async function list({ page = 1, limit = 25, search = "" } = {}) {
 	return { items: items.rows, total: count.rows[0].total, page: safePage, limit: safeLimit, lastRun: latest.rows[0] || null, nextRunAt: latest.rows[0]?.finished_at ? new Date(new Date(latest.rows[0].finished_at).getTime() + INTERVAL_MS).toISOString() : null };
 }
 
-module.exports = { candidateReason, equipmentName, list, run, runIfDue };
+module.exports = { candidateReason, equipmentName, latestCandidatePerService, list, run, runIfDue };
