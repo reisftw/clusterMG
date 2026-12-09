@@ -292,14 +292,13 @@ export default function ReturnReceiptsPage() {
 								<p className="mt-0.5 text-sm font-semibold text-slate-600">Cliente {candidate.clientCode}</p>
 							</div>
 						</div>
-						{candidate.existingReceipt ? (
-							<DownloadButton item={candidate.existingReceipt} onError={setError} />
-						) : (
+						<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+							{candidate.existingReceipt ? <DownloadButton item={candidate.existingReceipt} onError={setError} /> : null}
 							<button type="button" onClick={requestGenerate} disabled={generating || !selectedContractId} className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-black text-white transition hover:bg-emerald-800 disabled:opacity-60 sm:w-auto">
 								{generating ? <LoaderCircle size={17} className="animate-spin" /> : <FileCheck2 size={17} />}
-								Gerar comprovante
+								{candidate.existingReceipt ? "Reemitir comprovante" : "Gerar comprovante"}
 							</button>
-						)}
+						</div>
 					</header>
 
 					<div className="grid border-b border-slate-200 sm:grid-cols-2 xl:grid-cols-4">
@@ -309,8 +308,7 @@ export default function ReturnReceiptsPage() {
 						<div className="min-w-0 px-5 py-4 sm:px-6"><p className="flex items-center gap-2 text-xs font-black uppercase text-slate-500"><History size={15} /> Finalização</p><p className="mt-2 font-black text-slate-950">{formatDateTime(candidate.completedAt)}</p></div>
 					</div>
 
-					{!candidate.existingReceipt ? (
-						<div className="border-b border-slate-200 bg-blue-50/60 px-5 py-5 sm:px-6">
+					<div className="border-b border-slate-200 bg-blue-50/60 px-5 py-5 sm:px-6">
 							<label className="block max-w-3xl">
 								<span className="mb-2 block text-sm font-black text-slate-800">Contrato desta devolucao</span>
 								{(candidate.contracts || []).length > 1 ? (
@@ -333,8 +331,7 @@ export default function ReturnReceiptsPage() {
 								)}
 								<span className="mt-2 block text-xs font-semibold text-slate-600">O contrato escolhido sera gravado e exibido no comprovante em PDF.</span>
 							</label>
-						</div>
-					) : null}
+					</div>
 
 					<div className="px-5 py-5 sm:px-6">
 						<div className="mb-3 flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-sm font-black text-slate-900"><PackageCheck size={19} className="text-blue-700" /> Equipamento associado</div><span className="text-xs font-semibold text-slate-500">Informação complementar</span></div>

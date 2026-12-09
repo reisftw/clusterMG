@@ -106,6 +106,25 @@ test("exige escolha e rejeita contrato que nao pertence ao cliente", () => {
 	assert.equal(service.__testables.selectContract(contracts, "contract-2").id, "contract-2");
 });
 
+test("mantem compatibilidade com comprovante antigo e mapeia contrato novo", () => {
+	const legacy = service.__testables.mapReceipt({ id: "receipt-1" });
+	assert.equal(legacy.contract, null);
+
+	const current = service.__testables.mapReceipt({
+		id: "receipt-2",
+		contract_id: "contract-2",
+		contract_number: "8",
+		contract_service_name: "FIBRA 700 MB",
+	});
+	assert.deepEqual(current.contract, {
+		id: "contract-2",
+		number: "8",
+		serviceId: "",
+		serviceName: "FIBRA 700 MB",
+		status: "",
+	});
+});
+
 test("comprovante ignora snapshot aberto antigo quando o estado mais recente esta finalizado", async () => {
 	calls.length = 0;
 	trackedOrders = [];
