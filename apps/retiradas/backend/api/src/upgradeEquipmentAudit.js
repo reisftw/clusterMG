@@ -71,7 +71,7 @@ async function fetchUpgradeOrders(session, startDate, endDate) {
 }
 async function fetchWithdrawalOrders(session, startDate, endDate) {
 	const metadata = await hub.automationRequest(session, "/api/v1/ordem_servico/create");
-	const types = (metadata.tipos_ordem_servico || []).filter((item) => /RETIRADA/.test(normalize(item.descricao || item.nome || item.display)));
+	const types = (metadata.tipos_ordem_servico || []).filter((item) => /RETIRADA|CANCELAMENTO/.test(normalize(item.descricao || item.nome || item.display)));
 	if (!types.length) return [];
 	const orders = []; let page = 1; let lastPage = 1;
 	do {
