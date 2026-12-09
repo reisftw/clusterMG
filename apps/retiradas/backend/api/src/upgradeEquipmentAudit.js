@@ -20,20 +20,20 @@ function daysAgo(days) {
 function rowsOf(payload) { return payload?.ordens_servico?.data || []; }
 function parsePlans(text) {
 	const source = clean(text);
-	const oldPlan = source.match(/PLANO\s+(?:ANTIGO|ATUAL)\s*:\s*([^\n\r]+)/i)?.[1]?.trim() || null;
-	const newPlan = source.match(/PLANO\s+(?:NOVO|ATUAL)\s*:\s*([^\n\r]+)/i)?.[1]?.trim() || null;
+	const oldPlan = source.match(/PLANO\s+ANTIGO\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
+		|| source.match(/ALTERA(?:Ç|C)[AÃ]O\s+DE\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
+		|| null;
+	const newPlan = source.match(/PLANO\s+NOVO\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
+		|| source.match(/(?:^|\n)\s*PARA\s*:\s*([^\n\r]+)/i)?.[1]?.trim()
+		|| null;
 	return { oldPlan, newPlan };
 }
 function candidateReason(order) {
 	const opening = clean(order.descricao_abertura || order.descricao_servico);
-	const closing = clean(order.descricao_fechamento);
-	const text = normalize(`${opening}\n${closing}`);
 	const { oldPlan, newPlan } = parsePlans(opening);
 	const oldHasExtra = /SEGUNDO PONTO|2.? PONTO|PONTO ADICIONAL|MESH/.test(normalize(oldPlan));
 	const newHasExtra = /SEGUNDO PONTO|2.? PONTO|PONTO ADICIONAL|MESH/.test(normalize(newPlan));
 	if (oldHasExtra && !newHasExtra) return "Plano deixou de incluir segundo ponto ou equipamento adicional";
-	if (/RETIRAR\s+(?:O\s+)?(?:ANTIGO\s+)?PONTO|REMOVER\s+(?:O\s+)?PONTO/.test(text)) return "O.S. determina retirada de ponto adicional";
-	if (/RETIRAR\s+(?:AS?\s+|OS?\s+)?(?:DUAS?\s+)?(?:CAMERAS?|ROTEADORES?|EQUIPAMENTOS?|ONT|ONU|MESH)/.test(text)) return "O.S. determina retirada de equipamento";
 	return null;
 }
 function isClosed(order) {
@@ -51,7 +51,7 @@ async function currentEquipment(session, serviceId) {
 	const response = await hub.automationRequest(session, "/api/v1/estoque/produto/vinculo/index", {
 		method: "POST", body: { perPage: 100, page: 1, tipo_vinculo: "produto_cliente_servico", id_vinculo: serviceId, busca: null, filtros: null },
 	});
-	const rows = Array.isArray(response) ? response : response?.data?.data || response?.data || [];
+	const rows = Array.isArray(response) ? response : response?.produtos?.data || response?.data?.data || response?.data || [];
 	return rows.filter(isNetworkEquipment).map((item) => ({
 		name: equipmentName(item),
 		serial: clean(item.numero_serie || item.mac || item.patrimonio || item.serial),
@@ -126,17 +126,16 @@ async function run({ startDate = `${today().slice(0, 4)}-01-01`, endDate = today
 				const client = service.cliente || {};
 				const upgradeAt = new Date(order.data_termino_executado || order.data_cadastro).getTime();
 				const withdrawal = (withdrawalsByClient.get(clientKey(order)) || []).find((item) => new Date(item.data_cadastro).getTime() >= upgradeAt - 7 * 86_400_000);
-				if (withdrawal) return;
 				const equipment = await currentEquipment(session, service.id_cliente_servico).catch(() => []);
 				if (!equipment.length) return;
 				const plans = parsePlans(order.descricao_abertura || order.descricao_servico);
 				await db.query(`insert into upgrade_equipment_findings
-					(upgrade_order_id,upgrade_order_number,upgrade_finished_at,client_id,client_code,client_name,service_id,city,old_plan,new_plan,reason,equipment,evidence,last_seen_at)
-					values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,now())
-					on conflict(upgrade_order_id) do update set equipment=excluded.equipment, reason=excluded.reason, evidence=excluded.evidence, status='PENDING', resolved_at=null, last_seen_at=now()`, [
+					(upgrade_order_id,upgrade_order_number,upgrade_finished_at,client_id,client_code,client_name,service_id,city,old_plan,new_plan,reason,equipment,withdrawal_order_number,evidence,last_seen_at)
+					values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14::jsonb,now())
+					on conflict(upgrade_order_id) do update set equipment=excluded.equipment, reason=excluded.reason, withdrawal_order_number=excluded.withdrawal_order_number, evidence=excluded.evidence, status='PENDING', resolved_at=null, last_seen_at=now()`, [
 					order.id_ordem_servico, order.numero_ordem_servico, order.data_termino_executado, client.id_cliente, client.codigo_cliente,
 					client.nome_razaosocial || "Cliente sem nome", service.id_cliente_servico, service.endereco_instalacao?.cidade || null,
-					plans.oldPlan, plans.newPlan, reason, JSON.stringify(equipment), JSON.stringify({ opening: clean(order.descricao_abertura).slice(0, 2000), closing: clean(order.descricao_fechamento).slice(0, 2000) }),
+					plans.oldPlan, plans.newPlan, reason, JSON.stringify(equipment), withdrawal?.numero_ordem_servico || null, JSON.stringify({ opening: clean(order.descricao_abertura).slice(0, 2000), closing: clean(order.descricao_fechamento).slice(0, 2000) }),
 				]);
 				findings += 1;
 			});
