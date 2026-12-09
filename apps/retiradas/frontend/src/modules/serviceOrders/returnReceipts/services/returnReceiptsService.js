@@ -15,10 +15,10 @@ export async function consultarComprovante(clientCode) {
 	);
 }
 
-export async function gerarComprovante(clientCode, equipment = {}) {
+export async function gerarComprovante(clientCode, contractId, equipment = {}) {
 	return requestVpsApi("/service-orders/return-receipts", {
 		method: "POST",
-		body: JSON.stringify({ clientCode, ...equipment }),
+		body: JSON.stringify({ clientCode, contractId, ...equipment }),
 	});
 }
 

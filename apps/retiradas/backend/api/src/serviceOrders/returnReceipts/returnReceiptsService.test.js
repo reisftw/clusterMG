@@ -55,6 +55,20 @@ require.cache[hubsoftPath] = {
 	exports: {
 		createAutomationSession: async () => ({ token: "test-token" }),
 		automationRequest: async (_session, path) => {
+			if (path.includes("/cliente/acesso/paginado/")) {
+				return {
+					acessos_cliente: {
+						data: [{
+							cliente_servico: {
+								id_cliente_servico: "contract-1",
+								numero_plano: "5",
+								status: "Ativo",
+								servico: { id_servico: "service-1", descricao: "FIBRA 600 MB" },
+							},
+						}],
+					},
+				};
+			}
 			const id = path.split("/").pop();
 			if (!liveOrders.has(id)) throw new Error(`O.S ${id} nao configurada no teste.`);
 			return { ordem_servico: liveOrders.get(id) };
@@ -73,6 +87,43 @@ require.cache[pdfPath] = {
 };
 delete require.cache[servicePath];
 const service = require("./returnReceiptsService");
+
+test("seleciona automaticamente quando o cliente possui um unico contrato", () => {
+	const contract = { id: "contract-1", number: "5" };
+	assert.equal(service.__testables.selectContract([contract]), contract);
+});
+
+test("exige escolha e rejeita contrato que nao pertence ao cliente", () => {
+	const contracts = [{ id: "contract-1" }, { id: "contract-2" }];
+	assert.throws(
+		() => service.__testables.selectContract(contracts),
+		(error) => error.statusCode === 400 && /Selecione o contrato/.test(error.message),
+	);
+	assert.throws(
+		() => service.__testables.selectContract(contracts, "contract-3"),
+		(error) => error.statusCode === 400 && /nao pertence/.test(error.message),
+	);
+	assert.equal(service.__testables.selectContract(contracts, "contract-2").id, "contract-2");
+});
+
+test("mantem compatibilidade com comprovante antigo e mapeia contrato novo", () => {
+	const legacy = service.__testables.mapReceipt({ id: "receipt-1" });
+	assert.equal(legacy.contract, null);
+
+	const current = service.__testables.mapReceipt({
+		id: "receipt-2",
+		contract_id: "contract-2",
+		contract_number: "8",
+		contract_service_name: "FIBRA 700 MB",
+	});
+	assert.deepEqual(current.contract, {
+		id: "contract-2",
+		number: "8",
+		serviceId: "",
+		serviceName: "FIBRA 700 MB",
+		status: "",
+	});
+});
 
 test("comprovante ignora snapshot aberto antigo quando o estado mais recente esta finalizado", async () => {
 	calls.length = 0;

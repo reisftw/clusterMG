@@ -36,6 +36,39 @@ function digits(value) {
 	return text(value).replace(/\D/g, "");
 }
 
+function rowsOf(payload = {}) {
+	const rows =
+		payload?.acessos_cliente?.data || payload?.data?.data || payload?.data || payload?.dados || [];
+	return Array.isArray(rows) ? rows : [];
+}
+
+function mapContract(row = {}) {
+	const service = row.cliente_servico || row.acesso || row.servico || row;
+	const plan = service.servico || service.plano || {};
+	const client = row.cliente || service.cliente || row;
+	const id = text(service.id_cliente_servico || service.id_contrato || service.id);
+	const number = text(service.numero_plano || service.contrato || id);
+	return {
+		id: id || number,
+		clientCode: digits(client.codigo_cliente || row.codigo_cliente),
+		number,
+		serviceId: text(service.id_servico || plan.id_servico || plan.id),
+		serviceName: text(plan.descricao || service.display || service.descricao || service.nome),
+		status: text(service.status || service.status_contrato || row.status),
+	};
+}
+
+function dedupeContracts(rows = []) {
+	const seen = new Set();
+	return rows.map(mapContract).filter((contract) => {
+		if (!contract.id) return false;
+		const key = `${contract.id}:${contract.serviceId}`;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
 function normalize(value) {
 	return text(value)
 		.normalize("NFD")
@@ -339,6 +372,13 @@ function mapReceipt(row = {}) {
 		clientName: row.client_name,
 		serviceOrderNumber: row.service_order_number,
 		serviceOrderType: row.service_order_type,
+		contract: row.contract_id || row.contract_number ? {
+			id: row.contract_id || "",
+			number: row.contract_number || "",
+			serviceId: row.contract_service_id || "",
+			serviceName: row.contract_service_name || "",
+			status: row.contract_status || "",
+		} : null,
 		company: row.company,
 		technicianName: row.technician_name,
 		completedAt: row.completed_at,
@@ -350,6 +390,26 @@ function mapReceipt(row = {}) {
 		createdAt: row.created_at,
 		downloadUrl: `/api/service-orders/return-receipts/${row.id}/download`,
 	};
+}
+
+async function findContracts(code) {
+	const session = await hubsoftSyncProfiles.createAutomationSession();
+	const payload = await hubsoftSyncProfiles.automationRequest(
+		session,
+		`/api/v1/cliente/acesso/paginado/100?page=1&busca=cliente&termo_busca=${encodeURIComponent(code)}`,
+	);
+	return dedupeContracts(rowsOf(payload)).filter(
+		(contract) => !contract.clientCode || contract.clientCode === code,
+	);
+}
+
+function selectContract(contracts, requestedId) {
+	if (contracts.length === 1) return contracts[0];
+	const id = text(requestedId);
+	if (!id) throw errorWithStatus("Selecione o contrato ao qual esta devolucao pertence.", 400);
+	const selected = contracts.find((contract) => contract.id === id);
+	if (!selected) throw errorWithStatus("O contrato selecionado nao pertence a este cliente.", 400);
+	return selected;
 }
 
 async function findFinalizedOrder(code) {
@@ -527,7 +587,7 @@ async function buildReceiptCandidate(rawCode, user = {}) {
 		);
 	}
 	assertTechnicianAccess(order, user);
-	const equipment = await findEquipment(order);
+	let equipment = await findEquipment(order);
 	const raw = order.raw_excerpt || {};
 	const technicianName = parseTechnician(raw) || equipment[0].registeredBy;
 	const companySource =
@@ -538,9 +598,15 @@ async function buildReceiptCandidate(rawCode, user = {}) {
 	const company = isOnnet(companySource) ? "ONNET" : "SEMPRE";
 	const serviceOrderNumber = digits(order.hubsoft_number);
 	const existing = await findExistingReceipt(serviceOrderNumber);
-	const requiresManualEquipment = !equipment.some(
+	const existingReceipt = existing ? mapReceipt(existing) : null;
+	if (existingReceipt?.equipment?.length) equipment = existingReceipt.equipment;
+	const requiresManualEquipment = !existingReceipt && !equipment.some(
 		(item) => item.source === "MOVIMENTACAO",
 	);
+	const contracts = await findContracts(code);
+	if (!contracts.length) {
+		throw errorWithStatus("Nenhum contrato foi encontrado para este cliente no HubSoft.", 422);
+	}
 	return {
 		clientCode: code,
 		clientName: text(raw.cliente_nome) || "Cliente",
@@ -552,7 +618,9 @@ async function buildReceiptCandidate(rawCode, user = {}) {
 		completedAt: order.source_date || order.updated_at,
 		equipment,
 		requiresManualEquipment,
-		existingReceipt: existing ? mapReceipt(existing) : null,
+		contracts,
+		contract: existingReceipt?.contract || (contracts.length === 1 ? contracts[0] : null),
+		existingReceipt,
 	};
 }
 
@@ -565,9 +633,8 @@ async function createReceipt(payload = {}, user = {}) {
 		payload.clientCode || payload.codigoCliente,
 		user,
 	);
-	if (candidate.existingReceipt) {
-		return { item: candidate.existingReceipt, reused: true };
-	}
+	const legacyReceipt = candidate.existingReceipt;
+	candidate.contract = selectContract(candidate.contracts, payload.contractId);
 	if (candidate.requiresManualEquipment) {
 		candidate.equipment = [
 			manualEquipmentFromPayload(payload, candidate.serviceOrderNumber),
@@ -581,6 +648,7 @@ async function createReceipt(payload = {}, user = {}) {
 	const filename = safeFilename(candidate.clientName);
 	const snapshot = {
 		...candidate,
+		contracts: undefined,
 		existingReceipt: undefined,
 		requiresManualEquipment: undefined,
 		receiptId: id,
@@ -588,13 +656,41 @@ async function createReceipt(payload = {}, user = {}) {
 	};
 	const pdf = await generateReturnReceiptPdf(snapshot);
 	try {
+		if (legacyReceipt) {
+			const updated = await db.query(
+				`update service_order_return_receipts
+				    set contract_id = $2,
+				        contract_number = $3,
+				        contract_service_id = $4,
+				        contract_service_name = $5,
+				        contract_status = $6,
+				        source_snapshot = coalesce(source_snapshot, '{}'::jsonb) || jsonb_build_object('contract', $7::jsonb),
+				        pdf_filename = $8,
+				        pdf_data = $9
+				  where id = $1
+				  returning *`,
+				[
+					legacyReceipt.id,
+					candidate.contract.id,
+					candidate.contract.number,
+					candidate.contract.serviceId || null,
+					candidate.contract.serviceName || null,
+					candidate.contract.status || null,
+					JSON.stringify(candidate.contract),
+					filename,
+					pdf,
+				],
+			);
+			return { item: mapReceipt(updated.rows[0]), reused: false, updated: true };
+		}
 		const result = await db.query(
 			`insert into service_order_return_receipts
 			 (id, client_code, client_name, service_order_number, service_order_type,
+			  contract_id, contract_number, contract_service_id, contract_service_name, contract_status,
 			  company, technician_name, completed_at, equipment, source_snapshot,
 			  generated_by_uid, generated_by_name, generated_by_email,
 			  pdf_filename, pdf_data, created_at)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15,$16)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18,$19,$20,$21)
 			 returning *`,
 			[
 				id,
@@ -602,6 +698,11 @@ async function createReceipt(payload = {}, user = {}) {
 				candidate.clientName,
 				candidate.serviceOrderNumber,
 				candidate.serviceOrderType,
+				candidate.contract.id,
+				candidate.contract.number,
+				candidate.contract.serviceId || null,
+				candidate.contract.serviceName || null,
+				candidate.contract.status || null,
 				candidate.company,
 				candidate.technicianName,
 				candidate.completedAt,
@@ -610,6 +711,7 @@ async function createReceipt(payload = {}, user = {}) {
 					serviceOrderId: candidate.serviceOrderId,
 					serviceOrderNumber: candidate.serviceOrderNumber,
 					company: candidate.company,
+					contract: candidate.contract,
 					equipment: candidate.equipment,
 				}),
 				uid,
@@ -712,11 +814,13 @@ module.exports = {
 	__testables: {
 		dedupeEquipment,
 		equipmentTypeLabel,
+		mapContract,
 		mapFallbackEquipment,
 		manualEquipmentFromPayload,
 		mapReceipt,
 		normalize,
 		parseTechnician,
+		selectContract,
 	},
 	createReceipt,
 	getDownload,

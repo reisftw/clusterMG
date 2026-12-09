@@ -97,6 +97,7 @@ function ReceiptTable({ items, admin = false, onError }) {
 							<td className="px-4 py-3">
 								<strong className="block text-slate-950">{item.clientName}</strong>
 								<span className="text-xs text-slate-500">Codigo {item.clientCode}</span>
+								{item.contract ? <span className="block text-xs font-bold text-blue-700">Contrato {item.contract.number || item.contract.id}</span> : null}
 							</td>
 							<td className="whitespace-nowrap px-4 py-3 font-black">{item.serviceOrderNumber}</td>
 							<td className="min-w-48 px-4 py-3 font-semibold">{item.technicianName}</td>
@@ -115,6 +116,7 @@ export default function ReturnReceiptsPage() {
 	const canViewHistory = hasAnyPermission(currentUser, ["service_orders.return_receipts.history"]);
 	const [clientCode, setClientCode] = useState("");
 	const [candidate, setCandidate] = useState(null);
+	const [selectedContractId, setSelectedContractId] = useState("");
 	const [mine, setMine] = useState([]);
 	const [history, setHistory] = useState([]);
 	const [historyPage, setHistoryPage] = useState(1);
@@ -163,6 +165,7 @@ export default function ReturnReceiptsPage() {
 		setError("");
 		setMessage("");
 		setCandidate(null);
+		setSelectedContractId("");
 		setManualDialogOpen(false);
 		setManualError("");
 		if (!/^\d+$/.test(clientCode)) {
@@ -172,7 +175,9 @@ export default function ReturnReceiptsPage() {
 		setLoading(true);
 		try {
 			const response = await consultarComprovante(clientCode);
-			setCandidate(response?.item || null);
+			const item = response?.item || null;
+			setCandidate(item);
+			setSelectedContractId(item?.contract?.id || "");
 		} catch (lookupError) {
 			setError(lookupError?.message || "Nao foi possivel consultar a devolucao.");
 		} finally {
@@ -185,7 +190,7 @@ export default function ReturnReceiptsPage() {
 		setError("");
 		setMessage("");
 		try {
-			const response = await gerarComprovante(candidate.clientCode, equipment);
+			const response = await gerarComprovante(candidate.clientCode, selectedContractId, equipment);
 			setCandidate((current) => ({
 				...current,
 				equipment: response.item?.equipment || current?.equipment || [],
@@ -207,6 +212,10 @@ export default function ReturnReceiptsPage() {
 	}
 
 	function requestGenerate() {
+		if (!selectedContractId) {
+			setError("Selecione o contrato ao qual esta devolucao pertence.");
+			return;
+		}
 		if (!candidate?.requiresManualEquipment) {
 			generate();
 			return;
@@ -283,14 +292,13 @@ export default function ReturnReceiptsPage() {
 								<p className="mt-0.5 text-sm font-semibold text-slate-600">Cliente {candidate.clientCode}</p>
 							</div>
 						</div>
-						{candidate.existingReceipt ? (
-							<DownloadButton item={candidate.existingReceipt} onError={setError} />
-						) : (
-							<button type="button" onClick={requestGenerate} disabled={generating} className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-black text-white transition hover:bg-emerald-800 disabled:opacity-60 sm:w-auto">
+						<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+							{candidate.existingReceipt ? <DownloadButton item={candidate.existingReceipt} onError={setError} /> : null}
+							<button type="button" onClick={requestGenerate} disabled={generating || !selectedContractId} className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-black text-white transition hover:bg-emerald-800 disabled:opacity-60 sm:w-auto">
 								{generating ? <LoaderCircle size={17} className="animate-spin" /> : <FileCheck2 size={17} />}
-								Gerar comprovante
+								{candidate.existingReceipt ? "Reemitir comprovante" : "Gerar comprovante"}
 							</button>
-						)}
+						</div>
 					</header>
 
 					<div className="grid border-b border-slate-200 sm:grid-cols-2 xl:grid-cols-4">
@@ -298,6 +306,31 @@ export default function ReturnReceiptsPage() {
 						<div className="min-w-0 border-b border-slate-200 px-5 py-4 xl:border-b-0 xl:border-r sm:px-6"><p className="flex items-center gap-2 text-xs font-black uppercase text-slate-500"><UserRoundCheck size={15} /> Técnico</p><p className="mt-2 break-words font-black text-slate-950">{candidate.technicianName}</p></div>
 						<div className="min-w-0 border-b border-slate-200 px-5 py-4 sm:border-b-0 sm:border-r sm:px-6"><p className="flex items-center gap-2 text-xs font-black uppercase text-slate-500"><Building2 size={15} /> Empresa</p><p className="mt-2 font-black text-slate-950">{candidate.company}</p></div>
 						<div className="min-w-0 px-5 py-4 sm:px-6"><p className="flex items-center gap-2 text-xs font-black uppercase text-slate-500"><History size={15} /> Finalização</p><p className="mt-2 font-black text-slate-950">{formatDateTime(candidate.completedAt)}</p></div>
+					</div>
+
+					<div className="border-b border-slate-200 bg-blue-50/60 px-5 py-5 sm:px-6">
+							<label className="block max-w-3xl">
+								<span className="mb-2 block text-sm font-black text-slate-800">Contrato desta devolucao</span>
+								{(candidate.contracts || []).length > 1 ? (
+									<select
+										value={selectedContractId}
+										onChange={(event) => { setSelectedContractId(event.target.value); setError(""); }}
+										className="h-12 w-full rounded-xl border border-blue-200 bg-white px-4 text-sm font-bold text-slate-950 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+									>
+										<option value="">Selecione o contrato</option>
+										{candidate.contracts.map((contract) => (
+											<option key={`${contract.id}:${contract.serviceId}`} value={contract.id}>
+												Contrato {contract.number || contract.id}{contract.serviceName ? ` - ${contract.serviceName}` : ""}{contract.status ? ` (${contract.status})` : ""}
+											</option>
+										))}
+									</select>
+								) : (
+									<div className="rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm font-black text-slate-950">
+										Contrato {candidate.contract?.number || candidate.contract?.id}{candidate.contract?.serviceName ? ` - ${candidate.contract.serviceName}` : ""}
+									</div>
+								)}
+								<span className="mt-2 block text-xs font-semibold text-slate-600">O contrato escolhido sera gravado e exibido no comprovante em PDF.</span>
+							</label>
 					</div>
 
 					<div className="px-5 py-5 sm:px-6">
