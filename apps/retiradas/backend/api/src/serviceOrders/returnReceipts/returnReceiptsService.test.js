@@ -56,15 +56,37 @@ require.cache[hubsoftPath] = {
 		createAutomationSession: async () => ({ token: "test-token" }),
 		automationRequest: async (_session, path) => {
 			if (path.includes("/cliente/acesso/paginado/")) {
+				const requestedCode = new URL(path, "https://hubsoft.test").searchParams.get("termo_busca");
 				return {
 					acessos_cliente: {
-						data: [{
+						data: requestedCode === "393996" ? [] : [{
 							cliente_servico: {
 								id_cliente_servico: "contract-1",
 								numero_plano: "5",
 								status: "Ativo",
+								cliente: { codigo_cliente: requestedCode },
 								servico: { id_servico: "service-1", descricao: "FIBRA 600 MB" },
 							},
+						}],
+					},
+				};
+			}
+			if (path === "/api/v1/cliente/412420") {
+				return {
+					cliente: {
+						id_cliente: "412420",
+						codigo_cliente: "393996",
+						nome_razaosocial: "GEISILENE TATIANE SOARES SILVA",
+						servicos: [{
+							id_cliente_servico: "785471",
+							numero_plano: "5",
+							servico: { id_servico: "6358", descricao: "SEMPRE | COMBO FIBRA OPTICA 600MBPS" },
+							servico_status: { descricao: "Cancelado" },
+						}, {
+							id_cliente_servico: "828137",
+							numero_plano: "1",
+							servico: { id_servico: "7000", descricao: "SEMPRE | COMBO FIBRA OPTICA 800MBPS" },
+							servico_status: { descricao: "Cancelado" },
 						}],
 					},
 				};
@@ -164,6 +186,53 @@ test("comprovante usa o estado finalizado consultado ao vivo no HubSoft", async 
 	assert.equal(result.item.clientCode, "55131");
 	assert.equal(result.item.clientName, "CAMILA ALVES DE LIMA FUMEGA");
 	assert.equal(result.item.completedAt, "2026-10-26T15:00:00.000Z");
+});
+
+test("usa o contrato da OS confirmada quando o cliente cancelado nao aparece nos acessos ativos", async () => {
+	calls.length = 0;
+	trackedOrders = [{
+		hubsoft_id: "3431450",
+		hubsoft_number: "014326343092215072",
+		source_type: "CANCELAMENTO LOJA",
+		source_status: "finalizado",
+		raw_excerpt: { codigo_cliente: "393996" },
+	}];
+	liveOrders = new Map([["3431450", {
+		id_ordem_servico: "3431450",
+		numero_ordem_servico: "014326343092215072",
+		status: { valor: "finalizado" },
+		tipo_ordem_servico: { descricao: "CANCELAMENTO LOJA" },
+		data_termino_executado: "2026-12-09T17:58:00.000Z",
+		tecnicos: [{ name: "PHILIPE SANTOS - TECNICO RETIRADA" }],
+		cliente_servico: {
+			id_cliente_servico: "785471",
+			id_cliente: "412420",
+			numero_plano: "5",
+			id_servico_status: "cancelado",
+			cliente: {
+				codigo_cliente: "393996",
+				nome_razaosocial: "GEISILENE TATIANE SOARES SILVA",
+			},
+			servico: {
+				id_servico: "6358",
+				descricao: "SEMPRE | COMBO FIBRA OPTICA 600MBPS",
+			},
+		},
+	}]]);
+
+	const result = await service.lookup("393996", { role: "admin", uid: "admin-1" });
+
+	assert.equal(result.item.contracts.length, 2);
+	assert.deepEqual(result.item.contracts[0], {
+		id: "785471",
+		clientCode: "393996",
+		number: "5",
+		serviceId: "6358",
+		serviceName: "SEMPRE | COMBO FIBRA OPTICA 600MBPS",
+		status: "Cancelado",
+	});
+	assert.equal(result.item.contract, null);
+	assert.equal(result.item.contracts[1].id, "828137");
 });
 
 test("comprovante continua bloqueado quando o HubSoft confirma a OS aberta", async () => {
