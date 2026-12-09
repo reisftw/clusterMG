@@ -499,6 +499,7 @@ const AppRouter = () => (
 					path={ROUTES.PAINEL_CIDADES}
 					element={<PainelPublico initialTab="cidades" />}
 				/>
+				<Route path={ROUTES.PAINEL_UPGRADE} element={<PainelPublico initialTab="upgrade" />} />
 				<Route path={ROUTES.DEVOLUCAO_PUBLICO} element={<DevolucaoPage />} />
 				<Route path={ROUTES.DUVIDAS_PUBLICO} element={<DuvidasPublicoPage />} />
 				<Route path={ROUTES.PAINEL_MAPA} element={<MapaPublicoPage />} />

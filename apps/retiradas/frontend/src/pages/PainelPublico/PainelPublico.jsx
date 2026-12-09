@@ -11,6 +11,7 @@ import TabAgentes from "./tabs/TabAgentes";
 import TabCidades from "./tabs/TabCidades";
 import TabMapaOS from "./tabs/TabMapaOS";
 import TabRetiradas from "./tabs/TabRetiradas";
+import TabUpgrade from "./tabs/TabUpgrade";
 import "./PainelPublico.css";
 
 export default function PainelPublico({ initialTab = "retiradas" }) {
@@ -30,6 +31,7 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 	if (activeTab === "retiradas") loading = retiradas.loading;
 	else if (activeTab === "agentes") loading = agentes.loading;
 	else if (activeTab === "cidades") loading = cidades.loading;
+	else if (activeTab === "upgrade") loading = false;
 
 	return (
 		<div className="painel-publico-page">
@@ -101,6 +103,8 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 							onRefresh={cidades.refresh}
 						/>
 					)}
+
+					{activeTab === "upgrade" && <TabUpgrade />}
 				</>
 			)}
 			<MelzFooter className="mt-8" />

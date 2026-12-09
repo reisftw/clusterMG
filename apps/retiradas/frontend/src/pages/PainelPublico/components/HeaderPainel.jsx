@@ -23,6 +23,7 @@ const TAB_TITLES = {
 	retiradas: "Dashboard Retiradas",
 	agentes: "Dashboard Agentes Autorizados",
 	cidades: "Cancelamentos por Cidade",
+	upgrade: "Equipamentos após Upgrade",
 	relatorios: "Central de Relatórios",
 	mapa: "Dashboard Mapa de O.S",
 	match: "Dashboard Mapa de O.S",
@@ -133,6 +134,14 @@ export default function HeaderPainel({
 					>
 						<Building2 size={14} aria-hidden="true" />
 						Cidades
+					</button>
+					<button
+						type="button"
+						className={`painel-tab ${activeTab === "upgrade" ? "active" : ""}`}
+						onClick={() => window.location.assign(ROUTES.PAINEL_UPGRADE)}
+					>
+						<ClipboardList size={14} aria-hidden="true" />
+						Upgrades
 					</button>
 					<PwaInstallButton
 						labelMode="full"
