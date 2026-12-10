@@ -112,6 +112,7 @@ export default function AgendamentosV2Page() {
 	const [mineOnly, setMineOnly] = useState(false);
 	const [status, setStatus] = useState("");
 	const [technician, setTechnician] = useState("");
+	const [unassignedOnly, setUnassignedOnly] = useState(false);
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [page, setPage] = useState(1);
@@ -134,19 +135,19 @@ export default function AgendamentosV2Page() {
 	const [copiedDay, setCopiedDay] = useState(false);
 
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
-	useEffect(() => setPage(1), [period, status, technician, debouncedSearch]);
+	useEffect(() => setPage(1), [period, status, technician, unassignedOnly, debouncedSearch]);
 
 	const load = useCallback(async () => {
 		setLoading(true); setError("");
 		try {
 			const [list, totals, management, worker] = await Promise.all([
-				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", status, technician, search: debouncedSearch }),
+				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", unassigned: !mineOnly && unassignedOnly ? 1 : "", status, technician, search: debouncedSearch }),
 				buscarResumoAgendamentos({ mine: mineOnly }), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
 			]);
 			setData(list); setSummary(totals); setMetrics(management); setReconciliation(worker);
 		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar os agendamentos."); }
 		finally { setLoading(false); }
-	}, [page, period, mineOnly, status, technician, debouncedSearch]);
+	}, [page, period, mineOnly, unassignedOnly, status, technician, debouncedSearch]);
 
 	useEffect(() => { load(); }, [load]);
 	useEffect(() => {
@@ -234,7 +235,7 @@ export default function AgendamentosV2Page() {
 		</div>
 		<div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
 			<button type="button" onClick={() => { setMineOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${!mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
-			<button type="button" onClick={() => { setMineOnly(true); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
+			<button type="button" onClick={() => { setMineOnly(true); setUnassignedOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
 			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
 		</div>
 		{mineOnly && <div className="flex flex-col gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-950 sm:flex-row sm:items-center sm:justify-between">
@@ -255,10 +256,11 @@ export default function AgendamentosV2Page() {
 
 		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
 			<div className="flex flex-wrap gap-2">{quickFilters.map(([key,label]) => <button key={key} type="button" onClick={() => { setPeriod(key); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
-			<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]">
+			<div className={`mt-4 grid gap-3 ${mineOnly ? "md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]" : "md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(170px,1fr))]"}`}>
 				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" placeholder="Cliente, código, contrato, O.S., cidade, técnico..."/></label>
 				<select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item}>{item}</option>)}</select>
 				<select value={technician} onChange={(event) => setTechnician(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os técnicos</option>{technicians.map((item) => <option key={item}>{item}</option>)}</select>
+				{!mineOnly && <select value={unassignedOnly ? "unassigned" : ""} onChange={(event) => setUnassignedOnly(event.target.value === "unassigned")} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os responsáveis</option><option value="unassigned">Sem responsável</option></select>}
 			</div>
 		</div>
 

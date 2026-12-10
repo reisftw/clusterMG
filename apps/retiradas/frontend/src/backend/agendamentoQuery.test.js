@@ -56,3 +56,21 @@ it("combina minhas responsabilidades com recontatos e multas", async () => {
 	expect(sql).not.toContain("or responsavel_id is null");
 	expect(sql).toContain("status='Multa'");
 });
+
+it("filtra agendamentos sem responsável sem atribuí-los", async () => {
+	const query = vi.fn(async (sql) => {
+		if (String(sql).includes("distinct tecnico_nome")) return { rows: [] };
+		if (String(sql).includes("count(*)::int total")) return { rows: [{ total: 0 }] };
+		return { rows: [] };
+	});
+	mockModule(dbPath, { query });
+	mockModule(scopePath, { getUserRegional: vi.fn(() => "") });
+	const agendamentoQuery = require("./api/src/agendamentos/agendamentoQuery.js");
+
+	await agendamentoQuery.list({ period: "recontacts", unassigned: "1" }, { uid: "user-1" });
+	const sql = query.mock.calls.map(([statement]) => String(statement)).join("\n");
+
+	expect(sql).toContain("status='Aguardando recontato'");
+	expect(sql).toContain("responsavel_id is null");
+	expect(sql).not.toContain("responsavel_id = any(");
+});

@@ -35,6 +35,7 @@ async function list(query = {}, user = {}) {
 	if (regional) addFilter(where, params, "lower(regional)=lower(?)", regional);
 	if (query.status) addFilter(where, params, "status=?", query.status);
 	if (query.technician) addFilter(where, params, "tecnico_nome=?", query.technician);
+	if ([true, "1", "true"].includes(query.unassigned)) where.push("responsavel_id is null");
 	if (query.startDate) addFilter(where, params, "data>=?::date", query.startDate);
 	if (query.endDate) addFilter(where, params, "data<=?::date", query.endDate);
 	if (query.period === "today") where.push("data=current_date");
