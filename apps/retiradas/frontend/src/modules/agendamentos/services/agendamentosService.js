@@ -71,6 +71,14 @@ export const buscarMetricasAgendamentos = async () =>
 export const buscarHistoricoAgendamento = async (id) =>
 	(await requestVpsApi(`/agendamentos/${encodeURIComponent(id)}/historico`)).items || [];
 
+export const buscarHistoricoGeralAgendamentos = async (filters = {}) => {
+	const params = new URLSearchParams();
+	Object.entries(filters).forEach(([key, value]) => {
+		if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+	});
+	return requestVpsApi(`/agendamentos/historico-geral?${params.toString()}`);
+};
+
 const postAction = (id, action, body = {}) =>
 	requestVpsApi(`/agendamentos/${encodeURIComponent(id)}/${action}`, {
 		method: "POST",

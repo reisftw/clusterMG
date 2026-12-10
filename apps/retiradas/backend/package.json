@@ -13,6 +13,7 @@
 		"migrate:preflight": "node scripts/migration-preflight.js",
 		"migrate:validate-rollback": "node scripts/validate-migration-rollback.js",
 		"reconcile:agendamentos-mapa": "node scripts/reconcile-agendamentos-mapa.js",
+		"restore:agendamentos-multas": "node scripts/restore-deleted-appointments-as-fines.js",
 		"receipts:reissue": "node scripts/reissue-return-receipts.js",
 		"acerto:migrate-empresas": "node scripts/migrate-acerto-empresas-tecnicos.js",
 		"import:documents": "node scripts/import-documents-jsonl.js",

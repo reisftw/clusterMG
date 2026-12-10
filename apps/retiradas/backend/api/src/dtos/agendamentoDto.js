@@ -16,6 +16,7 @@ const STATUS_VALUES = [
 	"Aguardando recontato",
 	"Aguardando cliente",
 	"Cancelado",
+	"Multa",
 ];
 
 const TURNO_VALUES = ["Manha", "Tarde", "Noite", "Integral"];

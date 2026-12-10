@@ -460,6 +460,7 @@ function compactDiarioEntry(entry = {}) {
 		hourlyTotal: Number(entry.hourlyTotal || entry.deliveredTotal || 0),
 		deliveredTotal: Number(entry.deliveredTotal || entry.hourlyTotal || 0),
 		fines: Number(entry.fines || 0),
+		appointmentFines: Number(entry.appointmentFines || 0),
 		updatedAt: entry.updatedAt || null,
 	};
 }

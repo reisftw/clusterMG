@@ -1,6 +1,7 @@
 const db = require("../db");
 const documents = require("../documents");
 const { broadcastRealtime } = require("../realtime");
+const { getUserRegional } = require("../security/regionalScope");
 
 const RECONTACT_SETTINGS_PATH = "agendamento_configuracao/recontato";
 const DEFAULT_RECONTACT_MESSAGE = `Olá, {{primeiro_nome}}! Tudo bem? 😊
@@ -24,18 +25,20 @@ const STATUS = Object.freeze({
 	RECONTACT: "Aguardando recontato",
 	CUSTOMER: "Aguardando cliente",
 	CANCELLED: "Cancelado",
+	FINE: "Multa",
 });
 
-const TERMINAL = new Set([STATUS.DELIVERED, STATUS.COMPLETED, STATUS.CANCELLED]);
+const TERMINAL = new Set([STATUS.DELIVERED, STATUS.COMPLETED, STATUS.CANCELLED, STATUS.FINE]);
 const ALLOWED_TRANSITIONS = Object.freeze({
-	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED]),
-	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.RECONTACT, STATUS.CANCELLED]),
-	[STATUS.NOT_COLLECTED]: new Set([STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED]),
-	[STATUS.RECONTACT]: new Set([STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED]),
-	[STATUS.CUSTOMER]: new Set([STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED]),
+	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.NOT_COLLECTED]: new Set([STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.RECONTACT]: new Set([STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.CUSTOMER]: new Set([STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
 	[STATUS.DELIVERED]: new Set(),
 	[STATUS.COMPLETED]: new Set(),
 	[STATUS.CANCELLED]: new Set(),
+	[STATUS.FINE]: new Set(),
 });
 
 function actor(user = {}) {
@@ -160,12 +163,45 @@ async function addHistory(client, row, { event, from = row.status, to = row.stat
 	);
 }
 
+function localDateKey(value = new Date()) {
+	return new Intl.DateTimeFormat("en-CA", {
+		timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+	}).format(value);
+}
+
+async function registerDailyFine(row, user) {
+	const date = localDateKey();
+	const path = `acompanhamento_diario/${date}`;
+	const stored = (await documents.getDocument(path).catch(() => null))?.data || {};
+	const ids = new Set(Array.isArray(stored.appointmentFineIds) ? stored.appointmentFineIds.map(String) : []);
+	if (ids.has(String(row.id))) return;
+	ids.add(String(row.id));
+	const by = actor(user);
+	await documents.upsertDocument({
+		path,
+		collectionPath: "acompanhamento_diario",
+		documentId: date,
+		parentPath: null,
+		data: {
+			...stored,
+			date,
+			monthKey: stored.monthKey || date.slice(0, 7),
+			appointmentFineIds: [...ids],
+			appointmentFines: ids.size,
+			appointmentFinesUpdatedAt: new Date().toISOString(),
+			appointmentFinesUpdatedBy: by.name,
+		},
+	}, { audit: false, broadcast: false, normalized: false });
+	broadcastRealtime("diario", { action: "fine", collectionPath: "acompanhamento_diario", documentId: date });
+	broadcastRealtime("acompanhamento", { action: "fine", collectionPath: "acompanhamento_diario", documentId: date });
+}
+
 async function transition(id, { status, reason = "", source = "manual", data = {}, automatic = false }, user) {
-	return withLockedAppointment(id, async (client, row) => {
+	const result = await withLockedAppointment(id, async (client, row) => {
 		assertTransition(row.status, status);
 		const now = new Date().toISOString();
 		const recontact = status === STATUS.RECONTACT;
-		const completed = status === STATUS.COMPLETED || status === STATUS.DELIVERED;
+		const completed = status === STATUS.COMPLETED || status === STATUS.DELIVERED || status === STATUS.FINE;
 		const slaHours = Math.max(1, Number.parseInt(process.env.AGENDAMENTOS_RECONTACT_SLA_HOURS || "24", 10) || 24);
 		const result = await client.query(
 			`update agendamentos set status=$2, atualizado_em=now(), ultima_atividade_em=now(),
@@ -177,8 +213,10 @@ async function transition(id, { status, reason = "", source = "manual", data = {
 			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours],
 		);
 		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
-		return result.rows[0];
+		return { item: result.rows[0], becameFine: status === STATUS.FINE };
 	});
+	if (result.becameFine) await registerDailyFine(result.item, user);
+	return result.item;
 }
 
 async function claim(id, user) {
@@ -275,4 +313,50 @@ async function history(id) {
 	return result.rows;
 }
 
-module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, actor, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history };
+async function generalHistory({ page = 1, limit = 25, search = "" } = {}, user = {}) {
+	const safePage = Math.max(Number.parseInt(page, 10) || 1, 1);
+	const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 25, 1), 100);
+	const term = String(search || "").trim();
+	const params = [];
+	const conditions = [];
+	if (term) {
+		params.push(`%${term}%`);
+		conditions.push(`concat_ws(' ',cliente_nome,codigo_cliente,os,usuario_nome,evento,status_anterior,status_novo,motivo) ilike $${params.length}`);
+	}
+	const role = String(user.role || user.profile?.role || "").toLowerCase();
+	const regional = role === "supervisor" ? getUserRegional(user) : "";
+	if (regional) {
+		params.push(regional);
+		conditions.push(`lower(regional)=lower($${params.length})`);
+	}
+	const where = conditions.length ? `where ${conditions.join(" and ")}` : "";
+	params.push(safeLimit, (safePage - 1) * safeLimit);
+	const limitIndex = params.length - 1;
+	const offsetIndex = params.length;
+	const result = await db.query(
+		`with eventos as (
+			select h.id::text id,h.agendamento_id,a.cliente_nome,a.codigo_cliente,a.os,a.regional,
+			       h.evento,h.status_anterior,h.status_novo,h.usuario_id,h.usuario_nome,h.origem,h.motivo,h.dados,h.criado_em
+			  from agendamentos_historico h join agendamentos a on a.id=h.agendamento_id
+			union all
+			select l.id::text,coalesce(l.record_id,''),coalesce(l.before_data->>'cliente_nome',l.after_data->>'cliente_nome'),
+			       coalesce(l.before_data->>'codigo_cliente',l.after_data->>'codigo_cliente'),coalesce(l.before_data->>'os',l.after_data->>'os'),
+			       coalesce(l.before_data->>'regional',l.after_data->>'regional'),upper(l.action),
+			       l.before_data->>'status',l.after_data->>'status',l.user_id,coalesce(nullif(l.user_name,''),l.user_email),
+			       'auditoria',case when l.action='delete' then 'Agendamento excluído' when l.action='create' then 'Agendamento criado' else 'Agendamento editado' end,
+			       jsonb_build_object('changedFields',l.changed_fields),l.created_at
+			  from audit_logs l where l.module='agendamentos' and l.entity='agendamentos'
+		), filtrados as (select *,count(*) over()::int total_count from eventos ${where})
+		select * from filtrados order by criado_em desc,id desc limit $${limitIndex} offset $${offsetIndex}`,
+		params,
+	);
+	return {
+		items: result.rows.map(({ total_count: _total, ...row }) => row),
+		total: result.rows[0]?.total_count || 0,
+		page: safePage,
+		limit: safeLimit,
+		totalPages: Math.max(1, Math.ceil((result.rows[0]?.total_count || 0) / safeLimit)),
+	};
+}
+
+module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, actor, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history, generalHistory };

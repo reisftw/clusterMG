@@ -11,6 +11,7 @@ import { AGENDAMENTO_STATUS, STATUS_STYLES } from "../constants";
 import {
 	abrirWhatsappAgendamento, assumirTratativa, buscarAgendamentosDominio,
 	buscarAgendamentosPaginados, buscarHistoricoAgendamento,
+	buscarHistoricoGeralAgendamentos,
 	buscarMetricasAgendamentos, buscarResumoAgendamentos,
 	buscarStatusVerificacaoAgendamentos, executarVerificacaoAgendamentos,
 	executarVerificacaoAnualAgendamentos,
@@ -54,12 +55,14 @@ const calendarDays = (month) => {
 };
 
 const DAILY_STATUS_TRANSITIONS = {
-	"Aguardando dia": ["Enviado ao tecnico", "Concluido", "Aguardando recontato", "Cancelado"],
-	"Enviado ao tecnico": ["Concluido", "Entregue", "Nao recolhido", "Aguardando recontato", "Cancelado"],
-	"Nao recolhido": ["Concluido", "Aguardando recontato", "Cancelado"],
-	"Aguardando recontato": ["Aguardando cliente", "Aguardando dia", "Concluido", "Cancelado"],
-	"Aguardando cliente": ["Aguardando dia", "Aguardando recontato", "Cancelado"],
+	"Aguardando dia": ["Enviado ao tecnico", "Concluido", "Aguardando recontato", "Cancelado", "Multa"],
+	"Enviado ao tecnico": ["Concluido", "Entregue", "Nao recolhido", "Aguardando recontato", "Cancelado", "Multa"],
+	"Nao recolhido": ["Concluido", "Aguardando recontato", "Cancelado", "Multa"],
+	"Aguardando recontato": ["Aguardando cliente", "Aguardando dia", "Concluido", "Cancelado", "Multa"],
+	"Aguardando cliente": ["Aguardando dia", "Aguardando recontato", "Cancelado", "Multa"],
 };
+
+const TERMINAL_STATUS = new Set(["Entregue", "Concluido", "Cancelado", "Multa"]);
 
 function StatusBadge({ status }) {
 	return <span className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[status] || "border-gray-200 bg-gray-50 text-gray-600"}`}>{status || "Aguardando dia"}</span>;
@@ -122,6 +125,8 @@ export default function AgendamentosV2Page() {
 	const [modal, setModal] = useState(null);
 	const [action, setAction] = useState(null);
 	const [history, setHistory] = useState([]);
+	const [generalHistory, setGeneralHistory] = useState({ items: [], page: 1, totalPages: 1, total: 0 });
+	const [generalHistorySearch, setGeneralHistorySearch] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [reconciliation, setReconciliation] = useState(null);
 	const [recontactSettings, setRecontactSettings] = useState(null);
@@ -159,7 +164,7 @@ export default function AgendamentosV2Page() {
 		const key = item.data; if (!key) return result;
 		result[key] ||= { total: 0, completed: 0, recontacts: 0 };
 		result[key].total += 1;
-		if (["Entregue", "Concluido"].includes(item.status)) result[key].completed += 1;
+		if (["Entregue", "Concluido", "Multa"].includes(item.status)) result[key].completed += 1;
 		if (["Aguardando recontato", "Aguardando cliente"].includes(item.status)) result[key].recontacts += 1;
 		return result;
 	}, {}), [monthItems]);
@@ -174,6 +179,16 @@ export default function AgendamentosV2Page() {
 	async function showHistory(item) {
 		setAction({ type: "history", item });
 		try { setHistory(await buscarHistoricoAgendamento(item.id)); } catch { setHistory([]); }
+	}
+
+	async function showGeneralHistory(targetPage = 1) {
+		setSaving(true); setError("");
+		try {
+			const result = await buscarHistoricoGeralAgendamentos({ page: targetPage, limit: 25, search: generalHistorySearch.trim() });
+			setGeneralHistory(result);
+			setAction({ type: "generalHistory" });
+		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar o histórico geral."); }
+		finally { setSaving(false); }
 	}
 
 	async function openWhatsapp(item) {
@@ -216,9 +231,14 @@ export default function AgendamentosV2Page() {
 				{canManage && <button type="button" onClick={() => setModal({})} className="btn-primary inline-flex items-center gap-2"><Plus size={16}/>Novo agendamento</button>}
 			</div>
 		</div>
+		<div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+			<button type="button" onClick={() => { setPeriod("all"); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period !== "mine" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
+			<button type="button" onClick={() => { setPeriod("mine"); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === "mine" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
+			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
+		</div>
 
 		<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-			{cards.map(([label,value,tone,icon,target]) => <MetricCard key={label} label={label} value={value} tone={tone} icon={icon} selected={period === target} onClick={() => { if (target === "completed") { setPeriod("all"); setStatus("Concluido"); } else { setStatus(""); setPeriod(target); } }}/>) }
+			{cards.map(([label,value,tone,icon,target]) => <MetricCard key={label} label={label} value={value} tone={tone} icon={icon} selected={period === target} onClick={() => { setStatus(""); setPeriod(target); }}/>) }
 		</div>
 
 		<div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
@@ -258,6 +278,7 @@ export default function AgendamentosV2Page() {
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "contact", item })} className="rounded-lg border border-yellow-300 px-3 py-2 text-xs font-bold text-yellow-800">Confirmar contato</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}
 						{waitingCustomer && canManage && <button type="button" onClick={() => { if (window.confirm("Cancelar este agendamento?")) void runAction(() => transicionarAgendamento(item.id, { status: "Cancelado", reason: "Cancelado pelo BackOffice." })); }} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700">Cancelar</button>}
+						{canManage && !TERMINAL_STATUS.has(item.status) && <button type="button" onClick={() => { if (window.confirm("Encerrar este agendamento como multa? Ele sairá do recontato e não contará nas metas de entrega.")) void runAction(() => transicionarAgendamento(item.id, { status: "Multa", reason: "Tentativas encerradas com encaminhamento para multa." })); }} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700">Multa</button>}
 						<button type="button" onClick={() => showHistory(item)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><History size={14}/>Histórico</button>
 						{canManage && <button type="button" onClick={() => setModal(item)} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar</button>}
 						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) void runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
@@ -306,6 +327,11 @@ export default function AgendamentosV2Page() {
 			})}</div>
 		</Overlay>}
 		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{String(entry.evento || "Evento").replaceAll("_", " ")}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
+		{action?.type === "generalHistory" && <Overlay title="Histórico geral de movimentações" width="max-w-5xl" onClose={() => setAction(null)}>
+			<div className="mb-4 flex gap-2"><input value={generalHistorySearch} onChange={(event) => setGeneralHistorySearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void showGeneralHistory(1); }} className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm" placeholder="Buscar por cliente, código, O.S., pessoa ou evento..."/><button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">Buscar</button></div>
+			<div className="space-y-2">{generalHistory.items.map((entry) => <article key={`${entry.origem}-${entry.id}`} className="rounded-xl border p-3"><div className="flex flex-col justify-between gap-1 sm:flex-row"><p className="font-bold text-gray-900">{entry.cliente_nome || `Cliente ${entry.codigo_cliente || "-"}`} · O.S. {entry.os || "-"}</p><span className="text-xs text-gray-500">{formatDateTime(entry.criado_em)}</span></div><p className="mt-1 text-sm text-gray-700">{String(entry.evento || "Evento").replaceAll("_", " ")}{entry.status_anterior || entry.status_novo ? ` · ${entry.status_anterior || "-"} → ${entry.status_novo || "-"}` : ""}</p><p className="mt-1 text-xs text-gray-500">Movimentado por {entry.usuario_nome || "Sistema"}{entry.motivo ? ` · ${entry.motivo}` : ""}</p></article>)}{!generalHistory.items.length && <p className="py-8 text-center text-sm text-gray-500">Nenhuma movimentação encontrada.</p>}</div>
+			<div className="mt-4 flex items-center justify-between"><span className="text-xs text-gray-500">{generalHistory.total || 0} movimentação(ões)</span><div className="flex items-center gap-2"><button type="button" disabled={generalHistory.page <= 1 || saving} onClick={() => showGeneralHistory(generalHistory.page - 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronLeft size={16}/></button><b className="text-sm">{generalHistory.page} de {generalHistory.totalPages}</b><button type="button" disabled={generalHistory.page >= generalHistory.totalPages || saving} onClick={() => showGeneralHistory(generalHistory.page + 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronRight size={16}/></button></div></div>
+		</Overlay>}
 		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "reschedule" && <RescheduleModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => reagendarAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "notCollected" && <NotCollectedModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(motivo) => runAction(() => registrarNaoRecolhido({ agendamento: action.item, motivo }))}/>} 
