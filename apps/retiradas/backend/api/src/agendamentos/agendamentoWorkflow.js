@@ -199,6 +199,7 @@ async function registerDailyFine(row, user) {
 async function transition(id, { status, reason = "", source = "manual", data = {}, automatic = false }, user) {
 	const result = await withLockedAppointment(id, async (client, row) => {
 		assertTransition(row.status, status);
+		const by = actor(user);
 		const now = new Date().toISOString();
 		const recontact = status === STATUS.RECONTACT;
 		const completed = status === STATUS.COMPLETED || status === STATUS.DELIVERED || status === STATUS.FINE;
@@ -209,11 +210,11 @@ async function transition(id, { status, reason = "", source = "manual", data = {
 			 sla_limite_em=case when $3 then coalesce(sla_limite_em,now()+$7*interval '1 hour') when $4 then null else sla_limite_em end,
 			 conclusao_automatica=case when $4 then $5 else conclusao_automatica end,
 			 conclusao_evidencia=case when $4 then $6::jsonb else conclusao_evidencia end,
-			 responsavel_id=case when $2=$8 then null else responsavel_id end,
-			 responsavel_nome=case when $2=$8 then null else responsavel_nome end,
-			 assumido_em=case when $2=$8 then null else assumido_em end,
+			 responsavel_id=case when $2=$8 then coalesce(responsavel_id,$9) else responsavel_id end,
+			 responsavel_nome=case when $2=$8 then coalesce(responsavel_nome,$10) else responsavel_nome end,
+			 assumido_em=case when $2=$8 then coalesce(assumido_em,now()) else assumido_em end,
 			 lock_version=lock_version+1 where id=$1 returning *`,
-			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours, STATUS.FINE],
+			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours, STATUS.FINE, by.id, by.name],
 		);
 		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
 		return { item: result.rows[0], becameFine: status === STATUS.FINE };

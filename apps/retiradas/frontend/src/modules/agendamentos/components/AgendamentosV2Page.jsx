@@ -237,6 +237,10 @@ export default function AgendamentosV2Page() {
 			<button type="button" onClick={() => { setMineOnly(true); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
 			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
 		</div>
+		{mineOnly && <div className="flex flex-col gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-950 sm:flex-row sm:items-center sm:justify-between">
+			<div><p className="font-black">Minhas responsabilidades está ativo</p><p className="mt-1 text-sm">Você está vendo somente os agendamentos atribuídos ao seu nome. Clientes sem responsável continuam disponíveis em Todos os agendamentos.</p></div>
+			<button type="button" onClick={() => setMineOnly(false)} className="shrink-0 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white">Ver todos os agendamentos</button>
+		</div>}
 
 		<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
 			{cards.map(([label,value,tone,icon,target]) => <MetricCard key={label} label={label} value={value} tone={tone} icon={icon} selected={period === target} onClick={() => { setStatus(""); setPeriod(target); }}/>) }

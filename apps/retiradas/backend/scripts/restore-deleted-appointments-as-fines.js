@@ -14,7 +14,7 @@ async function main() {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Use --date no formato AAAA-MM-DD.");
 	const apply = process.argv.includes("--apply");
 	const result = await db.query(
-		`select distinct on (record_id) record_id,before_data,created_at,user_name,user_email
+		`select distinct on (record_id) record_id,before_data,created_at,user_id,user_name,user_email
 		   from audit_logs
 		  where module='agendamentos' and entity='agendamentos' and action='delete'
 		    and created_at >= ($1::date::timestamp at time zone 'America/Sao_Paulo')
@@ -41,7 +41,10 @@ async function main() {
 			reason: "Agendamento excluído recuperado administrativamente e encerrado como multa.",
 			source: "recuperacao_exclusoes",
 			data: { deletedAt: row.created_at, deletedBy: row.user_name || row.user_email || "" },
-		}, { uid: "system:restore-deleted-fines", nome: "Recuperação administrativa" });
+		}, {
+			uid: row.user_id || row.user_email || "system:restore-deleted-fines",
+			nome: row.user_name || row.user_email || "Recuperação administrativa",
+		});
 		summary.restored += 1;
 	}
 	console.log(JSON.stringify(summary, null, 2));
