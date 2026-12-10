@@ -2286,12 +2286,20 @@ async function listDistribution() {
 			   and o.status not in ('COMPLETED','CANCELLED','REFUSED','INVALID_PHONE','ALREADY_RETURNED','EQUIPMENT_UNAVAILABLE')
 			 group by o.cidade_normalizada,
 			          coalesce(nullif(${neighborhoodGroupExpression("o")}, ''), '__sem_bairro__')
+		), city_counts as materialized (
+			select cidade_normalizada,
+			       sum(opportunities)::int as opportunities,
+			       sum(pending)::int as pending
+			  from opportunity_counts
+			 group by cidade_normalizada
 		)
 		select k.technician_user_id, k.technician_name, k.cidade,
 		        count(distinct l.bairro_grupo)::int as neighborhoods,
 		        coalesce(sum(o.opportunities), 0)::int as opportunities,
 		        coalesce(sum(o.worked), 0)::int as worked,
-		        coalesce(sum(o.pending), 0)::int as pending
+		        coalesce(sum(o.pending), 0)::int as pending,
+		        coalesce(max(cc.opportunities), 0)::int as city_opportunities,
+		        coalesce(max(cc.pending), 0)::int as city_pending
 		   from distribution_keys k
 		   left join tentativas_neighborhood_claims l
 		     on l.cidade_normalizada = k.cidade_normalizada
@@ -2300,18 +2308,21 @@ async function listDistribution() {
 		   left join opportunity_counts o
 		     on o.cidade_normalizada = k.cidade_normalizada
 		    and o.bairro_grupo = l.bairro_grupo
+		   left join city_counts cc on cc.cidade_normalizada = k.cidade_normalizada
 		  group by k.technician_user_id, k.technician_name, k.cidade
 		  order by k.technician_name, k.cidade
 		  limit 500`,
 		[VALID_PHONE_DIGITS_REGEX],
 	);
 	return {
-		items: result.rows.map((row) => ({
+		items: result.rows.map(({ city_opportunities, city_pending, ...row }) => ({
 			...row,
 			neighborhoods: Number(row.neighborhoods || 0),
 			opportunities: Number(row.opportunities || 0),
 			worked: Number(row.worked || 0),
 			pending: Number(row.pending || 0),
+			cityOpportunities: Number(city_opportunities || 0),
+			cityPending: Number(city_pending || 0),
 			coverage: percent(row.worked, row.opportunities),
 		})),
 	};

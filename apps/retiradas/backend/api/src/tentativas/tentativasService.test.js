@@ -105,6 +105,8 @@ test("pre-agrega oportunidades antes de cruzar a distribuicao por bairro", async
 				opportunities: 20,
 				worked: 5,
 				pending: 15,
+				city_opportunities: 20,
+				city_pending: 15,
 			}],
 		};
 	};
@@ -118,6 +120,8 @@ test("pre-agrega oportunidades antes de cruzar a distribuicao por bairro", async
 		opportunities: 20,
 		worked: 5,
 		pending: 15,
+		cityOpportunities: 20,
+		cityPending: 15,
 		coverage: 25,
 	});
 });

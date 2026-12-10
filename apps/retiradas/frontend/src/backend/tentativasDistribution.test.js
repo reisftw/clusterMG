@@ -96,6 +96,8 @@ describe("tentativas - distribuicao por tecnico", () => {
 					opportunities: "0",
 					worked: "0",
 					pending: "0",
+					city_opportunities: "55",
+					city_pending: "55",
 				},
 			],
 		}));
@@ -111,6 +113,8 @@ describe("tentativas - distribuicao por tecnico", () => {
 				cidade: "Patrocínio",
 				opportunities: 0,
 				coverage: 0,
+				cityOpportunities: 55,
+				cityPending: 55,
 			}),
 		]);
 	});

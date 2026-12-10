@@ -1094,7 +1094,8 @@ function DistributionTab() {
 	const [targetTechnicianId, setTargetTechnicianId] = useState("");
 	const [transferring, setTransferring] = useState(false);
 	const [resolvingRequestId, setResolvingRequestId] = useState("");
-	const [form, setForm] = useState({ userId: "", userEmail: "", userName: "", cidade: "", permanent: true });
+	const [form, setForm] = useState({ userId: "", userEmail: "", userName: "", cidades: [], permanent: true });
+	const [savingCities, setSavingCities] = useState(false);
 	const load = async () => {
 		const [distribution, cityLinks, requests] = await Promise.all([
 			buscarDistribuicaoTentativas(),
@@ -1133,10 +1134,19 @@ function DistributionTab() {
 	}, []);
 	const saveCity = async () => {
 		setMessage("");
-		const saved = await salvarCidadeTecnicoTentativas(form);
-		setForm({ userId: "", userEmail: "", userName: "", cidade: "", permanent: true });
-		await load();
-		setMessage(`Cidade associada com sucesso. O técnico já pode escolher entre ${formatNumber(saved?.distribution?.neighborhoods || 0)} bairro(s) disponíveis.`);
+		setDistributionError("");
+		setSavingCities(true);
+		try {
+			await Promise.all(form.cidades.map((cidade) => salvarCidadeTecnicoTentativas({ ...form, cidade })));
+			const total = form.cidades.length;
+			setForm({ userId: "", userEmail: "", userName: "", cidades: [], permanent: true });
+			await load();
+			setMessage(`${formatNumber(total)} cidade(s) associada(s) com sucesso. O técnico já pode escolher os bairros disponíveis.`);
+		} catch (error) {
+			setDistributionError(error?.message || "Não foi possível associar as cidades.");
+		} finally {
+			setSavingCities(false);
+		}
 	};
 	const loadNeighborhoods = useCallback(async (cidade) => {
 		setNeighborhoodCity(cidade);
@@ -1236,17 +1246,19 @@ function DistributionTab() {
 						<p className="text-sm font-semibold text-slate-500">A associação libera a cidade; cada técnico escolhe os bairros em que atuará.</p>
 					</div>
 					<div className="mt-4 grid gap-3 md:grid-cols-2">
-						{items.map((item) => (
+						{items.map((item) => {
+							const awaitingNeighborhood = Number(item.neighborhoods || 0) === 0;
+							return (
 							<div key={`${item.technician_user_id}-${item.cidade}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
 								<strong className="block text-slate-950">{item.technician_name || "Sem técnico"}</strong>
 								<p className="mt-1 text-sm font-bold text-slate-500">{item.cidade} · {formatNumber(item.neighborhoods || 0)} bairro(s)</p>
 								<div className="mt-3 grid grid-cols-3 gap-2 text-center">
-									<div className="rounded-xl bg-white p-2"><strong>{formatNumber(item.opportunities)}</strong><span className="block text-[11px] font-bold text-slate-500">Oportun.</span></div>
-									<div className="rounded-xl bg-white p-2"><strong>{formatNumber(item.pending)}</strong><span className="block text-[11px] font-bold text-slate-500">Pendentes</span></div>
-									<div className="rounded-xl bg-white p-2"><strong>{item.coverage}%</strong><span className="block text-[11px] font-bold text-slate-500">Cobertura</span></div>
+									<div className="rounded-xl bg-white p-2"><strong>{formatNumber(awaitingNeighborhood ? item.cityOpportunities : item.opportunities)}</strong><span className="block text-[11px] font-bold text-slate-500">{awaitingNeighborhood ? "Disponíveis" : "Oportun."}</span></div>
+									<div className="rounded-xl bg-white p-2"><strong>{formatNumber(awaitingNeighborhood ? item.cityPending : item.pending)}</strong><span className="block text-[11px] font-bold text-slate-500">{awaitingNeighborhood ? "Na cidade" : "Pendentes"}</span></div>
+									<div className="rounded-xl bg-white p-2"><strong>{awaitingNeighborhood ? "-" : `${item.coverage}%`}</strong><span className="block text-[11px] font-bold text-slate-500">{awaitingNeighborhood ? "Escolher bairro" : "Cobertura"}</span></div>
 								</div>
 							</div>
-						))}
+						);})}
 						{!items.length ? (
 							<div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center font-bold text-slate-500">
 								Nenhuma distribuição ativa.
@@ -1268,11 +1280,12 @@ function DistributionTab() {
 							/>
 							<CityDropdown
 								cities={availableCities}
-								value={form.cidade}
-								onChange={(cidade) => setForm((current) => ({ ...current, cidade }))}
-								label="Cidade atendida"
-								helper="Ao salvar, o técnico poderá escolher os bairros disponíveis nessa cidade."
+								value=""
+								onChange={(cidade) => setForm((current) => ({ ...current, cidades: current.cidades.includes(cidade) ? current.cidades : [...current.cidades, cidade] }))}
+								label="Adicionar cidades atendidas"
+								helper="Selecione uma cidade por vez; todas serão vinculadas juntas ao salvar."
 							/>
+							{form.cidades.length ? <div className="flex flex-wrap gap-2">{form.cidades.map((cidade) => <button key={cidade} type="button" onClick={() => setForm((current) => ({ ...current, cidades: current.cidades.filter((item) => item !== cidade) }))} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-2 text-sm font-black text-blue-800">{cidade}<X className="h-4 w-4"/></button>)}</div> : null}
 							<label className="flex items-center gap-2 rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600">
 								<input
 									type="checkbox"
@@ -1284,10 +1297,10 @@ function DistributionTab() {
 							<button
 								type="button"
 								onClick={saveCity}
-								disabled={!form.userId || !form.cidade}
+								disabled={!form.userId || !form.cidades.length || savingCities}
 								className="rounded-2xl bg-blue-600 p-3 font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								Salvar associação
+								{savingCities ? "Salvando..." : `Salvar ${form.cidades.length || ""} associação(ões)`}
 							</button>
 						</div>
 					</section>
