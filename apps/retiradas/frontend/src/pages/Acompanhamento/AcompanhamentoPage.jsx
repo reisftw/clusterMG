@@ -44,7 +44,7 @@ import {
 import { invalidateCache } from "../../services/dataCache";
 import { invalidateInternalStaticDataCache } from "../../services/internalStaticDataService";
 import { subscribeRealtimeTopics } from "../../services/realtimeEvents";
-import { getVpsDocument } from "../../services/vpsApiClient";
+import { getVpsDocument, requestVpsApi } from "../../services/vpsApiClient";
 import { obterIndiceMes, obterMesAtual } from "../../utils/mes";
 import {
 	buildMetaDiariaSchedule,
@@ -951,6 +951,26 @@ function PatrimonioShowcaseModal({ data, onClose }) {
 			</section>
 		</div>
 	);
+}
+
+function mergePatrimonioDashboardMetrics(analytics, dashboard) {
+	const recovered = dashboard?.operationalMetrics?.recoveredThisMonth;
+	if (!recovered) return analytics;
+	return {
+		...analytics,
+		recovery: {
+			...(analytics?.recovery || {}),
+			periods: {
+				...(analytics?.recovery?.periods || {}),
+				month: {
+					...(analytics?.recovery?.periods?.month || {}),
+					value: Number(recovered.value || 0),
+					quantity: Number(recovered.total || 0),
+					updatedAt: recovered.updatedAt || dashboard.generatedAt || null,
+				},
+			},
+		},
+	};
 }
 
 function RealtimeUpdateModal({ notice }) {
@@ -3185,10 +3205,19 @@ export default function AcompanhamentoPage() {
 	}, [operationalSummary]);
 	useEffect(() => {
 		let active = true;
-		const load = () => buscarAnalyticsPatrimonial().then((result) => { if (active) setPatrimonioData(result); }).catch(() => {});
+		const load = async () => {
+			try {
+				const [analytics, dashboard] = await Promise.all([
+					buscarAnalyticsPatrimonial(),
+					requestVpsApi("/dashboard/resumo"),
+				]);
+				if (active) setPatrimonioData(mergePatrimonioDashboardMetrics(analytics, dashboard));
+			} catch { /* Mantém o último resumo válido em caso de indisponibilidade temporária. */ }
+		};
 		void load();
 		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], load, { debounceMs: 800 });
-		return () => { active = false; unsubscribe?.(); };
+		const timer = window.setInterval(load, BACKGROUND_REFRESH_INTERVAL_MS);
+		return () => { active = false; window.clearInterval(timer); unsubscribe?.(); };
 	}, []);
 	useEffect(() => {
 		diarioBoardDataRef.current = diarioBoardData;

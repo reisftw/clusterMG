@@ -49,7 +49,8 @@ async function list(query = {}, user = {}) {
 		if (!identities.length) where.push("false");
 		else {
 			params.push(identities);
-			where.push(`responsavel_id = any($${params.length}::text[])`);
+			const mine = `responsavel_id = any($${params.length}::text[])`;
+			where.push(query.period === "recontacts" ? `(${mine} or responsavel_id is null)` : mine);
 		}
 	}
 	if (query.search) {
@@ -110,7 +111,17 @@ async function summary(user = {}, query = {}) {
 		 from agendamentos ${where}`,
 		params,
 	);
-	return result.rows[0] || {};
+	const values = result.rows[0] || {};
+	if (wantsMine(query)) {
+		const unassignedParams = regional ? [regional] : [];
+		const unassignedWhere = regional ? "and lower(regional)=lower($1)" : "";
+		const unassigned = await db.query(
+			`select count(*)::int total from agendamentos where status='Aguardando recontato' and responsavel_id is null ${unassignedWhere}`,
+			unassignedParams,
+		);
+		values.recontatos = Number(values.recontatos || 0) + Number(unassigned.rows[0]?.total || 0);
+	}
+	return values;
 }
 
 async function metrics(user = {}) {
