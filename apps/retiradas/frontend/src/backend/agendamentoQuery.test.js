@@ -36,3 +36,22 @@ it("separa pendentes das filas de recontato", async () => {
 	expect(sql).not.toContain("status not in ('Entregue','Concluido','Cancelado')");
 	expect(summary).toMatchObject({ pendentes: 24, recontatos: 112 });
 });
+
+it("combina minhas responsabilidades com recontatos e multas", async () => {
+	const query = vi.fn(async (sql) => {
+		if (String(sql).includes("distinct tecnico_nome")) return { rows: [] };
+		if (String(sql).includes("count(*)::int total")) return { rows: [{ total: 0 }] };
+		return { rows: [] };
+	});
+	mockModule(dbPath, { query });
+	mockModule(scopePath, { getUserRegional: vi.fn(() => "") });
+	const agendamentoQuery = require("./api/src/agendamentos/agendamentoQuery.js");
+
+	await agendamentoQuery.list({ period: "recontacts", mine: "1" }, { uid: "user-1", email: "user@sempre.net.br" });
+	await agendamentoQuery.list({ period: "fines" }, { uid: "user-1" });
+	const sql = query.mock.calls.map(([statement]) => String(statement)).join("\n");
+
+	expect(sql).toContain("status='Aguardando recontato'");
+	expect(sql).toContain("responsavel_id = any(");
+	expect(sql).toContain("status='Multa'");
+});

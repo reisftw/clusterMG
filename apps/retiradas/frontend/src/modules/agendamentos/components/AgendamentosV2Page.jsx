@@ -109,6 +109,7 @@ export default function AgendamentosV2Page() {
 	const { currentUser } = useAuthContext();
 	const canManage = hasPermission(currentUser, "manage_agendamentos");
 	const [period, setPeriod] = useState("today");
+	const [mineOnly, setMineOnly] = useState(false);
 	const [status, setStatus] = useState("");
 	const [technician, setTechnician] = useState("");
 	const [search, setSearch] = useState("");
@@ -139,13 +140,13 @@ export default function AgendamentosV2Page() {
 		setLoading(true); setError("");
 		try {
 			const [list, totals, management, worker] = await Promise.all([
-				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, status, technician, search: debouncedSearch }),
-				buscarResumoAgendamentos(), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
+				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", status, technician, search: debouncedSearch }),
+				buscarResumoAgendamentos({ mine: mineOnly }), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
 			]);
 			setData(list); setSummary(totals); setMetrics(management); setReconciliation(worker);
 		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar os agendamentos."); }
 		finally { setLoading(false); }
-	}, [page, period, status, technician, debouncedSearch]);
+	}, [page, period, mineOnly, status, technician, debouncedSearch]);
 
 	useEffect(() => { load(); }, [load]);
 	useEffect(() => {
@@ -212,14 +213,14 @@ export default function AgendamentosV2Page() {
 
 	const quickFilters = [
 		["today", "Hoje"], ["upcoming", "Próximos"], ["all", "Todos"],
-		["recontacts", "Recontatos"], ["waiting_customer", "Aguardando cliente"],
+		["recontacts", "Recontatos"], ["waiting_customer", "Aguardando cliente"], ["fines", "Multas"],
 	];
 	const cards = [
 		["Hoje", summary.hoje, "blue", CalendarClock, "today"],
 		["Pendentes", summary.pendentes, "amber", Clock, "pending"],
 		["Recontatos", summary.recontatos, "orange", Phone, "recontacts"],
 		["Aguardando cliente", summary.aguardando_cliente, "yellow", MessageCircle, "waiting_customer"],
-		["Concluídos", summary.concluidos, "green", CheckCircle2, "completed"],
+		["Concluídos", Number(summary.concluidos_sem_multa || 0) + Number(summary.multas || 0), "green", CheckCircle2, "completed"],
 	];
 
 	return <div className="space-y-5">
@@ -232,8 +233,8 @@ export default function AgendamentosV2Page() {
 			</div>
 		</div>
 		<div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
-			<button type="button" onClick={() => { setPeriod("all"); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period !== "mine" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
-			<button type="button" onClick={() => { setPeriod("mine"); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === "mine" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
+			<button type="button" onClick={() => { setMineOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${!mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
+			<button type="button" onClick={() => { setMineOnly(true); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
 			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
 		</div>
 
@@ -272,8 +273,8 @@ export default function AgendamentosV2Page() {
 					<div className="mt-4 flex flex-wrap gap-2">
 						{sent && canManage && <button type="button" onClick={() => runAction(() => registrarRecolhido({ agendamento: item }))} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
 						{sent && canManage && <button type="button" onClick={() => setAction({ type: "notCollected", item })} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}
-						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => runAction(() => assumirTratativa(item.id))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserCheck size={14}/>Assumir</button>}
-						{(recontact || waitingCustomer) && canManage && item.responsavel_id && <button type="button" onClick={() => runAction(() => liberarTratativa(item.id, {}))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserMinus size={14}/>Liberar</button>}
+						{(recontact || waitingCustomer) && canManage && !item.responsavel_id && <button type="button" onClick={() => runAction(() => assumirTratativa(item.id))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserCheck size={14}/>Assumir</button>}
+						{(recontact || waitingCustomer) && canManage && item.responsavel_id && <button type="button" onClick={() => runAction(() => liberarTratativa(item.id, { targetId: "", targetName: "" }))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserMinus size={14}/>Liberar</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => openWhatsapp(item)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><MessageCircle size={14}/>WhatsApp</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "contact", item })} className="rounded-lg border border-yellow-300 px-3 py-2 text-xs font-bold text-yellow-800">Confirmar contato</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}

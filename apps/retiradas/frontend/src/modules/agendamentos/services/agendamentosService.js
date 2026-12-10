@@ -62,8 +62,8 @@ export const buscarAgendamentosPaginados = async (filters = {}) => {
 	return requestVpsApi(`/agendamentos?${params.toString()}`);
 };
 
-export const buscarResumoAgendamentos = async () =>
-	(await requestVpsApi("/agendamentos/resumo")).summary || {};
+export const buscarResumoAgendamentos = async ({ mine = false } = {}) =>
+	(await requestVpsApi(`/agendamentos/resumo${mine ? "?mine=1" : ""}`)).summary || {};
 
 export const buscarMetricasAgendamentos = async () =>
 	(await requestVpsApi("/agendamentos/metricas")).metrics || {};

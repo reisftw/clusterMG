@@ -209,8 +209,11 @@ async function transition(id, { status, reason = "", source = "manual", data = {
 			 sla_limite_em=case when $3 then coalesce(sla_limite_em,now()+$7*interval '1 hour') when $4 then null else sla_limite_em end,
 			 conclusao_automatica=case when $4 then $5 else conclusao_automatica end,
 			 conclusao_evidencia=case when $4 then $6::jsonb else conclusao_evidencia end,
+			 responsavel_id=case when $2=$8 then null else responsavel_id end,
+			 responsavel_nome=case when $2=$8 then null else responsavel_nome end,
+			 assumido_em=case when $2=$8 then null else assumido_em end,
 			 lock_version=lock_version+1 where id=$1 returning *`,
-			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours],
+			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours, STATUS.FINE],
 		);
 		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
 		return { item: result.rows[0], becameFine: status === STATUS.FINE };
@@ -237,11 +240,17 @@ async function claim(id, user) {
 
 async function release(id, user, { targetId = "", targetName = "" } = {}) {
 	return withLockedAppointment(id, async (client, row) => {
-		const result = await client.query(
-			`update agendamentos set responsavel_id=nullif($2,''),responsavel_nome=nullif($3,''),assumido_em=case when $2='' then null else now() end,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
-			[row.id, targetId, targetName],
-		);
-		await addHistory(client, row, { event: targetId ? "TRATATIVA_TRANSFERIDA" : "TRATATIVA_LIBERADA", user, data: { targetId, targetName } });
+		const transfer = Boolean(String(targetId || "").trim());
+		const result = transfer
+			? await client.query(
+				`update agendamentos set responsavel_id=$2,responsavel_nome=nullif($3,''),assumido_em=now(),ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+				[row.id, String(targetId).trim(), String(targetName || "").trim()],
+			)
+			: await client.query(
+				`update agendamentos set responsavel_id=null,responsavel_nome=null,assumido_em=null,ultima_atividade_em=now(),lock_version=lock_version+1 where id=$1 returning *`,
+				[row.id],
+			);
+		await addHistory(client, row, { event: transfer ? "TRATATIVA_TRANSFERIDA" : "TRATATIVA_LIBERADA", user, data: { targetId, targetName } });
 		return result.rows[0];
 	});
 }

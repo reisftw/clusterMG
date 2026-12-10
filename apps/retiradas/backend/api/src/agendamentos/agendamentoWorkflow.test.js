@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 process.env.PGPASSWORD ||= "test";
 const db = require("../db");
+const documents = require("../documents");
 const workflow = require("./agendamentoWorkflow");
 
 test("valida transicoes operacionais", () => {
@@ -97,5 +98,67 @@ test("transicao por id legado atualiza o id interno do agendamento", async () =>
 		assert.equal(item.status, "Enviado ao tecnico");
 	} finally {
 		db.connect = originalConnect;
+	}
+});
+
+test("liberar tratativa remove toda a responsabilidade", async () => {
+	const originalConnect = db.connect;
+	const queries = [];
+	db.connect = async () => ({
+		query: async (sql, params = []) => {
+			queries.push({ sql: String(sql), params });
+			if (String(sql).includes("select * from agendamentos")) {
+				return { rows: [{ id: "appointment-1", status: "Aguardando recontato", responsavel_id: "user-1" }] };
+			}
+			if (String(sql).includes("update agendamentos set responsavel_id=null")) {
+				return { rows: [{ id: "appointment-1", responsavel_id: null, responsavel_nome: null, assumido_em: null }] };
+			}
+			return { rows: [] };
+		},
+		release: () => {},
+	});
+
+	try {
+		const item = await workflow.release("appointment-1", { uid: "admin" }, {});
+		const update = queries.find(({ sql }) => sql.includes("update agendamentos set responsavel_id=null"));
+		assert.ok(update);
+		assert.deepEqual(update.params, ["appointment-1"]);
+		assert.equal(item.responsavel_id, null);
+	} finally {
+		db.connect = originalConnect;
+	}
+});
+
+test("multa encerra e remove o responsavel", async () => {
+	const originalConnect = db.connect;
+	const originalGetDocument = documents.getDocument;
+	const originalUpsertDocument = documents.upsertDocument;
+	const queries = [];
+	db.connect = async () => ({
+		query: async (sql, params = []) => {
+			queries.push({ sql: String(sql), params });
+			if (String(sql).includes("select * from agendamentos")) {
+				return { rows: [{ id: "appointment-2", status: "Aguardando recontato", responsavel_id: "user-1" }] };
+			}
+			if (String(sql).includes("update agendamentos set status")) {
+				return { rows: [{ id: "appointment-2", status: "Multa", responsavel_id: null }] };
+			}
+			return { rows: [] };
+		},
+		release: () => {},
+	});
+	documents.getDocument = async () => null;
+	documents.upsertDocument = async () => ({});
+
+	try {
+		const item = await workflow.transition("appointment-2", { status: "Multa" }, { uid: "admin" });
+		const update = queries.find(({ sql }) => sql.includes("update agendamentos set status"));
+		assert.match(update.sql, /responsavel_id=case when \$2=\$8 then null/);
+		assert.equal(update.params[7], "Multa");
+		assert.equal(item.responsavel_id, null);
+	} finally {
+		db.connect = originalConnect;
+		documents.getDocument = originalGetDocument;
+		documents.upsertDocument = originalUpsertDocument;
 	}
 });

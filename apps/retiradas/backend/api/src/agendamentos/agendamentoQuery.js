@@ -18,6 +18,14 @@ function addFilter(where, params, sql, value) {
 	where.push(sql.replace("?", `$${params.length}`));
 }
 
+function userIdentities(user = {}) {
+	return [...new Set([user.uid, user.id, user.userId, user.email].map((value) => String(value || "").trim()).filter(Boolean))];
+}
+
+function wantsMine(query = {}) {
+	return query.period === "mine" || [true, "1", "true"].includes(query.mine);
+}
+
 async function list(query = {}, user = {}) {
 	const page = int(query.page, 1, 100000);
 	const limit = int(query.limit, 25, 100);
@@ -34,9 +42,10 @@ async function list(query = {}, user = {}) {
 	if (query.period === "pending") where.push(PENDING_STATUS_SQL);
 	if (query.period === "recontacts") where.push("status='Aguardando recontato'");
 	if (query.period === "waiting_customer") where.push("status='Aguardando cliente'");
+	if (query.period === "fines") where.push("status='Multa'");
 	if (query.period === "completed") where.push("status in ('Entregue','Concluido','Multa')");
-	if (query.period === "mine") {
-		const identities = [...new Set([user.uid, user.id, user.userId, user.email].map((value) => String(value || "").trim()).filter(Boolean))];
+	if (wantsMine(query)) {
+		const identities = userIdentities(user);
 		if (!identities.length) where.push("false");
 		else {
 			params.push(identities);
@@ -74,16 +83,27 @@ async function list(query = {}, user = {}) {
 	};
 }
 
-async function summary(user = {}) {
+async function summary(user = {}, query = {}) {
 	const regional = scopedRegional(user);
-	const params = regional ? [regional] : [];
-	const where = regional ? "where lower(regional)=lower($1)" : "";
+	const params = [];
+	const conditions = [];
+	if (regional) addFilter(conditions, params, "lower(regional)=lower(?)", regional);
+	if (wantsMine(query)) {
+		const identities = userIdentities(user);
+		if (!identities.length) conditions.push("false");
+		else {
+			params.push(identities);
+			conditions.push(`responsavel_id = any($${params.length}::text[])`);
+		}
+	}
+	const where = conditions.length ? `where ${conditions.join(" and ")}` : "";
 	const result = await db.query(
 		`select
 		 count(*) filter (where data=current_date)::int hoje,
 		 count(*) filter (where ${PENDING_STATUS_SQL})::int pendentes,
 		 count(*) filter (where status='Aguardando recontato')::int recontatos,
 		 count(*) filter (where status='Aguardando cliente')::int aguardando_cliente,
+		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos_sem_multa,
 		 count(*) filter (where status in ('Entregue','Concluido','Multa'))::int concluidos,
 		 count(*) filter (where status='Multa')::int multas,
 		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int sla_excedido

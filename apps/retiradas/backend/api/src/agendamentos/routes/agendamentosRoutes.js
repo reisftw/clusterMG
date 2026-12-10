@@ -152,7 +152,7 @@ function createAgendamentosRouter({
 	});
 
 	router.get("/resumo", requireView, async (req, res, next) => {
-		try { res.json({ summary: await getQueryService().summary(req.user) }); } catch (error) { next(error); }
+		try { res.json({ summary: await getQueryService().summary(req.user, req.query) }); } catch (error) { next(error); }
 	});
 
 	router.get("/metricas", requireView, async (req, res, next) => {
