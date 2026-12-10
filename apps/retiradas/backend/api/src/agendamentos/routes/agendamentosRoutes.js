@@ -159,6 +159,10 @@ function createAgendamentosRouter({
 		try { res.json({ metrics: await getQueryService().metrics(req.user) }); } catch (error) { next(error); }
 	});
 
+	router.get("/historico-geral", requireView, async (req, res, next) => {
+		try { res.json(await getWorkflowService().generalHistory(req.query, req.user)); } catch (error) { next(error); }
+	});
+
 	router.get("/configuracao/recontato", requireView, async (_req, res, next) => {
 		try { res.json(await getWorkflowService().getRecontactSettings()); } catch (error) { next(error); }
 	});

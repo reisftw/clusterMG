@@ -115,7 +115,7 @@ export function normalizeDiarioEntry(entry = {}) {
 		deliveredTotal: hourlyTotal,
 		hourlyTotal,
 		afterHoursTotal: horarios[DIARIO_AFTER_HOURS_HORARIO] || 0,
-		fines: toNumber(entry.fines),
+		fines: toNumber(entry.fines) + toNumber(entry.appointmentFines),
 		notes: String(entry.notes || "").trim(),
 	};
 }

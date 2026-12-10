@@ -34,6 +34,15 @@ async function list(query = {}, user = {}) {
 	if (query.period === "pending") where.push(PENDING_STATUS_SQL);
 	if (query.period === "recontacts") where.push("status='Aguardando recontato'");
 	if (query.period === "waiting_customer") where.push("status='Aguardando cliente'");
+	if (query.period === "completed") where.push("status in ('Entregue','Concluido','Multa')");
+	if (query.period === "mine") {
+		const identities = [...new Set([user.uid, user.id, user.userId, user.email].map((value) => String(value || "").trim()).filter(Boolean))];
+		if (!identities.length) where.push("false");
+		else {
+			params.push(identities);
+			where.push(`responsavel_id = any($${params.length}::text[])`);
+		}
+	}
 	if (query.search) {
 		addFilter(where, params, `concat_ws(' ',cliente_nome,codigo_cliente,contrato,os,tecnico_nome,cidade,observacao,responsavel_nome) ilike '%'||?||'%'`, query.search.trim());
 	}
@@ -75,7 +84,8 @@ async function summary(user = {}) {
 		 count(*) filter (where ${PENDING_STATUS_SQL})::int pendentes,
 		 count(*) filter (where status='Aguardando recontato')::int recontatos,
 		 count(*) filter (where status='Aguardando cliente')::int aguardando_cliente,
-		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos,
+		 count(*) filter (where status in ('Entregue','Concluido','Multa'))::int concluidos,
+		 count(*) filter (where status='Multa')::int multas,
 		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int sla_excedido
 		 from agendamentos ${where}`,
 		params,
@@ -93,7 +103,8 @@ async function metrics(user = {}) {
 		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int fora_sla,
 		 round(avg(extract(epoch from (coalesce(ultimo_contato_em,now())-recontato_em))/3600) filter (where recontato_em is not null),1) tempo_medio_recontato_horas,
 		 count(*) filter (where reagendamento_numero>0)::int reagendados,
-		 count(*) filter (where status in ('Entregue','Concluido'))::int concluidos,
+		 count(*) filter (where status in ('Entregue','Concluido','Multa'))::int concluidos,
+		 count(*) filter (where status='Multa')::int multas,
 		 count(*) filter (where status='Nao recolhido' or tentativa_retirada>1)::int tentativas_adicionais
 		 from agendamentos ${where}`,
 		params,

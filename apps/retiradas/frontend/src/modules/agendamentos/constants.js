@@ -7,6 +7,7 @@
 	"Aguardando recontato",
 	"Aguardando cliente",
 	"Cancelado",
+	"Multa",
 ];
 
 export const AGENDAMENTO_TURNOS = ["Manha", "Tarde", "Noite", "Integral"];
@@ -20,4 +21,5 @@ export const STATUS_STYLES = {
 	"Aguardando recontato": "bg-orange-50 text-orange-700 border-orange-300",
 	"Aguardando cliente": "bg-yellow-50 text-yellow-800 border-yellow-300",
 	Cancelado: "bg-red-50 text-red-700 border-red-200",
+	Multa: "bg-violet-50 text-violet-700 border-violet-200",
 };

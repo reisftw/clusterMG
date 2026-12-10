@@ -13,7 +13,10 @@ test("valida transicoes operacionais", () => {
 	assert.doesNotThrow(() => workflow.assertTransition("Nao recolhido", "Concluido"));
 	assert.doesNotThrow(() => workflow.assertTransition("Aguardando recontato", "Aguardando cliente"));
 	assert.doesNotThrow(() => workflow.assertTransition("Aguardando cliente", "Aguardando dia"));
+	assert.doesNotThrow(() => workflow.assertTransition("Aguardando recontato", "Multa"));
+	assert.doesNotThrow(() => workflow.assertTransition("Enviado ao tecnico", "Multa"));
 	assert.throws(() => workflow.assertTransition("Concluido", "Aguardando dia"), /Transição inválida/);
+	assert.throws(() => workflow.assertTransition("Multa", "Aguardando dia"), /Transição inválida/);
 });
 
 test("normaliza somente telefones brasileiros validos", () => {
