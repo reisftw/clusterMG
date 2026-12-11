@@ -79,10 +79,19 @@ function normalizeRegionalDocument(regional, cidades = [], responsaveis = []) {
 		supervisor: sourcePayload.supervisor || { nome: "", email: "", telefone: "" },
 		backoffice: sourcePayload.backoffice || { nome: "", email: "", telefone: "" },
 		backoffices: [],
-		gruposOperacionais: { ...(sourcePayload.gruposOperacionais || {}) },
+		gruposOperacionais: {},
 	};
 
 	responsaveis.forEach((row) => applyResponsavel(data, row));
+	for (const groupKey of ["delivery", "field_service"]) {
+		if (
+			!data.gruposOperacionais[groupKey] &&
+			sourcePayload.gruposOperacionais?.[groupKey]
+		) {
+			data.gruposOperacionais[groupKey] =
+				sourcePayload.gruposOperacionais[groupKey];
+		}
+	}
 	if (!data.backoffices.length && Array.isArray(sourcePayload.backoffices)) {
 		data.backoffices = sourcePayload.backoffices;
 	}
@@ -293,16 +302,28 @@ function personRecord(data, regionalId, tipo, person, legacySuffix, path, extraP
 }
 
 function normalizeResponsaveis(data = {}, regionalId, path) {
-	const responsaveis = [
-		personRecord(data, regionalId, "lider", data.lider, "lider", path),
-		personRecord(data, regionalId, "supervisor", data.supervisor, "supervisor", path),
-		personRecord(data, regionalId, "backoffice", data.backoffice, "backoffice", path),
-	];
-	(data.backoffices || []).forEach((person, index) => {
-		responsaveis.push(
-			personRecord(data, regionalId, "backoffice", person, `backoffices/${index}`, path),
-		);
-	});
+	const delivery = data.gruposOperacionais?.delivery || {};
+	const deliveryConfigured = Boolean(
+		text(delivery.lider?.nome || delivery.lider?.email || delivery.lider?.telefone) ||
+		text(delivery.supervisor?.nome || delivery.supervisor?.email || delivery.supervisor?.telefone) ||
+		(delivery.backoffices || []).some((person) =>
+			text(person?.nome || person?.email || person?.telefone),
+		),
+	);
+	const responsaveis = deliveryConfigured
+		? []
+		: [
+			personRecord(data, regionalId, "lider", data.lider, "lider", path),
+			personRecord(data, regionalId, "supervisor", data.supervisor, "supervisor", path),
+			personRecord(data, regionalId, "backoffice", data.backoffice, "backoffice", path),
+		];
+	if (!deliveryConfigured) {
+		(data.backoffices || []).forEach((person, index) => {
+			responsaveis.push(
+				personRecord(data, regionalId, "backoffice", person, `backoffices/${index}`, path),
+			);
+		});
+	}
 	Object.entries(data.gruposOperacionais || {}).forEach(([groupKey, group]) => {
 		if (!["delivery", "field_service"].includes(groupKey)) return;
 		responsaveis.push(
@@ -335,7 +356,25 @@ function normalizeResponsaveis(data = {}, regionalId, path) {
 			);
 		});
 	});
-	return responsaveis.filter(Boolean);
+	const unique = new Map();
+	for (const responsavel of responsaveis.filter(Boolean)) {
+		const role = text(responsavel.sourcePayload?.papelOperacional || "backoffice");
+		const identity = normalizeKey(
+			responsavel.email || responsavel.telefone || responsavel.nome,
+		);
+		const key = `${responsavel.tipo}:${role}:${identity}`;
+		if (!unique.has(key)) {
+			unique.set(key, responsavel);
+			continue;
+		}
+		const current = unique.get(key);
+		const cidades = new Set([
+			...(current.sourcePayload?.cidades || []),
+			...(responsavel.sourcePayload?.cidades || []),
+		].map(text).filter(Boolean));
+		current.sourcePayload = { ...current.sourcePayload, cidades: [...cidades] };
+	}
+	return [...unique.values()];
 }
 
 async function resolveRegionalId({ documentId, data, path }) {
@@ -459,4 +498,8 @@ module.exports = {
 	listRegionalDocuments,
 	getRegionalByName,
 	upsertRegionalDocument,
+	__testables: {
+		normalizeRegionalDocument,
+		normalizeResponsaveis,
+	},
 };
