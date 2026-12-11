@@ -1,5 +1,6 @@
 ﻿import { Check, Copy, Mail, Phone, User } from "lucide-react";
 import { useState } from "react";
+import { whatsappUrl } from "../utils/regionaisUtils";
 
 const CopyBtn = ({ value }) => {
 	const [copied, setCopied] = useState(false);
@@ -23,12 +24,6 @@ const CopyBtn = ({ value }) => {
 			)}
 		</button>
 	);
-};
-
-const whatsappUrl = (telefone) => {
-	const numero = telefone.replace(/\D/g, "");
-	const comDDI = numero.startsWith("55") ? numero : `55${numero}`;
-	return `https://wa.me/${comDDI}`;
 };
 
 const ContactCard = ({ label, pessoa }) => {
@@ -70,6 +65,12 @@ const ContactCard = ({ label, pessoa }) => {
 					<CopyBtn value={pessoa.email} />
 				</div>
 			)}
+
+			{pessoa.cidades?.length ? (
+				<p className="pt-1 text-xs font-semibold text-blue-700">
+					{pessoa.cidades.join(" · ")}
+				</p>
+			) : null}
 		</div>
 	);
 };
