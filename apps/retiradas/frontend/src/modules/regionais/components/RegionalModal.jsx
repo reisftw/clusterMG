@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { TIPOS_CIDADE } from "../hooks/useRegionais";
 import PessoaFields from "./PessoaFields";
 
-const emptyPessoa = () => ({ nome: "", telefone: "", email: "" });
+const emptyPessoa = () => ({ nome: "", telefone: "", email: "", cidades: [] });
 const OPERATIONAL_AREAS = [
 	{ value: "delivery", label: "Delivery" },
 	{ value: "field_service", label: "Field Service" },
@@ -19,6 +19,7 @@ const normalizePessoa = (pessoa = {}) => ({
 	nome: pessoa?.nome || "",
 	telefone: pessoa?.telefone || "",
 	email: pessoa?.email || "",
+	cidades: Array.isArray(pessoa?.cidades) ? pessoa.cidades : [],
 });
 
 const hasNamedPessoa = (pessoa) => Boolean(pessoa?.nome);
@@ -194,6 +195,9 @@ const RegionalModalContent = ({ regional, onSalvar, onClose }) => {
 		}`;
 
 	const cidadesValidas = cidades.filter((c) => c.nome.trim()).length;
+	const nomesCidades = cidades
+		.map((cidade) => cidade.nome.trim())
+		.filter(Boolean);
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm px-4">
@@ -429,6 +433,20 @@ const RegionalModalContent = ({ regional, onSalvar, onClose }) => {
 															className="input-field"
 														/>
 													</div>
+											{nomesCidades.length ? (
+												<fieldset className="mt-3">
+													<legend className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Cidades atendidas</legend>
+													<p className="mt-1 text-[11px] text-gray-400">Sem seleção significa toda a regional.</p>
+													<div className="mt-2 grid max-h-32 gap-1 overflow-y-auto sm:grid-cols-2">
+														{nomesCidades.map((cidade) => (
+															<label key={cidade} className="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-xs font-semibold text-gray-700">
+																<input type="checkbox" checked={(b.cidades || []).includes(cidade)} onChange={(event) => setGroupBackoffice(area.value, i, { ...b, cidades: event.target.checked ? [...(b.cidades || []), cidade] : (b.cidades || []).filter((item) => item !== cidade) })}/>
+																{cidade}
+															</label>
+														))}
+													</div>
+												</fieldset>
+											) : null}
 												</div>
 											))}
 										</div>

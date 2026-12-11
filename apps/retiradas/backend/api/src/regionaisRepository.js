@@ -15,10 +15,14 @@ function normalizeKey(value) {
 
 function buildPessoa(row) {
 	if (!row) return null;
+	const payload = row.source_payload || {};
 	const pessoa = {
 		nome: text(row.nome),
 		email: text(row.email),
 		telefone: text(row.telefone),
+		cidades: Array.isArray(payload.cidades)
+			? payload.cidades.map(text).filter(Boolean)
+			: [],
 	};
 	return pessoa.nome || pessoa.email || pessoa.telefone ? pessoa : null;
 }

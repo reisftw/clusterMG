@@ -22,6 +22,7 @@ describe("RegionalModal", () => {
 						nome: "Backoffice Antigo",
 						telefone: "31977770000",
 						email: "",
+						cidades: ["Belo Horizonte"],
 					},
 				}}
 				onClose={onClose}
@@ -37,7 +38,7 @@ describe("RegionalModal", () => {
 				nome: "METROPOLITANA",
 				backoffice: expect.objectContaining({ nome: "Backoffice Antigo" }),
 				backoffices: [
-					expect.objectContaining({ nome: "Backoffice Antigo" }),
+						expect.objectContaining({ nome: "Backoffice Antigo", cidades: ["Belo Horizonte"] }),
 				],
 				gruposOperacionais: expect.objectContaining({
 					delivery: expect.objectContaining({
