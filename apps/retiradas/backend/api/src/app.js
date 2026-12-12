@@ -2957,6 +2957,9 @@ function createApp() {
 		}),
 	);
 
+	app.use("/api/service-orders/cities", require("./serviceOrders/cities/router")({
+		requireAnyPermission, requireAuthenticated, requireCsrfToken, hasPermission,
+	}));
 	app.use(
 		"/api/service-orders/cancellations",
 		createServiceOrderCancellationsRouter({
