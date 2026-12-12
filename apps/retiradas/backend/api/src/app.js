@@ -800,7 +800,9 @@ function getPublicStaticCacheKey(domain, { compact = false } = {}) {
 	return `${key}:${compact ? "compact" : "full"}`;
 }
 
-const readPublicSnapshot = require("./publicSnapshotReader")(buildSnapshotDomain);
+const readPublicSnapshot = require("./publicSnapshotReader")(
+	(domain, { compact }) => buildSnapshotDomain(domain, { compact }),
+);
 
 function getCachedPublicStaticSnapshot(domain, options = {}) {
 	const key = String(domain || "").trim();
