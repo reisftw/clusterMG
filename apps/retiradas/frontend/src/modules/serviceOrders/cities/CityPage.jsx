@@ -1,3 +1,16 @@
+import {
+	PackageCheck,
+	Users,
+	Percent,
+	Target,
+	Flag,
+	ChartNoAxesCombined,
+	ChartColumn,
+	Trophy,
+	TriangleAlert,
+	Clock3,
+	MapPinned,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { RefreshCw, Download, ChevronRight } from "lucide-react";
@@ -16,21 +29,45 @@ const now = () =>
 	new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" })
 		.format(new Date())
 		.slice(0, 7);
+function IndicatorGuide() {
+	return <details className="ci-guide">
+		<summary>Como ler os indicadores</summary>
+		<dl>
+			<div><dt>Entregas</dt><dd>Retiradas de lojas, agentes autorizados, técnicos e regionais. Vale o dia em que a entrega foi contabilizada, não a abertura da O.S.</dd></div>
+			<div><dt>Cancelamentos FTTH</dt><dd>Contratos de fibra cancelados no mês anterior, somando SEMPRE e ONNET.</dd></div>
+			<div><dt>Taxa de entrega</dt><dd>Entregas divididas pelos cancelamentos FTTH, vezes 100. Pode superar 100% porque também entram retiradas de contratos antigos.</dd></div>
+			<div><dt>Meta e faltam</dt><dd>A meta aplicada à base define o volume necessário, arredondado para cima. Faltam as entregas para alcançar esse volume. No ranking, o traço laranja indica a meta e a barra verde indica que ela foi atingida.</dd></div>
+			<div><dt>Evolução diária</dt><dd>Cada ponto mostra as entregas daquele dia. O ponto laranja destaca o último dia com registro, que pode estar em andamento.</dd></div>
+			<div><dt>Déficit por cidade</dt><dd>As barras mostram quanto falta para cada cidade bater a própria meta, do maior déficit para o menor. O excedente de outra cidade não reduz essa barra.</dd></div>
+			<div><dt>Acumulado (%)</dt><dd>A linha laranja soma os déficits da esquerda até a cidade selecionada e divide pelo déficit de todas as cidades do gráfico. Se faltam 100 entregas e as primeiras cidades precisam de 40 e 25, a linha passa de 40% para 65%.</dd></div>
+			<div><dt>Ritmo e projeção</dt><dd>O ritmo é o mínimo diário necessário nos dias operacionais restantes. A projeção estima o fechamento pela média após dois dias operacionais. Sem calendário ou dados suficientes, aparece um traço.</dd></div>
+		</dl>
+	</details>;
+}
+
 function Summary({ row }) {
 	return (
 		<div className="ci-summary">
 			{[
 				["Entregas", num(row.production)],
 				["Cancelamentos FTTH · mês anterior", num(row.churn)],
-				["Entrega", row.rate == null ? row.basis : pct(row.rate)],
+				["Taxa de entrega", row.rate == null ? row.basis : pct(row.rate)],
 				["Meta", row.target ? pct(row.target) : "Meta não configurada"],
 				["Faltam", num(row.deficit)],
-			].map(([k, v]) => (
-				<div key={k}>
-					<small>{k}</small>
-					<strong>{v}</strong>
-				</div>
-			))}
+			].map(([k, v], i) => {
+				const Icon = [PackageCheck, Users, Percent, Target, Flag][i];
+				return (
+					<div key={k}>
+						<small>
+							<Icon size={17} />
+							{k}
+						</small>
+						<strong className={String(v).length > 12 ? "ci-long" : ""}>
+							{v}
+						</strong>
+					</div>
+				);
+			})}
 		</div>
 	);
 }
@@ -68,11 +105,19 @@ function Detail({ row, close }) {
 function Ranking({ rows, open }) {
 	const [sort, setSort] = useState("production");
 	const [limit, setLimit] = useState(25);
+	const max = Math.max(
+		100,
+		...rows.map((r) => Math.max(r.rate || 0, r.target || 0)),
+	);
 	const sorted = [...rows].sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
 	return (
 		<section>
 			<div className="ci-head">
-				<h2>Desempenho · {rows.length}</h2>
+				<h2>
+					<Trophy />
+					Ranking {rows[0]?.city ? "por cidade" : "por regional"}{" "}
+					<em>{rows.length}</em>
+				</h2>
 				<select
 					aria-label="Ordenar"
 					value={sort}
@@ -97,9 +142,9 @@ function Ranking({ rows, open }) {
 							{[
 								"Posição",
 								"Local",
-								"Churn",
+								"Cancelamentos FTTH",
 								"Entregas",
-								"Entrega",
+								"Taxa de entrega",
 								"Meta",
 								"Faltam",
 							].map((h) => (
@@ -110,7 +155,9 @@ function Ranking({ rows, open }) {
 					<tbody>
 						{sorted.slice(0, limit).map((r, i) => (
 							<tr key={r.key}>
-								<td>{i + 1}</td>
+								<td>
+									<span className="ci-place">{i + 1}</span>
+								</td>
 								<td>
 									<button onClick={() => open(r.key)}>
 										{r.city || r.name}
@@ -126,7 +173,29 @@ function Ranking({ rows, open }) {
 								<td>
 									<b>{num(r.production)}</b>
 								</td>
-								<td>{r.rate == null ? r.basis : pct(r.rate)}</td>
+								<td>
+									{r.rate == null ? (
+										r.basis
+									) : (
+										<div
+											className={
+												"ci-rate " +
+												(r.target && r.rate >= r.target ? "met" : "")
+											}
+										>
+											<div>
+												<i style={{ width: (r.rate / max) * 100 + "%" }} />
+												{r.target && (
+													<b
+														title={"Meta " + pct(r.target)}
+														style={{ left: (r.target / max) * 100 + "%" }}
+													/>
+												)}
+											</div>
+											{pct(r.rate)}
+										</div>
+									)}
+								</td>
 								<td>{pct(r.target)}</td>
 								<td>{num(r.deficit)}</td>
 							</tr>
@@ -210,7 +279,10 @@ export default function CityPage({ page }) {
 		<main className="ci-root">
 			<small>Ordem de Serviço / Cidades / {page.label}</small>
 			<div className="ci-head">
-				<h1>{page.label}</h1>
+				<h1>
+					<MapPinned />
+					{page.label}
+				</h1>
 				<label>
 					Competência{" "}
 					<input
@@ -245,13 +317,20 @@ export default function CityPage({ page }) {
 			)}
 			{data && (
 				<>
-					<small>
-						Cancelamentos FTTH: {data.churnMonth} · Atualização:{" "}
-						{date(data.lastChurn)} · Entregas: {date(data.updated)}{" "}
-						{data.closed ? " · Competência fechada" : ""}
-					</small>
+					<div className="ci-stamps">
+						<span>
+							<Clock3 size={15} /> Cancelamentos FTTH ·{" "}
+							{data.churnMonth.split("-").reverse().join("/")}{" "}
+							<b>{date(data.lastChurn)}</b>
+						</span>
+						<span>
+							<PackageCheck size={15} /> Entregas <b>{date(data.updated)}</b>
+						</span>
+						{data.closed && <b>Competência fechada</b>}
+					</div>
 					{data.incomplete && (
 						<p className="ci-warning">
+							<TriangleAlert size={17} />
 							Conciliação incompleta. Os totais municipais não representam toda
 							a operação.
 						</p>
@@ -275,31 +354,43 @@ export default function CityPage({ page }) {
 					) : (
 						<>
 							<Summary row={current} />
+							<IndicatorGuide />
 							{overview && (
 								<>
-									<section>
-										<h2>Evolução diária</h2>
-										<Trend row={current} />
-										{!region && (
+									<div className="ci-charts">
+										<section>
+											<h2>
+												<ChartNoAxesCombined />
+												Evolução diária
+											</h2>
+											<Trend row={current} />
+											{!region && (
+												<p>
+													Competência anterior: {num(data.previous.production)}{" "}
+													retiradas identificadas · {pct(data.previous.rate)}
+												</p>
+											)}
 											<p>
-												Competência anterior: {num(data.previous.production)}{" "}
-												retiradas identificadas · {pct(data.previous.rate)}
+												Projeção de fechamento: {pct(current.projectedRate)} ·
+												Ritmo necessário: {num(current.dailyRequired)} por dia
 											</p>
-										)}
-										<p>
-											Projeção de fechamento: {pct(current.projectedRate)} ·
-											Ritmo necessário: {num(current.dailyRequired)} por dia
-										</p>
-									</section>
-									<section>
-										<h2>Central de atenção</h2>
-										<p>
-											{cities.filter((c) => c.deficit >= data.threshold).length}{" "}
-											cidades com déficit de pelo menos {num(data.threshold)}{" "}
-											retiradas.
-										</p>
-										<Trend pareto rows={cities} />
-									</section>
+										</section>
+										<section>
+											<h2>
+												<ChartColumn />
+												Central de atenção
+											</h2>
+											<p>
+												{
+													cities.filter((c) => c.deficit >= data.threshold)
+														.length
+												}{" "}
+												cidades com déficit de pelo menos {num(data.threshold)}{" "}
+												{data.threshold === 1 ? "retirada." : "retiradas."}
+											</p>
+											<Trend pareto rows={cities} />
+										</section>
+									</div>
 								</>
 							)}
 							{slug === "relatorios" && (
