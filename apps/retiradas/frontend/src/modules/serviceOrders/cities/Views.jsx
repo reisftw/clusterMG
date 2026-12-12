@@ -103,8 +103,9 @@ export function Trend({ row, rows, pareto = false }) {
 							color: "#627594",
 							maxRotation: 0,
 							maxTicksLimit: pareto ? 4 : 12,
-							callback(_, i) {
-								const t = String(this.getLabelForValue(i));
+							callback(index) {
+								const label = series[index][0];
+								const t = pareto ? label : label.slice(8);
 								if (!pareto || t.length <= 12) return t;
 								const lines = [""];
 								for (const word of t.split(" ")) {
