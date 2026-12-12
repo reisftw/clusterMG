@@ -29,7 +29,10 @@ revogar concessões exclusivas do módulo se necessário. Não restaurar o banco
 Leitura em 12/12/2026, produção sem escrita: dezembro 1491, novembro 4398 FTTH (4577 brutos).
 Sem vínculo seguro: 4 entregas e 2 cancelamentos FTTH. Dia 2: loja 42 aplicadas
 e 41 únicas. Carmópolis de Minas em duas regionais. Não inferir vínculos.
-O teste de leitura não executou SQL da nova tabela. Testes locais: node --test,
-ESLint dirigido e build Vite. Pendentes: execução integrada da migration no
-ambiente de validação, histórico de auditorias em lote, validação visual,
-CI, revisão, publicação e aferição pós-deploy.
+Na ausência de rodada diária, consultar auditorias aplicadas por dia e fonte,
+conforme groupRecordsBySourceDate; aceitar apenas volume coincidente com metas.
+Leitura de maio/2026: 3077 entregas, 169 sem conciliação municipal confirmada.
+O teste de leitura não executou SQL da nova tabela. Testes locais: 9 testes
+node --test, ESLint dirigido, contrato de rollback e build Vite. Pendentes:
+execução integrada da migration no ambiente de validação, validação visual,
+CI final, revisão, publicação e aferição pós-deploy.

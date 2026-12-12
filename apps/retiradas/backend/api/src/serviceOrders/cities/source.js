@@ -18,12 +18,30 @@ with runs as (
 ), latest as (
  select distinct on(day,source) * from runs
  where day >= $1 and day < $2 order by day,source,finished_at desc,id desc
+), audited as (
+ select distinct on(a.item->>'date',s.source)
+ a.item->>'date' as day,s.source,h.finished_at,(s.operation->>'total')::int as applied
+ from hubsoft_sync_runs h
+ cross join lateral jsonb_array_elements(h.result_summary->'results') a(item)
+ cross join lateral (values ('field',a.item->'metaOperational'),('store',a.item->'lojaOperational')) s(source,operation)
+ where h.profile='META_AUDIT' and h.status='COMPLETE'
+ and s.operation->>'source'='hubsoft-metas'
+ and a.item->>'date'>=$1 and a.item->>'date'<$2
+ and not exists(select 1 from latest l where l.day=a.item->>'date' and l.source=s.source)
+ order by a.item->>'date',s.source,h.finished_at desc
 )
 select l.day,l.source,l.finished_at,l.unique_rows,l.applied,
  r.source_city as city,r.source_city_id as code,count(*)::int as quantity
  from latest l join runs u on u.day=l.day and u.profile=l.profile
  join hubsoft_sync_records r on r.sync_run_id=u.id and r.active
- group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id`;
+ group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id
+ union all
+ select a.day,a.source,a.finished_at,a.applied,a.applied,r.source_city,r.source_city_id,count(*)::int
+ from audited a join hubsoft_sync_records r
+ on r.profile=case when a.source='field' then 'META_AUDIT_DAILY' else 'META_AUDIT_STORE' end
+ and r.active and r.source_date >= (a.day::date::timestamp at time zone 'America/Sao_Paulo')
+ and r.source_date < ((a.day::date+1)::timestamp at time zone 'America/Sao_Paulo')
+ group by a.day,a.source,a.finished_at,a.applied,r.source_city,r.source_city_id`;
 
 async function readSource(client, month) {
 	const { churnMonth, next } = periods(month);
