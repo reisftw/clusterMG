@@ -177,7 +177,7 @@ export function Settings({ data, url, done }) {
 	function submit(kind, parse) {
 		return (e) => {
 			e.preventDefault();
-			save(kind, parse(new FormData(e.currentTarget)));
+			void save(kind, parse(new FormData(e.currentTarget)));
 		};
 	}
 	return (
@@ -220,7 +220,7 @@ export function Settings({ data, url, done }) {
 											step="0.01"
 										/>
 									</label>
-									<button disabled={!keys.length}>Salvar meta</button>
+									<button type="submit" disabled={!keys.length}>Salvar meta</button>
 									<button
 										type="button"
 										disabled={!keys.length}
@@ -238,7 +238,7 @@ export function Settings({ data, url, done }) {
 										required
 										placeholder="Justificativa e plano de ação"
 									/>
-									<button disabled={keys.length !== 1}>Registrar plano</button>
+									<button type="submit" disabled={keys.length !== 1}>Registrar plano</button>
 								</form>
 							)}
 						</section>
@@ -275,7 +275,7 @@ export function Settings({ data, url, done }) {
 										defaultValue={data.calendar?.holidays.join(", ")}
 									/>
 								</label>
-								<button>Salvar calendário</button>
+								<button type="submit">Salvar calendário</button>
 							</form>
 						</section>
 					)}
@@ -292,12 +292,12 @@ export function Settings({ data, url, done }) {
 										required
 									/>
 								</label>
-								<button>Salvar alerta</button>
+								<button type="submit">Salvar alerta</button>
 							</form>
 						</section>
 					)}
 					{p.close && (
-						<button onClick={() => save("close", null)}>
+						<button type="button" onClick={() => save("close", null)}>
 							Fechar competência
 						</button>
 					)}
@@ -306,7 +306,7 @@ export function Settings({ data, url, done }) {
 			{data.closed && p.reopen && (
 				<form onSubmit={submit("reopen", (f) => f.get("reason"))}>
 					<input required name="reason" placeholder="Justificativa" />
-					<button>Reabrir competência</button>
+					<button type="submit">Reabrir competência</button>
 				</form>
 			)}
 			{data.history && (

@@ -181,9 +181,9 @@ export default function CityPage({ page }) {
 				busy = false;
 			}
 		}
-		load();
+		void load();
 		const id = setInterval(() => {
-			if (!document.hidden) load();
+			if (!document.hidden) void load();
 		}, 60000);
 		window.addEventListener("focus", load);
 		return () => {
