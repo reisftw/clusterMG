@@ -1,5 +1,11 @@
 # REVO | Etapa 3 | 12/12/2026
 
+Impacto antes dos ajustes de dependências: raiz Retiradas/Mercado usa
+ExcelJS; limitar a substituição ao unzipper transitivo e testar leitura XLSX.
+Operação frontend: atualizar DOMPurify transitivo no lock para o gate de
+segurança, sem alterar APIs ou publicar Operação. Reverter os manifests
+e locks juntos em caso de incompatibilidade. Sem alteração de banco.
+
 Base 0d653e36. Parcial, bloqueado para produção. Sem publicação.
 
 ## Fase 1 | Referência fornecida, não medida nesta execução
