@@ -1,5 +1,5 @@
 import {
-	CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight,
+	CalendarClock, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
 	Clock, Copy, History, MessageCircle, Phone, Plus, RefreshCw, Search,
 	AlertTriangle, PackageCheck, PackageX, Settings, Trash2, UserCheck, UserMinus, XCircle,
 } from "lucide-react";
@@ -18,9 +18,11 @@ import {
 	reagendarAgendamento, registrarContatoAgendamento, criarAgendamento,
 	atualizarAgendamento, excluirAgendamento, liberarTratativa, transicionarAgendamento,
 	buscarConfiguracaoRecontato, salvarConfiguracaoRecontato,
+	buscarStatusDespachosBackoffice, atualizarStatusDespachoBackoffice, buscarHistoricoDespachosBackoffice,
 } from "../services/agendamentosService";
 import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
 import { buscarRegionais } from "../../regionais/services/regionaisService";
+import { buscarAgentes } from "../../regionais/services/agentesService";
 import AgendamentoModal from "./AgendamentoModal";
 import { appointmentTime, formatDailyAppointmentsWhatsapp } from "./agendamentosDaily";
 import {
@@ -139,6 +141,7 @@ export default function AgendamentosV2Page() {
 	const [recontactSettings, setRecontactSettings] = useState(null);
 	const [dispatchPlan, setDispatchPlan] = useState(null);
 	const [dispatchLoading, setDispatchLoading] = useState(false);
+	const [dispatchPhase, setDispatchPhase] = useState("");
 
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
 	useEffect(() => setPage(1), [period, status, technician, unassignedOnly, debouncedSearch]);
@@ -208,12 +211,18 @@ export default function AgendamentosV2Page() {
 
 	async function prepareBackofficeDispatch() {
 		setDispatchLoading(true);
+		setDispatchPhase("Verificando ordens de retirada no HubSoft...");
 		setError("");
 		try {
-			const regionais = await buscarRegionais();
-			setDispatchPlan(
-				buildBackofficeDispatchPlan(selectedItems, selectedDay, regionais),
-			);
+			await executarVerificacaoAgendamentos();
+			setDispatchPhase("Atualizando os agendamentos do dia...");
+			const bounds = monthBounds(month);
+			const [regionais, agentes, refreshed] = await Promise.all([buscarRegionais(), buscarAgentes(true), buscarAgendamentosDominio({ max: 5000, ...bounds })]);
+			setMonthItems(refreshed);
+			const sendable = new Set(["Aguardando dia", "Enviado ao tecnico", "Nao recolhido", "Aguardando recontato", "Aguardando cliente"]);
+			const currentDayItems = refreshed.filter((item) => item.data === selectedDay && sendable.has(item.status));
+			setDispatchPhase("Organizando responsáveis por regional...");
+			setDispatchPlan(buildBackofficeDispatchPlan(currentDayItems, selectedDay, regionais, agentes));
 		} catch (requestError) {
 			setError(
 				requestError?.message ||
@@ -221,6 +230,7 @@ export default function AgendamentosV2Page() {
 			);
 		} finally {
 			setDispatchLoading(false);
+			setDispatchPhase("");
 		}
 	}
 
@@ -322,8 +332,9 @@ export default function AgendamentosV2Page() {
 		{selectedDay && <Overlay title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => { setSelectedDay(""); setDispatchPlan(null); }}>
 			<div className="mb-4 flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
 				<div><p className="text-sm font-bold text-emerald-950">Envio organizado por BackOffice</p><p className="mt-1 text-xs font-semibold text-emerald-800">Separe automaticamente por regional e cidade, copie a mensagem e abra o WhatsApp do responsável.</p></div>
-				<button type="button" disabled={dispatchLoading} onClick={prepareBackofficeDispatch} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"><Copy size={16}/>{dispatchLoading ? "Preparando..." : "Preparar envio"}</button>
+				<button type="button" disabled={dispatchLoading} onClick={prepareBackofficeDispatch} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"><RefreshCw size={16} className={dispatchLoading ? "animate-spin" : ""}/>{dispatchLoading ? "Verificando ordens..." : "Preparar envio"}</button>
 			</div>
+			{dispatchLoading ? <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="flex items-center gap-3"><RefreshCw className="animate-spin text-blue-600" size={20}/><div><p className="font-bold text-blue-950">Conferência em andamento</p><p className="text-sm text-blue-700">{dispatchPhase}</p></div></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-blue-100"><div className="h-full w-2/3 animate-pulse rounded-full bg-blue-600"/></div></div> : null}
 			<div className="space-y-2">{selectedItems.map((item) => {
 				const transitions = DAILY_STATUS_TRANSITIONS[item.status] || [];
 				return <div key={item.id} className="rounded-xl border p-3">
@@ -372,19 +383,52 @@ export default function AgendamentosV2Page() {
 
 function BackofficeDispatchModal({ plan, selectedDay, onClose, onError }) {
 	const [copied, setCopied] = useState("");
+	const [statuses, setStatuses] = useState({});
+	const [updating, setUpdating] = useState("");
+	const [openRegionals, setOpenRegionals] = useState({});
+	const [dispatchHistory, setDispatchHistory] = useState(null);
 	const totalAppointments = plan.groups.reduce(
 		(sum, group) => sum + group.items.length,
 		0,
 	);
+	const regionalGroups = plan.groups.reduce((result, group) => {
+		(result[group.regional] ||= []).push(group);
+		return result;
+	}, {});
 
-	async function copyText(value, key) {
+	useEffect(() => {
+		const regionals = [...new Set(plan.groups.map((group) => group.regional))];
+		setOpenRegionals(Object.fromEntries(regionals.map((regional) => [regional, true])));
+		buscarStatusDespachosBackoffice(plan.groups.map((group) => group.id))
+			.then((response) => setStatuses(Object.fromEntries((response.items || []).map((item) => [item.dispatch_key, item]))))
+			.catch(() => setStatuses({}));
+	}, [plan]);
+
+	function statusPayload(group, status) {
+		return { status, date: selectedDay, regional: group.regional, area: group.areaLabel, recipientName: group.backoffice.nome || "Responsável", recipientPhone: group.backoffice.telefone || "", cities: group.cities, appointmentIds: group.items.map((item) => item.id).filter(Boolean) };
+	}
+
+	async function changeStatus(group, status) {
+		setUpdating(group.id);
+		try {
+			const response = await atualizarStatusDespachoBackoffice(group.id, statusPayload(group, status));
+			setStatuses((current) => ({ ...current, [group.id]: response.item }));
+		} catch (requestError) {
+			onError(requestError?.message || "Não foi possível atualizar o status do envio.");
+			throw requestError;
+		} finally { setUpdating(""); }
+	}
+
+	async function copyText(value, key, groups = []) {
 		try {
 			await navigator.clipboard.writeText(value);
-			setCopied(key);
-			window.setTimeout(() => setCopied(""), 1800);
 		} catch {
 			onError("Não foi possível copiar. Verifique a permissão da área de transferência.");
+			return;
 		}
+		await Promise.all(groups.map((group) => changeStatus(group, "ENVIADO")));
+		setCopied(key);
+		window.setTimeout(() => setCopied(""), 1800);
 	}
 
 	const allMessages = plan.groups.map((group) => group.message);
@@ -415,27 +459,32 @@ function BackofficeDispatchModal({ plan, selectedDay, onClose, onError }) {
 
 		<div className="mb-5 flex flex-col justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center">
 			<div><p className="font-bold text-gray-950">Contingência</p><p className="mt-1 text-xs font-semibold text-gray-500">Copia todas as mensagens em sequência, mantendo a separação por responsável.</p></div>
-			<button type="button" disabled={!allMessages.length} onClick={() => copyText(allMessages.join("\n\n──────────\n\n"), "all")} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-800 disabled:opacity-40"><Copy size={16}/>{copied === "all" ? "Tudo copiado" : "Copiar tudo"}</button>
+			<div className="flex flex-wrap gap-2"><button type="button" onClick={async () => setDispatchHistory(await buscarHistoricoDespachosBackoffice({ limit: 100 }))} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-bold text-gray-700"><History size={16}/>Histórico de envios</button><button type="button" disabled={!allMessages.length || Boolean(updating)} onClick={() => copyText(allMessages.join("\n\n──────────\n\n"), "all", plan.groups)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-800 disabled:opacity-40"><Copy size={16}/>{copied === "all" ? "Tudo copiado e marcado" : "Copiar tudo"}</button></div>
 		</div>
 
 		<div className="space-y-4">
-			{plan.groups.map((group) => {
+			{Object.entries(regionalGroups).map(([regional, groups]) => <section key={regional} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+				<button type="button" onClick={() => setOpenRegionals((current) => ({ ...current, [regional]: !current[regional] }))} className="flex w-full items-center justify-between gap-3 p-4 text-left"><div><h3 className="font-black text-slate-950">{regional}</h3><p className="mt-1 text-xs font-semibold text-slate-500">{groups.length} destinatário(s) · {groups.reduce((sum, group) => sum + group.items.length, 0)} item(ns) nos envios</p></div>{openRegionals[regional] ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}</button>
+				{openRegionals[regional] ? <div className="space-y-4 border-t p-4">{groups.map((group) => {
 				const whatsapp = backofficeWhatsappUrl(group.backoffice.telefone, group.message);
+				const sent = statuses[group.id]?.status === "ENVIADO";
 				return <article key={group.id} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 					<div className="flex flex-col justify-between gap-3 border-b bg-slate-50 p-4 sm:flex-row sm:items-start">
 						<div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><strong className="text-gray-950">{group.backoffice.nome || "BackOffice sem nome"}</strong><span className={`rounded-full px-2 py-1 text-[11px] font-black ${group.area === "delivery" ? "bg-blue-100 text-blue-700" : "bg-violet-100 text-violet-700"}`}>{group.areaLabel}</span></div><p className="mt-1 text-sm font-semibold text-gray-600">{group.regional} · {group.cities.join(" · ")}</p><p className="mt-1 text-xs text-gray-500">{group.backoffice.telefone || "Telefone não cadastrado"} · {group.items.length} retirada(s)</p></div>
-						<div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => copyText(group.message, group.id)} className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700"><Copy size={16}/>{copied === group.id ? "Copiado" : "Copiar mensagem"}</button>{whatsapp ? <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><MessageCircle size={16}/>Abrir WhatsApp</a> : null}</div>
+						<div className="flex shrink-0 flex-wrap items-center gap-2"><button type="button" disabled={updating === group.id} onClick={() => changeStatus(group, sent ? "NAO_ENVIADO" : "ENVIADO")} className={`rounded-lg px-3 py-2 text-xs font-black ${sent ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{sent ? `Enviado${statuses[group.id]?.enviado_por_nome ? ` por ${statuses[group.id].enviado_por_nome}` : ""}` : "Não enviado"}</button><button type="button" disabled={updating === group.id} onClick={() => copyText(group.message, group.id, [group])} className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 disabled:opacity-50"><Copy size={16}/>{copied === group.id ? "Copiado e marcado" : "Copiar mensagem"}</button>{whatsapp ? <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><MessageCircle size={16}/>Abrir WhatsApp</a> : null}</div>
 					</div>
 					<pre className="whitespace-pre-wrap break-words p-4 font-sans text-sm leading-6 text-gray-700">{group.message}</pre>
 				</article>;
-			})}
+			})}</div> : null}
+			</section>)}
 		</div>
 
 		{plan.unassigned.length ? <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
 			<div className="flex items-center gap-2 text-amber-900"><AlertTriangle size={18}/><h3 className="font-black">Agendamentos sem destinatário</h3></div>
-			<p className="mt-1 text-xs font-semibold text-amber-800">Cadastre a regional, a cidade e o BackOffice de Delivery ou Field Service para automatizar estes envios.</p>
+			<p className="mt-1 text-xs font-semibold text-amber-800">Cadastre a regional, a cidade e o BackOffice de Delivery, Field Service ou agente autorizado para automatizar estes envios.</p>
 			<div className="mt-3 space-y-2">{plan.unassigned.map(({ item, reason }) => <div key={item.id} className="rounded-lg bg-white px-3 py-2 text-sm"><strong>({item.codigo_cliente || "Sem código"}) {item.cliente_nome || "Cliente sem nome"}</strong><p className="text-xs text-gray-600">{item.cidade || "Cidade não informada"} · {reason}</p></div>)}</div>
 		</section> : null}
+		{dispatchHistory ? <Overlay title="Histórico geral de envios aos responsáveis" onClose={() => setDispatchHistory(null)} width="max-w-4xl" layerClass="z-[70]"><div className="space-y-2">{(dispatchHistory.items || []).map((entry) => <article key={entry.id} className="rounded-xl border p-3"><div className="flex flex-col justify-between gap-1 sm:flex-row"><strong>{entry.regional} · {entry.area} · {entry.destinatario_nome}</strong><span className="text-xs text-gray-500">{formatDateTime(entry.criado_em)}</span></div><p className="mt-1 text-sm text-gray-700">{entry.status_novo === "ENVIADO" ? "Marcado como enviado" : "Marcado como não enviado"}</p><p className="mt-1 text-xs text-gray-500">Alterado por {entry.usuario_nome || "Sistema"} · Agendamento de {formatDate(entry.data_agendamento)}</p></article>)}{!dispatchHistory.items?.length ? <p className="py-8 text-center text-sm text-gray-500">Nenhum envio registrado.</p> : null}</div></Overlay> : null}
 	</Overlay>;
 }
 

@@ -83,7 +83,7 @@ export function formatBackofficeDispatchMessage(group, selectedDay) {
 	].join("\n");
 }
 
-export function buildBackofficeDispatchPlan(items = [], selectedDay = "", regionais = []) {
+export function buildBackofficeDispatchPlan(items = [], selectedDay = "", regionais = [], agentes = []) {
 	const groups = new Map();
 	const unassigned = [];
 
@@ -100,7 +100,7 @@ export function buildBackofficeDispatchPlan(items = [], selectedDay = "", region
 			for (const [index, backoffice] of backoffices.entries()) {
 				matched = true;
 				const identity = normalize(backoffice.telefone || backoffice.email || backoffice.nome) || `backoffice-${index}`;
-				const key = `${regional.id || normalize(regional.nome)}:${area.key}:${identity}`;
+				const key = `${selectedDay}:${regional.id || normalize(regional.nome)}:${area.key}:${identity}`;
 				if (!groups.has(key)) {
 					groups.set(key, {
 						id: key,
@@ -117,7 +117,18 @@ export function buildBackofficeDispatchPlan(items = [], selectedDay = "", region
 				group.items.push(item);
 			}
 		}
-		if (!matched) unassigned.push({ item, reason: "Regional sem BackOffice de Delivery ou Field Service para a cidade" });
+		const cityAgents = agentes.filter((agent) => normalize(agent.cidade) === normalize(city));
+		for (const [index, agent] of cityAgents.entries()) {
+			const responsible = agent.responsavel || agent;
+			const identity = normalize(responsible.telefone || responsible.email || responsible.nome) || `agente-${index}`;
+			const key = `${selectedDay}:${regional.id || normalize(regional.nome)}:authorized_agent:${identity}`;
+			matched = true;
+			if (!groups.has(key)) groups.set(key, { id: key, regional: text(regional.nome) || text(agent.regional_nome) || "Regional não informada", area: "authorized_agent", areaLabel: "Agente autorizado", backoffice: responsible, cities: [], items: [] });
+			const group = groups.get(key);
+			if (city && !group.cities.includes(city)) group.cities.push(city);
+			group.items.push(item);
+		}
+		if (!matched) unassigned.push({ item, reason: "Regional sem BackOffice ou agente autorizado para a cidade" });
 	}
 
 	const result = [...groups.values()]
