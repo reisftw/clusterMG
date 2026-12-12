@@ -3090,7 +3090,11 @@ function createApp() {
 				return;
 			}
 
+			const started = performance.now();
 			const dynamicSnapshot = await readPublicSnapshot(domain, { compact });
+			if (domain === "dashboard") {
+				res.append("Server-Timing", `snapshot;dur=${(performance.now() - started).toFixed(1)}`);
+			}
 			if (!dynamicSnapshot) {
 				res.status(404).json({ error: "Snapshot nao encontrado." });
 				return;

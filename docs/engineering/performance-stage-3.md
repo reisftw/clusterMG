@@ -1,5 +1,17 @@
 # REVO | Etapa 3 | 12/12/2026
 
+## Atualização 12/12, PR 141
+
+Consulta pontual pré-release: HTTP 200 MISS 2,448 s (tempo total do
+cliente, não P95); health ok. SSH de diagnóstico recusado. Compacto lê
+36 documentos, contagens de três coleções e configuração em paralelo.
+Server-Timing snapshot mede espera do MISS incluindo construção compartilhada,
+não tempo SQL. Cache estático expira por TTL, separado do resumo.
+Auditoria raiz: 2 altas para 0, 5 moderadas restantes. XLSX sintético
+gravado e lido após npm ci isolado. Operação: lock regenerado com npm
+11.19.1 após falha EUSAGE no Linux. Sem publicação de Operação.
+Não há série pós-release. Manter bloqueio até validações completas.
+
 Impacto antes dos ajustes de dependências: raiz Retiradas/Mercado usa
 ExcelJS; limitar a substituição ao unzipper transitivo e testar leitura XLSX.
 Operação frontend: atualizar DOMPurify transitivo no lock para o gate de
