@@ -1,3 +1,12 @@
+import {
+	Search,
+	Target,
+	CalendarDays,
+	BellRing,
+	History,
+	Check,
+	Undo2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Chart from "chart.js/auto";
 import L from "leaflet";
@@ -16,42 +25,112 @@ export function Trend({ row, rows, pareto = false }) {
 		if (!canvas.current || !series.length) return;
 		const total = series.reduce((sum, x) => sum + x[1], 0);
 		let sum = 0;
-		const chart = new Chart(canvas.current, {
-			type: "bar",
+		const context = canvas.current.getContext("2d");
+		const gradient = context.createLinearGradient(0, 0, 0, 245);
+		gradient.addColorStop(0, pareto ? "#175af5" : "rgba(23,90,245,.26)");
+		gradient.addColorStop(1, pareto ? "#76aaff" : "rgba(23,90,245,.015)");
+		const axis = {
+			border: { display: false },
+			grid: { color: "#e8eef6" },
+			ticks: { color: "#627594", precision: 0, padding: 8 },
+		};
+		const chart = new Chart(context, {
+			type: pareto ? "bar" : "line",
 			data: {
 				labels: series.map((x) => (pareto ? x[0] : x[0].slice(8))),
 				datasets: [
 					{
-						label: pareto ? "Déficit por município" : "Retiradas por dia",
+						label: pareto ? "Déficit" : "Entregas",
 						data: series.map((x) => x[1]),
-						backgroundColor: "#087ca4",
-						borderRadius: 4,
+						backgroundColor: gradient,
+						borderRadius: 5,
+						maxBarThickness: 34,
+						borderColor: "#175af5",
+						borderWidth: pareto ? 0 : 3,
+						tension: 0.28,
+						fill: !pareto,
+						pointBackgroundColor: (ctx) =>
+							ctx.dataIndex === series.length - 1 ? "#ff8000" : "#175af5",
+						pointBorderColor: "white",
+						pointBorderWidth: 2,
+						pointRadius: (ctx) =>
+							ctx.dataIndex === series.length - 1 ? 6 : 3.5,
+						order: 2,
 					},
 					...(pareto
 						? [
 								{
-									label: "Percentual acumulado",
+									label: "Acumulado",
 									type: "line",
-									borderColor: "#cf6310",
-									pointRadius: 1,
+									borderWidth: 2.5,
+									borderColor: "#ed7800",
+									backgroundColor: "#ed7800",
+									pointRadius: series.length > 20 ? 0 : 3,
 									yAxisID: "right",
 									data: series.map((x) => ((sum += x[1]) * 100) / total),
+									order: 1,
 								},
 							]
 						: []),
 				],
 			},
 			options: {
+				locale: "pt-BR",
 				responsive: true,
 				maintainAspectRatio: false,
+				animation: false,
+				interaction: { intersect: false, mode: "index" },
+				plugins: {
+					legend: { display: false },
+					tooltip: {
+						backgroundColor: "#0b2546",
+						padding: 12,
+						cornerRadius: 8,
+						callbacks: {
+							label: (item) =>
+								item.dataset.label +
+								": " +
+								item.formattedValue +
+								(item.dataset.yAxisID === "right" ? "%" : ""),
+						},
+					},
+				},
 				scales: {
-					y: { beginAtZero: true },
+					x: {
+						border: { display: false },
+						grid: { display: false },
+						ticks: {
+							color: "#627594",
+							maxRotation: 0,
+							maxTicksLimit: pareto ? 4 : 12,
+							callback(index) {
+								const label = series[index][0];
+								const t = pareto ? label : label.slice(8);
+								if (!pareto || t.length <= 12) return t;
+								const lines = [""];
+								for (const word of t.split(" ")) {
+									const last = lines.length - 1;
+									if (lines[last] && lines[last].length + word.length >= 12) lines.push(word);
+									else lines[last] = (lines[last] + " " + word).trim();
+								}
+								return lines;
+							},
+						},
+					},
+					y: { ...axis, beginAtZero: true },
 					...(pareto
 						? {
 								right: {
+									...axis,
 									position: "right",
-									beginAtZero: true,
+									min: 0,
+									max: 100,
 									grid: { display: false },
+									ticks: {
+										color: "#a45300",
+										stepSize: 25,
+										callback: (v) => v + "%",
+									},
 								},
 							}
 						: {}),
@@ -61,9 +140,19 @@ export function Trend({ row, rows, pareto = false }) {
 		return () => chart.destroy();
 	}, [series, pareto]);
 	return series.length ? (
-		<div style={{ height: 250 }}>
-			<canvas ref={canvas} />
-		</div>
+		<>
+			<div className="ci-legend">
+				<span>{pareto ? "Déficit por cidade" : "Entregas por dia"}</span>
+				{pareto && <span>Acumulado (%)</span>}
+			</div>
+			<div className="ci-plot">
+				<canvas
+					ref={canvas}
+					aria-label={pareto ? "Pareto do déficit" : "Evolução de entregas"}
+					role="img"
+				/>
+			</div>
+		</>
 	) : (
 		<p>
 			{pareto
@@ -139,6 +228,98 @@ const kinds = {
 	close: "Fechamento",
 	reopen: "Reabertura",
 };
+function ScopePicker({ data, keys, pick }) {
+	const [tab, setTab] = useState(0);
+	const [query, search] = useState("");
+	const groups = [[data.overall], data.regions, data.cities];
+	const normalize = (value) =>
+		value
+			.normalize("NFD")
+			.replace(/[\u0300-\u036f]/g, "")
+			.toLowerCase();
+	const options = groups[tab].filter((r) =>
+		normalize([r.city, r.name, r.uf].join(" ")).includes(
+			normalize(query.trim()),
+		),
+	);
+	return (
+		<div className="ci-picker">
+			<div className="ci-tabs">
+				{["Geral", "Regionais", "Cidades"].map((t, i) => (
+					<button
+						type="button"
+						key={t}
+						aria-pressed={tab === i}
+						onClick={() => {
+							if (tab !== i) {
+								setTab(i);
+								search("");
+								pick(i === 0 ? ["global"] : []);
+							}
+						}}
+					>
+						{t}
+					</button>
+				))}
+			</div>
+			{tab !== 0 && (
+				<label className="ci-find">
+					<Search size={16} />
+					<input
+						type="search"
+						placeholder={
+							tab === 1 ? "Pesquisar regional" : "Pesquisar cidade ou regional"
+						}
+						value={query}
+						onChange={(e) => search(e.target.value)}
+					/>
+				</label>
+			)}
+			<div className="ci-options">
+				{options.map((r) => (
+					<label key={r.key}>
+						<input
+							type="checkbox"
+							checked={keys.includes(r.key)}
+							onChange={(e) =>
+								pick(
+									e.target.checked
+										? [...keys, r.key]
+										: keys.filter((k) => k !== r.key),
+								)
+							}
+						/>
+						<span>
+							{r.city || r.name}
+							{r.city && <small>{r.name}</small>}
+						</span>
+						{r.origin && r.origin !== r.key && <small>Herdada</small>}
+						<b>
+							{r.target ? r.target.toLocaleString("pt-BR") + "%" : "Sem meta"}
+						</b>
+					</label>
+				))}
+				{!options.length && <p>Nenhum resultado.</p>}
+			</div>
+			{tab !== 0 && (
+				<div className="ci-actions">
+					<button
+						type="button"
+						disabled={!options.length}
+						onClick={() =>
+							pick([...new Set([...keys, ...options.map((r) => r.key)])])
+						}
+					>
+						Selecionar resultados
+					</button>
+					<button type="button" onClick={() => pick([])}>
+						Limpar
+					</button>
+				</div>
+			)}
+		</div>
+	);
+}
 export function Settings({ data, url, done }) {
 	const p = data.permissions;
 	const [keys, pick] = useState(["global"]);
@@ -187,65 +368,70 @@ export function Settings({ data, url, done }) {
 				<>
 					{(p.target || p.plan) && (
 						<section>
-							<h2>Escopo · {data.month}</h2>
-							<select
-								multiple
-								size={8}
-								aria-label="Selecionar escopos"
-								value={keys}
-								onChange={(e) =>
-									pick([...e.target.selectedOptions].map((x) => x.value))
-								}
-							>
-								{scopes.map((r) => (
-									<option key={r.key} value={r.key}>
-										{label(r)} · {r.target ? r.target + "%" : "Sem meta"}{" "}
-										{r.origin && r.origin !== r.key ? "(herdada)" : ""}
-									</option>
-								))}
-							</select>
-							<p>{selected.map(label).join(", ")}</p>
-							{p.target && (
-								<form
-									onSubmit={submit("target", (f) => Number(f.get("value")))}
-								>
-									<label>
-										Meta (%){" "}
-										<input
-											required
-											name="value"
-											type="number"
-											min="0.01"
-											max="10000"
-											step="0.01"
-										/>
-									</label>
-									<button type="submit" disabled={!keys.length}>Salvar meta</button>
-									<button
-										type="button"
-										disabled={!keys.length}
-										onClick={() => save("target", null)}
-									>
-										Remover personalização
-									</button>
-								</form>
-							)}
-							{p.plan && (
-								<form onSubmit={submit("plan", (f) => f.get("value"))}>
-									<textarea
-										name="value"
-										maxLength={2000}
-										required
-										placeholder="Justificativa e plano de ação"
-									/>
-									<button type="submit" disabled={keys.length !== 1}>Registrar plano</button>
-								</form>
-							)}
+							<h2>
+								<Target />
+								Metas e planos de ação
+							</h2>
+							<div className="ci-config">
+								<ScopePicker data={data} keys={keys} pick={pick} />
+								<div className="ci-editor">
+									<small>Seleção atual · {selected.length}</small>
+									<strong>
+										{selected.map(label).join(", ") ||
+											"Nenhum local selecionado"}
+									</strong>
+									{p.target && (
+										<form
+											onSubmit={submit("target", (f) => Number(f.get("value")))}
+										>
+											<label>
+												Meta (%){" "}
+												<input
+													required
+													name="value"
+													type="number"
+													min="0.01"
+													max="10000"
+													step="0.01"
+												/>
+											</label>
+											<button type="submit" disabled={!keys.length}>
+												<Check size={16} />
+												Salvar meta
+											</button>
+											<button
+												type="button"
+												disabled={!keys.length}
+												onClick={() => save("target", null)}
+											>
+												<Undo2 size={16} />
+												Restaurar padrão
+											</button>
+										</form>
+									)}
+									{p.plan && (
+										<form onSubmit={submit("plan", (f) => f.get("value"))}>
+											<textarea
+												name="value"
+												maxLength={2000}
+												required
+												placeholder="Justificativa e plano de ação"
+											/>
+											<button type="submit" disabled={keys.length !== 1}>
+												Registrar plano
+											</button>
+										</form>
+									)}
+								</div>
+							</div>
 						</section>
 					)}
 					{p.calendar && (
 						<section>
-							<h2>Calendário operacional</h2>
+							<h2>
+								<CalendarDays />
+								Calendário operacional
+							</h2>
 							<form
 								onSubmit={submit("calendar", (f) => ({
 									weekdays: f.getAll("weekday").map(Number),
@@ -257,7 +443,7 @@ export function Settings({ data, url, done }) {
 							>
 								{["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(
 									(name, i) => (
-										<label key={name}>
+										<label className="ci-day" key={name}>
 											<input
 												name="weekday"
 												type="checkbox"
@@ -275,12 +461,19 @@ export function Settings({ data, url, done }) {
 										defaultValue={data.calendar?.holidays.join(", ")}
 									/>
 								</label>
-								<button type="submit">Salvar calendário</button>
+								<button type="submit">
+									<Check size={16} />
+									Salvar calendário
+								</button>
 							</form>
 						</section>
 					)}
 					{p.alerts && (
 						<section>
+							<h2>
+								<BellRing />
+								Central de atenção
+							</h2>
 							<form onSubmit={submit("alerts", (f) => Number(f.get("value")))}>
 								<label>
 									Déficit mínimo de atenção{" "}
@@ -311,7 +504,10 @@ export function Settings({ data, url, done }) {
 			)}
 			{data.history && (
 				<section>
-					<h2>Últimas alterações</h2>
+					<h2>
+						<History />
+						Últimas alterações
+					</h2>
 					{data.history.map((event, i) => (
 						<p key={i}>
 							{new Date(event.recorded_at).toLocaleString("pt-BR")} ·{" "}
