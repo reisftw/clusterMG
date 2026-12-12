@@ -438,12 +438,10 @@ async function reconcileAppointmentsWithMapa({
 	return summary;
 }
 
-function getAutomaticEligibility(data, { today, startDate = "" }) {
+function getAutomaticEligibility(data, { startDate = "" }) {
 	const date = toDateKey(data.data || data.data_agendamento);
 	if (!date) return { ok: false, reason: "sem_data" };
 	if (startDate && date < startDate) return { ok: false, reason: "antes_do_periodo" };
-	if (data.status === STATUS_WAITING && date > today) return { ok: false, reason: "aguardando_dia" };
-	if (data.status === STATUS_SENT_TO_TECHNICIAN && date > today) return { ok: false, reason: "ainda_no_prazo" };
 	if (!AUTOMATIC_STATUSES.has(data.status)) return { ok: false, reason: "status_nao_elegivel" };
 	return { ok: true };
 }
@@ -494,7 +492,9 @@ function classifyServiceOrderState(payload, serviceOrder, { onlineResponse = fal
 	const candidates = findServiceOrderCandidates(payload, serviceOrder);
 	const hasOpenOrder = candidates.some((item) => {
 		const status = normalizeText(firstText(item, ["status", "source_status", "status_ordem_servico", "situacao", "descricao_status"]));
-		return status && !/finaliz|conclu|encerr|baixad|cancelad/.test(status);
+		const type = normalizeText(firstText(item, ["tipo", "source_type", "tipo_ordem_servico", "descricao", "servico"]));
+		const withdrawalType = !type || (/retir|cancelamento|recolh/.test(type) && !/liberacao de portas/.test(type));
+		return withdrawalType && status && !/finaliz|conclu|encerr|baixad|cancelad/.test(status);
 	});
 	if (hasOpenOrder) return { state: "open", reason: "open_service_order" };
 	if (onlineResponse) return { state: "completed", reason: "no_open_service_order" };
@@ -897,4 +897,5 @@ module.exports = {
 	startCompletedAppointmentsWorker,
 	stopCompletedAppointmentsWorker,
 	getCompletedAppointmentsWorkerStatus,
+	__testables: { classifyServiceOrderState, getAutomaticEligibility },
 };

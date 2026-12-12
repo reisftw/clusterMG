@@ -79,6 +79,17 @@ export const buscarHistoricoGeralAgendamentos = async (filters = {}) => {
 	return requestVpsApi(`/agendamentos/historico-geral?${params.toString()}`);
 };
 
+export const buscarStatusDespachosBackoffice = (keys) =>
+	requestVpsApi("/agendamentos/despachos/backoffice/status", { method: "POST", body: JSON.stringify({ keys }) });
+
+export const atualizarStatusDespachoBackoffice = (dispatchKey, payload) =>
+	requestVpsApi(`/agendamentos/despachos/backoffice/${encodeURIComponent(dispatchKey)}`, { method: "PUT", body: JSON.stringify(payload) });
+
+export const buscarHistoricoDespachosBackoffice = (filters = {}) => {
+	const params = new URLSearchParams(filters);
+	return requestVpsApi(`/agendamentos/despachos/backoffice/historico?${params.toString()}`);
+};
+
 const postAction = (id, action, body = {}) =>
 	requestVpsApi(`/agendamentos/${encodeURIComponent(id)}/${action}`, {
 		method: "POST",

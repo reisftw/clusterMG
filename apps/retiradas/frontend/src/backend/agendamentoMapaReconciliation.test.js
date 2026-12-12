@@ -255,7 +255,7 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(release).toHaveBeenCalledTimes(1);
 	});
 
-	it("conclui com evidencia, envia vencidos sem recolhimento para recontato e preserva datas futuras", async () => {
+	it("conclui com evidencia, envia vencidos sem recolhimento para recontato e verifica datas futuras", async () => {
 		const documents = {
 			listAllDocuments: vi.fn(async () => [
 				{
@@ -357,9 +357,9 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(agendamentosRepository.recordAppointmentLog).not.toHaveBeenCalled();
 		expect(agendamentosRepository.deleteAppointmentLogsByType).not.toHaveBeenCalled();
 		expect(summary).toMatchObject({
-			checked: 4,
+			checked: 5,
 			concluidos: 1,
-			aindaAbertos: 3,
+			aindaAbertos: 4,
 			recontatos: 2,
 			mapOrders: 1,
 		});

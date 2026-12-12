@@ -98,6 +98,7 @@ function getQueryService() {
 function getWorkflowService() {
 	return require("../agendamentoWorkflow");
 }
+function getBackofficeDispatchService() { return require("../backofficeDispatchService"); }
 
 async function appointmentForAction(req) {
 	const current = await agendamentosRepository.getAppointment(req.params.id);
@@ -162,6 +163,9 @@ function createAgendamentosRouter({
 	router.get("/historico-geral", requireView, async (req, res, next) => {
 		try { res.json(await getWorkflowService().generalHistory(req.query, req.user)); } catch (error) { next(error); }
 	});
+	router.post("/despachos/backoffice/status", requireCsrfToken, requireManage, async (req,res,next)=>{try{res.json({items:await getBackofficeDispatchService().statuses(req.body?.keys||[])});}catch(error){next(error);}});
+	router.put("/despachos/backoffice/:dispatchKey", requireCsrfToken, requireManage, async (req,res,next)=>{try{res.json({item:await getBackofficeDispatchService().setStatus({...req.body,dispatchKey:req.params.dispatchKey},req.user)});}catch(error){next(error);}});
+	router.get("/despachos/backoffice/historico", requireManage, async (req,res,next)=>{try{res.json(await getBackofficeDispatchService().history(req.query||{}));}catch(error){next(error);}});
 
 	router.get("/configuracao/recontato", requireView, async (_req, res, next) => {
 		try { res.json(await getWorkflowService().getRecontactSettings()); } catch (error) { next(error); }

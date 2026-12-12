@@ -62,4 +62,18 @@ describe("distribuição diária para BackOffice", () => {
 		const url = backofficeWhatsappUrl("(34) 99999-0000", "Olá, Ana!");
 		expect(url).toBe("https://wa.me/5534999990000?text=Ol%C3%A1%2C%20Ana!");
 	});
+
+	it("inclui o agente autorizado da cidade como destinatário", () => {
+		const plan = buildBackofficeDispatchPlan(
+			[{ id: "agenda-1", codigo_cliente: "4", cliente_nome: "Cliente D", cidade: "Uberlândia" }],
+			"2026-12-11",
+			regionais,
+			[{ cidade: "Uberlandia", responsavel: { nome: "Agente Centro", telefone: "34966660000" } }],
+		);
+
+		const agent = plan.groups.find((group) => group.area === "authorized_agent");
+		expect(agent).toBeTruthy();
+		expect(agent.areaLabel).toBe("Agente autorizado");
+		expect(agent.message).toContain("Cliente D");
+	});
 });
