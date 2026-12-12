@@ -18,7 +18,7 @@ import ResetPasswordPage from "../modules/auth/components/ResetPasswordPage";
 import MaintenanceBoundary from "../modules/maintenance/components/MaintenanceBoundary";
 import HomeRoute from "./HomeRoute";
 import ProtectedRoute from "./ProtectedRoute";
-import { ROUTES } from "./routes";
+import { ROUTES, cityPages } from "./routes";
 import { resolvePageTitle } from "../utils/pageTitle";
 
 const Dashboard = lazy(
@@ -61,6 +61,7 @@ const TecnicosAuditoriaRelatorios = lazy(
 const EquipmentRecovery = lazy(
 	() => import("../modules/equipmentRecovery/components/EquipmentRecoveryPage"),
 );
+const CityPage = lazy(() => import("../modules/serviceOrders/cities/CityPage"));
 const ServiceOrderCancellations = lazy(
 	() =>
 		import(
@@ -831,6 +832,13 @@ const AppRouter = () => (
 								}
 							/>
 						))}
+						{cityPages.map(page => <Route key={page.path} path={page.path} element={
+							<ProtectedRoute requiredPermission={["service_orders.cities.access.view"]}>
+								<ProtectedRoute requiredPermission={page.permission}>
+									<CityPage page={page} />
+								</ProtectedRoute>
+							</ProtectedRoute>
+						}/>)}
 						<Route
 							path={ROUTES.ORDENS_SERVICO_CANCELAMENTOS}
 							element={

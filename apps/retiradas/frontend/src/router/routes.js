@@ -1,3 +1,12 @@
+export const cityPages = [
+	{label:"Visão Geral",path:"/ordens-servico/cidades/visao-geral",permission:["service_orders.cities.visao-geral.view"]},
+	{label:"Regionais",path:"/ordens-servico/cidades/regionais",permission:["service_orders.cities.regionais.view"]},
+	{label:"Cidades",path:"/ordens-servico/cidades/municipios",permission:["service_orders.cities.municipios.view"]},
+	{label:"Mapa de Desempenho",path:"/ordens-servico/cidades/mapa",permission:["service_orders.cities.mapa.view"]},
+	{label:"Relatórios",path:"/ordens-servico/cidades/relatorios",permission:["service_orders.cities.relatorios.view"]},
+	{label:"Configurações",path:"/ordens-servico/cidades/configuracoes",permission:["service_orders.cities.configuracoes.manage"]},
+];
+
 export const ROUTES = {
 	LOGIN: "/login",
 	FORGOT_PASSWORD: "/esqueci-senha",

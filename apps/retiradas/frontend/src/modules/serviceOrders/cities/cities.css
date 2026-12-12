@@ -1,0 +1,140 @@
+.ci-root {
+	max-width: 1500px;
+	margin: auto;
+	padding: 20px;
+	color: var(--text-primary, #173755);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+.ci-root :is(h1, h2, h3) {
+	font-weight: 750;
+	margin: 0 auto 8px 0;
+}
+.ci-root h1 {
+	font-size: 25px;
+}
+.ci-root h2 {
+	font-size: 18px;
+}
+.ci-root :is(section, fieldset) {
+	min-width: 0;
+}
+.ci-root section,
+.ci-summary > div {
+	background: var(--card-bg, #fff);
+	border: 1px solid #dbe6ef;
+	border-radius: 8px;
+	padding: 16px;
+	margin-bottom: 10px;
+}
+.ci-root small {
+	display: block;
+	color: #526981;
+	font-weight: 600;
+}
+.ci-head,
+.ci-root form {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+.ci-root :is(input:not([type="checkbox"]), select, textarea, button, a) {
+	border-radius: 6px;
+	padding: 9px 12px;
+	border: 1px solid #cfdeeb;
+	font: inherit;
+	max-width: 100%;
+	background: white;
+	color: #18405f;
+}
+.ci-root :is(button, a) {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	background: #075bb5;
+	color: white;
+	cursor: pointer;
+	font-size: 14px;
+	font-weight: 600;
+}
+.ci-root :is(button, a):hover {
+	background: #034183;
+}
+.ci-root button:disabled {
+	opacity: 0.55;
+}
+.ci-root select[multiple],
+.ci-root textarea {
+	width: 100%;
+	margin-bottom: 10px;
+}
+.ci-root p {
+	margin: 10px 0;
+	font-size: 14px;
+}
+.ci-summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+	gap: 10px;
+}
+.ci-summary strong {
+	display: block;
+	margin-top: 7px;
+	font-size: 20px;
+	overflow-wrap: anywhere;
+}
+.ci-summary > div:first-child {
+	border-top: 3px solid #00865c;
+	color: #027657;
+}
+.ci-scroll {
+	overflow: auto;
+}
+.ci-root table {
+	width: 100%;
+	font-size: 14px;
+	border-collapse: collapse;
+}
+.ci-root :is(th, td) {
+	text-align: right;
+	padding: 11px;
+	border-bottom: 1px solid #e1e8ef;
+}
+.ci-root :is(td, th):nth-child(2) {
+	text-align: left;
+}
+.ci-root td button {
+	background: none;
+	border: none;
+	color: #095ca7;
+	padding: 2px 0;
+	text-align: left;
+}
+.ci-root td button:hover {
+	color: #063873;
+	background: #eff6ff;
+}
+.ci-root th {
+	background: #f1f6fb;
+	white-space: nowrap;
+}
+.ci-root .ci-warning,
+.ci-root [role="alert"] {
+	padding: 12px;
+	background: #fff4df;
+	color: #854500;
+	border-left: 4px solid #df8212;
+}
+@media (max-width: 640px) {
+	.ci-root {
+		padding: 8px;
+	}
+	.ci-root section {
+		padding: 10px;
+	}
+	.ci-summary {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}

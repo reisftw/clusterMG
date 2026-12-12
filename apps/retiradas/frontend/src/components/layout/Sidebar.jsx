@@ -59,11 +59,12 @@ import { getRoleLabel, hasAnyPermission } from "../../constants/roles";
 import { useAuthContext } from "../../context/AuthContext";
 import { useLayoutMode } from "../../context/LayoutModeContext";
 import { buscarEstatisticasAtendimento } from "../../modules/atendimento/services/atendimentoService";
-import { ROUTES } from "../../router/routes";
+import { ROUTES, cityPages } from "../../router/routes";
 import { obterContadoresNotificacoes } from "../../services/internalNotificationsService";
 import { subscribeRealtimeTopics } from "../../services/realtimeEvents";
 
 const NAV_ITEMS = [
+	...cityPages.map(page=>({...page,cityPage:true,icon:MapPin})),
 	{
 		label: "Acerto de Estoque",
 		path: ROUTES.ACERTO_ESTOQUE,
@@ -1015,6 +1016,7 @@ const MENU_GROUPS = [
 		label: "Ordem de Serviço",
 		icon: ClipboardCheck,
 		paths: [
+			...cityPages.map(page=>page.path),
 			ROUTES.ORDENS_SERVICO_SOLICITACAO,
 			ROUTES.ORDENS_SERVICO_COMPROVANTE,
 			ROUTES.ORDENS_SERVICO_CANCELAMENTOS,
@@ -1681,7 +1683,25 @@ function ConfigurationGroupItems({
 // — substitui a cadeia de ternarios encadeados (administrativo/tecnicos/
 // fallback) por uma tabela de despacho; os 2 componentes ja recebem
 // exatamente o mesmo conjunto de props.
+function ServiceOrderGroupItems(props) {
+	const { group, pathname, clickedGroups, isModernLayout, onNavigate, submenuClass, displayLabel } = props;
+	const { search } = useLocation();
+	const inside = pathname.startsWith("/ordens-servico/cidades/");
+	const items = group.items.filter(item=>item.cityPage).map(item=>({...item,path:item.path+(inside?search:"")}));
+	return <>
+		{group.items.filter(item=>!item.cityPage).map(item=>{
+			const Icon=item.icon;
+			return <NavLink key={item.path} to={item.path} onClick={onNavigate} className={submenuClass}><Icon size={15}/><span>{displayLabel(item.label,item.path)}</span></NavLink>;
+		})}
+		<AdminNestedSection {...props} title="Cidades" icon={MapPinned} items={items}
+			open={clickedGroups.serviceCities ?? inside} active={inside}
+			toggleKey="serviceCities" labelFormatter={label=>label}
+			submenuWrapClass={getSubmenuWrapClass(isModernLayout)} />
+	</>;
+}
+
 const GROUP_ITEMS_COMPONENTS = {
+	ordens_servico: ServiceOrderGroupItems,
 	administrativo: AdministrativeGroupItems,
 	tecnicos: TecnicosGroupItems,
 	logistica: LogisticaGroupItems,
@@ -1908,6 +1928,7 @@ function useSidebarMenuItems({ currentUser, isModernLayout }) {
 	const visibleItems = useMemo(
 		() =>
 			NAV_ITEMS.filter((item) => {
+				if (item.cityPage && !hasAnyPermission(currentUser, ["service_orders.cities.access.view"])) return false;
 				if (HIDDEN_RETIRADAS_MENU_PATHS.has(item.path)) return false;
 				return item.publicAuthenticated
 					? Boolean(currentUser)
