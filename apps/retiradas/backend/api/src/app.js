@@ -800,6 +800,8 @@ function getPublicStaticCacheKey(domain, { compact = false } = {}) {
 	return `${key}:${compact ? "compact" : "full"}`;
 }
 
+const readPublicSnapshot = require("./publicSnapshotReader")(buildSnapshotDomain);
+
 function getCachedPublicStaticSnapshot(domain, options = {}) {
 	const key = String(domain || "").trim();
 	if (!PUBLIC_STATIC_CACHE_TTL_MS || !key) return null;
@@ -3088,7 +3090,7 @@ function createApp() {
 				return;
 			}
 
-			const dynamicSnapshot = await buildSnapshotDomain(domain, { compact });
+			const dynamicSnapshot = await readPublicSnapshot(domain, { compact });
 			if (!dynamicSnapshot) {
 				res.status(404).json({ error: "Snapshot nao encontrado." });
 				return;
