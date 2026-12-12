@@ -398,7 +398,7 @@ function BackofficeDispatchModal({ plan, selectedDay, onClose, onError }) {
 
 	useEffect(() => {
 		const regionals = [...new Set(plan.groups.map((group) => group.regional))];
-		setOpenRegionals(Object.fromEntries(regionals.map((regional) => [regional, true])));
+		setOpenRegionals(Object.fromEntries(regionals.map((regional) => [regional, false])));
 		buscarStatusDespachosBackoffice(plan.groups.map((group) => group.id))
 			.then((response) => setStatuses(Object.fromEntries((response.items || []).map((item) => [item.dispatch_key, item]))))
 			.catch(() => setStatuses({}));
