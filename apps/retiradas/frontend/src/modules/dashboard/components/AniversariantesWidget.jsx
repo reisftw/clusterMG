@@ -56,7 +56,7 @@ const AniversariantesWidget = () => {
 	}
 
 	return (
-		<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
+		<div className="overview-dates overview-birthdays bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
 			{/* Header */}
 			<div className="flex items-center gap-2 mb-4">
 				<div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
@@ -70,7 +70,7 @@ const AniversariantesWidget = () => {
 				<div className="bg-gradient-to-r from-orange-50 to-orange-100 border border-orange-100 rounded-xl px-4 py-3 mb-4 flex items-center justify-between">
 					<div>
 						<p className="text-sm font-bold text-orange-700">
-							🎂 {proximo.nome.split(" ").slice(0, 2).join(" ")}
+							{proximo.nome.split(" ").slice(0, 2).join(" ")}
 						</p>
 						<p className="text-xs text-orange-500 mt-0.5">{proximo.cargo}</p>
 					</div>

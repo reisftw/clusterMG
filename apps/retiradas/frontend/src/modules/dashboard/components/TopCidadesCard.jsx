@@ -50,7 +50,7 @@ export default function TopCidadesCard({ ordens, rankingOverride = null }) {
 			.slice(0, 10);
 	}, [ordens, rankingOverride]);
 
-	const maxTotal = top10[0]?.total || 1;
+	const maxTotal = Math.max(1, ...top10.map((item) => Number(item.total) || 0));
 
 	return (
 		<div className="top-cidades-card">
@@ -62,6 +62,16 @@ export default function TopCidadesCard({ ordens, rankingOverride = null }) {
 				<span className="top-cidades-subtitle">por volume de O.S</span>
 			</div>
 
+			{top10.length > 0 && (
+				<div className="city-volume-chart" aria-hidden="true">
+					{top10.map((item, idx) => (
+						<div key={idx} title={item.cidade + ": " + item.total + " O.S."}>
+							<span style={{ height: (item.total / maxTotal) * 100 + "%" }} />
+							<b>{idx + 1}</b>
+						</div>
+					))}
+				</div>
+			)}
 			<ol className="top-cidades-lista">
 				{top10.map((item, idx) => (
 					<li key={`${item.cidade}-${idx}`} className="top-cidades-item">
@@ -85,7 +95,7 @@ export default function TopCidadesCard({ ordens, rankingOverride = null }) {
 							/>
 						</div>
 
-						<span className="cidade-total">{item.total}</span>
+						<span className="cidade-total">{Number(item.total).toLocaleString("pt-BR")}</span>
 					</li>
 				))}
 			</ol>
