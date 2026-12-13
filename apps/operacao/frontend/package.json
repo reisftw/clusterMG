@@ -23,7 +23,7 @@
 		"@vitejs/plugin-react": "^5.1.1",
 		"tailwindcss": "^4.2.1",
 		"vite": "^7.2.4",
-		"vitest": "4.1.11"
+		"vitest": "4.1.12"
 	},
 	"optionalDependencies": {
 		"@emnapi/core": "^1.11.3",
