@@ -4,6 +4,7 @@ import {
 	AlertTriangle, PackageCheck, PackageX, Settings, Trash2, UserCheck, UserMinus, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import "./AgendamentosOperacao.css";
 import Spinner from "../../../components/ui/Spinner";
 import { hasPermission } from "../../../constants/roles";
 import { useAuthContext } from "../../../context/AuthContext";
@@ -98,15 +99,15 @@ function MetricCard({ label, value, tone, icon: Icon, selected, onClick }) {
 		yellow: "border-yellow-200 bg-yellow-50 text-yellow-800",
 		green: "border-emerald-200 bg-emerald-50 text-emerald-700",
 	};
-	return <button type="button" onClick={onClick} className={`min-w-0 rounded-xl border p-4 text-left transition ${tones[tone]} ${selected ? "ring-2 ring-blue-500 ring-offset-2" : "hover:-translate-y-0.5"}`}>
+	return <button type="button" aria-pressed={selected} data-tone={tone} onClick={onClick} className={`min-w-0 rounded-xl border p-4 text-left transition ${tones[tone]} ${selected ? "ring-2 ring-blue-500 ring-offset-2" : "hover:-translate-y-0.5"}`}>
 		<div className="flex items-center gap-3"><Icon size={20}/><div className="min-w-0"><p className="truncate text-xs font-bold uppercase">{label}</p><p className="text-2xl font-black">{Number(value || 0).toLocaleString("pt-BR")}</p></div></div>
 	</button>;
 }
 
 function Overlay({ title, children, onClose, width = "max-w-2xl", layerClass = "z-50" }) {
 	return <div className={`fixed inset-0 ${layerClass} flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm`}>
-		<div className={`max-h-[92vh] w-full ${width} overflow-y-auto rounded-2xl bg-white shadow-2xl`}>
-			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white p-5"><h2 className="text-lg font-bold text-gray-900">{title}</h2><button type="button" onClick={onClose} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><XCircle size={20}/></button></div>
+		<div role="dialog" aria-modal="true" aria-label={title} className={`ag-dialog max-h-[92vh] w-full ${width} overflow-y-auto rounded-2xl bg-white shadow-2xl`}>
+			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white p-5"><h2 className="text-lg font-bold text-gray-900">{title}</h2><button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><XCircle size={20}/></button></div>
 			<div className="p-5">{children}</div>
 		</div>
 	</div>;
@@ -246,16 +247,16 @@ export default function AgendamentosV2Page() {
 		["Concluídos", Number(summary.concluidos_sem_multa || 0) + Number(summary.multas || 0), "green", CheckCircle2, "completed"],
 	];
 
-	return <div className="space-y-5">
-		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div><h1 className="text-xl font-black text-gray-950">Agendamentos</h1><p className="text-sm text-gray-500">Gestão de retiradas, recontatos e reagendamentos.</p></div>
+	return <div className="ag-work">
+		<div className="ag-title flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+			<div><h1><CalendarClock size={24}/>Agendamentos</h1><p>Retiradas e recontatos</p></div>
 			<div className="flex flex-wrap gap-2">
 				{canManage && <button type="button" title="Editar mensagem padrão de recontato" onClick={async () => { setError(""); try { setRecontactSettings(await buscarConfiguracaoRecontato()); } catch (requestError) { setError(requestError?.message || "Não foi possível carregar a mensagem padrão."); } }} className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold text-gray-700"><Settings size={16}/>Mensagem de recontato</button>}
 				<button type="button" onClick={() => runAction(async () => { await executarVerificacaoAgendamentos(); })} disabled={!canManage || saving} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 disabled:opacity-50"><RefreshCw size={16} className={saving ? "animate-spin" : ""}/>Verificar O.S. concluídas</button>
 				{canManage && <button type="button" onClick={() => setModal({})} className="btn-primary inline-flex items-center gap-2"><Plus size={16}/>Novo agendamento</button>}
 			</div>
 		</div>
-		<div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+		<div className="ag-scope flex flex-wrap gap-2 border-b border-gray-200 pb-3">
 			<button type="button" onClick={() => { setMineOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${!mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
 			<button type="button" onClick={() => { setMineOnly(true); setUnassignedOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
 			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
@@ -265,40 +266,77 @@ export default function AgendamentosV2Page() {
 			<button type="button" onClick={() => setMineOnly(false)} className="shrink-0 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white">Ver todos os agendamentos</button>
 		</div>}
 
-		<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+		<div className="ag-counters">
 			{cards.map(([label,value,tone,icon,target]) => <MetricCard key={label} label={label} value={value} tone={tone} icon={icon} selected={period === target} onClick={() => { setStatus(""); setPeriod(target); }}/>) }
 		</div>
 
-		<div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
-			<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-				<div><p className="font-bold text-blue-950">Match atual e verificação automática</p><p className="mt-1 text-xs text-blue-800">Executada no backend a cada 30 minutos, com bloqueio de sobreposição e evidência de conclusão.</p></div>
-				<div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-full bg-white px-3 py-1">Última: {formatDateTime(reconciliation?.lastAutomaticRun)}</span><span className="rounded-full bg-white px-3 py-1">Próxima em até 30 min</span><span className="rounded-full bg-white px-3 py-1 text-orange-700">{summary.sla_excedido || 0} fora do SLA</span></div>
-			</div>
-		</div>
-
-		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-			<div className="flex flex-wrap gap-2">{quickFilters.map(([key,label]) => <button key={key} type="button" onClick={() => { setPeriod(key); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
-			<div className={`mt-4 grid gap-3 ${mineOnly ? "md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]" : "md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(170px,1fr))]"}`}>
-				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" placeholder="Cliente, código, contrato, O.S., cidade, técnico..."/></label>
-				<select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item}>{item}</option>)}</select>
-				<select value={technician} onChange={(event) => setTechnician(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os técnicos</option>{technicians.map((item) => <option key={item}>{item}</option>)}</select>
-				{!mineOnly && <select value={unassignedOnly ? "unassigned" : ""} onChange={(event) => setUnassignedOnly(event.target.value === "unassigned")} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os responsáveis</option><option value="unassigned">Sem responsável</option></select>}
+		<div className="ag-layout">
+		<aside className="ag-side">
+			<section className="ag-calendar">
+				<div className="ag-month">
+					<strong><CalendarDays size={17}/>{month.toLocaleDateString("pt-BR",{month:"long",year:"numeric"})}</strong>
+					<div>
+						<button type="button" aria-label="Mês anterior" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={16}/></button>
+						<button type="button" onClick={()=>setMonth(new Date())}>Hoje</button>
+						<button type="button" aria-label="Próximo mês" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={16}/></button>
+					</div>
+				</div>
+				<p>Calendário geral · {monthItems.length} agendamentos</p>
+				<div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400">{["DOM","SEG","TER","QUA","QUI","SEX","SÁB"].map((day) => <span key={day}>{day}</span>)}</div>
+				<div className="ag-days">{calendarDays(month).map((day) => {
+					const count = grouped[day.key]?.length || 0;
+					const follow = dailyTotals[day.key]?.recontacts || 0;
+					return <button key={day.key} type="button" disabled={!count}
+						aria-label={formatDate(day.key) + ": " + count + " agendamentos, " + follow + " recontatos"}
+						aria-current={day.key === todayKey() ? "date" : undefined}
+						data-outside={!day.current} onClick={() => setSelectedDay(day.key)}>
+						{day.date.getDate()}
+						{count > 0 && <b>{count}</b>}
+						{follow > 0 && <i/>}
+					</button>;
+				})}</div>
+				<footer><span>Agendamentos</span><span>Recontatos</span></footer>
+			</section>
+			<section className="ag-sync">
+				<strong><RefreshCw size={15}/>Verificação de O.S.</strong>
+				<p>Última: {formatDateTime(reconciliation?.lastAutomaticRun)}</p>
+				<p>Próxima em até 30 min</p>
+				<b>{summary.sla_excedido || 0} fora do SLA</b>
+			</section>
+			<div className="ag-kpis"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{metrics.fila_recontato || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
+			<details className="ag-daily">
+				<summary>Recolhimentos por dia</summary>
+				<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><p className="text-xs text-gray-500">Agendados, concluídos e recontatos no mês selecionado.</p><div className="mt-4 grid gap-2 ">{Object.entries(dailyTotals).sort(([a],[b]) => b.localeCompare(a)).slice(0, 12).map(([day, totals]) => <div key={day} className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-bold">{formatDate(day)}</p><p className="mt-1 text-xs text-gray-600">{totals.total} agendados · {totals.completed} concluídos · {totals.recontacts} recontatos</p></div>)}</div></div>
+			</details>
+		</aside>
+		<section className="ag-queue">
+			<div className="ag-filters">
+				<div className="ag-heading">
+					<h2>{mineOnly ? "Minhas responsabilidades" : "Fila de trabalho"}</h2>
+					<span>{data.total || 0} registros</span>
+				</div>
+			<div className="ag-periods">{quickFilters.map(([key,label]) => <button key={key} aria-pressed={period === key} type="button" onClick={() => { setPeriod(key); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
+				<div className="ag-fields">
+				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input aria-label="Pesquisar agendamentos" value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" title="Cliente, código, contrato, O.S., cidade ou técnico" placeholder="Buscar cliente, O.S. ou cidade"/></label>
+				<select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item}>{item}</option>)}</select>
+				<select aria-label="Técnico" value={technician} onChange={(event) => setTechnician(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os técnicos</option>{technicians.map((item) => <option key={item}>{item}</option>)}</select>
+				{!mineOnly && <select aria-label="Responsável" value={unassignedOnly ? "unassigned" : ""} onChange={(event) => setUnassignedOnly(event.target.value === "unassigned")} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os responsáveis</option><option value="unassigned">Sem responsável</option></select>}
 			</div>
 		</div>
 
 		{error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</div>}
-		{loading ? <Spinner/> : <div className="grid gap-3 lg:grid-cols-2">
+		{loading ? <Spinner/> : <div className="ag-results">
 			{data.items.map((item) => {
 				const recontact = item.status === "Aguardando recontato";
 				const waitingCustomer = item.status === "Aguardando cliente";
 				const sent = item.status === "Enviado ao tecnico";
 				const sla = slaPresentation(item);
-				return <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${appointmentCardBorder(recontact, waitingCustomer)}`}>
-					<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
-					<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-3"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
+				return <article key={item.id} className={`ag-entry rounded-2xl border bg-white p-4 shadow-sm ${appointmentCardBorder(recontact, waitingCustomer)}`}>
+					<div className="ag-client"><div className="min-w-0"><p className="font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
+					<div className="ag-info"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
 					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
 					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {formatResponsibleName(item.responsavel_nome)}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
-					<div className="mt-4 flex flex-wrap gap-2">
+					<div className="ag-actions">
 						{sent && canManage && <button type="button" onClick={() => runAction(() => registrarRecolhido({ agendamento: item }))} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
 						{sent && canManage && <button type="button" onClick={() => setAction({ type: "notCollected", item })} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}
 						{(recontact || waitingCustomer) && canManage && !item.responsavel_id && <button type="button" onClick={() => runAction(() => assumirTratativa(item.id))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserCheck size={14}/>Assumir</button>}
@@ -318,30 +356,24 @@ export default function AgendamentosV2Page() {
 		</div>}
 
 		<div className="flex items-center justify-between"><p className="text-xs text-gray-500">{data.total || 0} registro(s)</p><div className="flex items-center gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronLeft size={16}/></button><span className="text-sm font-bold">{page} de {data.totalPages || 1}</span><button type="button" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronRight size={16}/></button></div></div>
-
-		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><CalendarDays className="text-blue-600" size={18}/><h2 className="font-bold capitalize">{month.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2></div><div className="flex gap-1"><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()-1, 1))} className="rounded-lg border p-2"><ChevronLeft size={16}/></button><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth()+1, 1))} className="rounded-lg border p-2"><ChevronRight size={16}/></button></div></div>
-			<div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400">{["DOM","SEG","TER","QUA","QUI","SEX","SÁB"].map((day) => <span key={day}>{day}</span>)}</div>
-			<div className="mt-1 grid grid-cols-7 gap-1">{calendarDays(month).map((day) => <button key={day.key} type="button" onClick={() => { if (grouped[day.key]?.length) setSelectedDay(day.key); }} className={`min-h-16 rounded-lg border p-2 text-left ${day.key === todayKey() ? "border-blue-400 bg-blue-50" : "border-gray-100"} ${day.current ? "text-gray-700" : "text-gray-300"}`}><span className="text-xs font-bold">{day.date.getDate()}</span>{grouped[day.key]?.length ? <div className="mt-2 flex items-center justify-between"><span className="rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{grouped[day.key].length}</span>{dailyTotals[day.key]?.recontacts ? <span className="h-2 w-2 rounded-full bg-orange-500"/> : null}</div> : null}</button>)}</div>
+		</section>
 		</div>
 
-		<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><h2 className="font-bold text-gray-950">Recolhimentos por dia</h2><p className="text-xs text-gray-500">Agendados, concluídos e recontatos no mês selecionado.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(dailyTotals).sort(([a],[b]) => b.localeCompare(a)).slice(0, 12).map(([day, totals]) => <div key={day} className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-bold">{formatDate(day)}</p><p className="mt-1 text-xs text-gray-600">{totals.total} agendados · {totals.completed} concluídos · {totals.recontacts} recontatos</p></div>)}</div></div>
-
-		<div className="grid gap-3 md:grid-cols-3"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{metrics.fila_recontato || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
 
 		{modal && <AgendamentoModal agendamento={modal.id ? modal : null} tecnicos={technicians} onClose={() => setModal(null)} onSalvar={async (payload) => { if (modal.id) await atualizarAgendamento(modal.id, payload); else await criarAgendamento(payload); setModal(null); await load(); }}/>} 
-		{selectedDay && <Overlay title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => { setSelectedDay(""); setDispatchPlan(null); }}>
+		{selectedDay && <Overlay width="max-w-3xl" title={`Agendamentos de ${formatDate(selectedDay)}`} onClose={() => { setSelectedDay(""); setDispatchPlan(null); }}>
 			<div className="mb-4 flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
 				<div><p className="text-sm font-bold text-emerald-950">Envio organizado por BackOffice</p><p className="mt-1 text-xs font-semibold text-emerald-800">Separe automaticamente por regional e cidade, copie a mensagem e abra o WhatsApp do responsável.</p></div>
 				<button type="button" disabled={dispatchLoading} onClick={prepareBackofficeDispatch} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"><RefreshCw size={16} className={dispatchLoading ? "animate-spin" : ""}/>{dispatchLoading ? "Verificando ordens..." : "Preparar envio"}</button>
 			</div>
 			{dispatchLoading ? <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="flex items-center gap-3"><RefreshCw className="animate-spin text-blue-600" size={20}/><div><p className="font-bold text-blue-950">Conferência em andamento</p><p className="text-sm text-blue-700">{dispatchPhase}</p></div></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-blue-100"><div className="h-full w-2/3 animate-pulse rounded-full bg-blue-600"/></div></div> : null}
-			<div className="space-y-2">{selectedItems.map((item) => {
+			<div className="ag-daily-list">{selectedItems.map((item) => {
 				const transitions = DAILY_STATUS_TRANSITIONS[item.status] || [];
 				return <div key={item.id} className="rounded-xl border p-3">
 					<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
 						<div className="min-w-0">
 							<p className="font-bold text-gray-950">({item.codigo_cliente || "Sem código"}) {item.cliente_nome || "Cliente sem nome"}</p>
-							<p className="mt-1 text-xs text-gray-500">{appointmentTime(item)} · {item.tecnico_nome || "A definir"}</p>
+							<p className="mt-1 text-xs text-gray-500"><strong><Clock size={13}/>{appointmentTime(item)}</strong> · {item.tecnico_nome || "A definir"}</p>
 							<p className="mt-1 text-xs font-semibold text-gray-700">{item.cidade || "Cidade não informada"}</p>
 						</div>
 						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">Status
@@ -464,7 +496,7 @@ function BackofficeDispatchModal({ plan, selectedDay, onClose, onError }) {
 
 		<div className="space-y-4">
 			{Object.entries(regionalGroups).map(([regional, groups]) => <section key={regional} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-				<button type="button" onClick={() => setOpenRegionals((current) => ({ ...current, [regional]: !current[regional] }))} className="flex w-full items-center justify-between gap-3 p-4 text-left"><div><h3 className="font-black text-slate-950">{regional}</h3><p className="mt-1 text-xs font-semibold text-slate-500">{groups.length} destinatário(s) · {groups.reduce((sum, group) => sum + group.items.length, 0)} item(ns) nos envios</p></div>{openRegionals[regional] ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}</button>
+				<button type="button" aria-expanded={Boolean(openRegionals[regional])} onClick={() => setOpenRegionals((current) => ({ ...current, [regional]: !current[regional] }))} className="flex w-full items-center justify-between gap-3 p-4 text-left"><div><h3 className="font-black text-slate-950">{regional}</h3><p className="mt-1 text-xs font-semibold text-slate-500">{groups.length} destinatário(s) · {groups.reduce((sum, group) => sum + group.items.length, 0)} item(ns) nos envios</p></div>{openRegionals[regional] ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}</button>
 				{openRegionals[regional] ? <div className="space-y-4 border-t p-4">{groups.map((group) => {
 				const whatsapp = backofficeWhatsappUrl(group.backoffice.telefone, group.message);
 				const sent = statuses[group.id]?.status === "ENVIADO";
