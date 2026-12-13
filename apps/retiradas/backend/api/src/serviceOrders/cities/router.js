@@ -56,13 +56,17 @@ function validate(kind, value, month) {
 			"Somente meses anteriores podem ser fechados.",
 		);
 }
-async function report(client, month) {
+async function report(client, month, options) {
 	const { rows } = await client.query(
 		"select kind,value from city_performance_events where month_key=$1 and kind in ('close','reopen') order by id desc limit 1",
 		[month],
 	);
 	if (rows[0]?.kind === "close") return { ...rows[0].value, closed: true };
-	return buildReport(await readSource(client, month), today());
+	const stage = options?.summaryOnly ? "resumo" : options?.withMap === false ? "indicadores" : "com-mapa";
+	return require("../../metrics").observeOperation(
+		{ kind: "report", name: "cidades", stage },
+		async () => buildReport(await readSource(client, month, options), today()),
+	);
 }
 async function save(client, month, body, actor) {
 	const { kind, value, keys } = body;
@@ -138,7 +142,7 @@ function handler(page, write = false) {
 					req.user.uid || req.user.email,
 				);
 			else {
-				data = await report(client, month);
+				data = await report(client, month, { withMap: page === "mapa" });
 				if (page === "configuracoes" && res.locals.cityAccess.audit) {
 					data.history = (
 						await client.query(
@@ -148,18 +152,22 @@ function handler(page, write = false) {
 						)
 					).rows;
 				} else if (page === "visao-geral") {
-					const previous = await report(client, periods(month).churnMonth);
+					// The previous period only needs official totals, never municipal allocations.
+					const previous = await report(client, periods(month).churnMonth, { summaryOnly: true });
 					data.previous = previous.overall;
 				}
 			}
 			await client.query("commit");
+			client.release();
+			client = null;
 			if (!res.locals.cityAccess.quality) {
 				delete data.missingChurn;
 				delete data.missingProduction;
 				delete data.official;
 			}
 			if (format) {
-				return require("./export")(data, format, res, req.query.region);
+				await require("./export")(data, format, res, req.query.region);
+				return;
 			}
 			res
 				.set("Cache-Control", "private, no-store")
