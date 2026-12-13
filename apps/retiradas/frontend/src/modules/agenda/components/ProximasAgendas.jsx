@@ -87,14 +87,14 @@ const ProximasAgendas = () => {
 	}, [eventos]);
 
 	return (
-		<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
+		<div className="upcoming-agenda bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
 			{/* Header */}
 			<div className="flex items-center justify-between mb-5">
 				<div className="flex items-center gap-2">
 					<div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center">
 						<Calendar size={16} className="text-blue-600" />
 					</div>
-					<p className="text-sm font-bold text-gray-900">Proximas Agendas</p>
+					<p className="text-sm font-bold text-gray-900">Próximas agendas</p>
 				</div>
 				<button
 					type="button"
