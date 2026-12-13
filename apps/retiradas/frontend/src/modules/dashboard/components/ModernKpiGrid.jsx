@@ -262,19 +262,16 @@ const ModernKpiGrid = ({
 	};
 	const details = {
 		feriados: buildHolidayDetail(resumo?.feriadosProximos),
-		valorRecuperadoMes: (() => {
-			const recovered = resumo?.operationalMetrics?.recoveredThisMonth || {};
-			const unclassified = Number(recovered.unclassified || 0);
-			return `${Number(recovered.total || 0).toLocaleString("pt-BR")} equipamentos no total: FAST ${Number(recovered.fast || 0).toLocaleString("pt-BR")} · AC ${Number(recovered.ac || 0).toLocaleString("pt-BR")} · AX ${Number(recovered.ax || 0).toLocaleString("pt-BR")}${unclassified ? ` · Sem tecnologia ${unclassified.toLocaleString("pt-BR")}` : ""}`;
-		})(),
+		valorRecuperadoMes: <RecoveryMix data={resumo?.operationalMetrics?.recoveredThisMonth} />,
 	};
 
 	return (
-		<section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+		<section className="overview-kpis grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
 			{KPI_CONFIG.filter((item) => !hiddenKeys.includes(item.key)).map(
 				(item) => (
 					<KpiCard
 						key={item.key}
+						metric={item.key}
 						{...item}
 						trend={dynamicTrends[item.key] || item.trend}
 						value={values[item.key]}
@@ -286,7 +283,22 @@ const ModernKpiGrid = ({
 	);
 };
 
+function RecoveryMix({ data }) {
+	const groups = [["FAST", data?.fast], ["AC", data?.ac], ["AX", data?.ax]];
+	const unknown = Number(data?.unclassified || 0);
+	return (
+		<span className="recovery-mix">
+			<strong>{Number(data?.total || 0).toLocaleString("pt-BR")} equipamentos</strong>
+			{groups.map(([label, count]) => (
+				<span key={label}>{label}<b>{Number(count || 0).toLocaleString("pt-BR")}</b></span>
+			))}
+			{unknown > 0 && <small>Sem tecnologia: {unknown.toLocaleString("pt-BR")}</small>}
+		</span>
+	);
+}
+
 const KpiCard = ({
+	metric,
 	label,
 	helper,
 	icon: Icon,
@@ -303,7 +315,7 @@ const KpiCard = ({
 	const valueSize = formattedValue.length > 15 ? "text-xl" : formattedValue.length > 11 ? "text-2xl" : "text-4xl";
 
 	return (
-		<article className="flex min-h-[172px] flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-card transition-shadow hover:shadow-md">
+		<article data-metric={metric} className="flex min-h-[172px] flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-card transition-shadow hover:shadow-md">
 			<div className="flex items-start gap-3">
 				<div
 					className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${iconClass}`}
@@ -316,12 +328,12 @@ const KpiCard = ({
 			</div>
 
 			<div className="mt-4">
-				<p className={`${valueSize} break-words font-black leading-tight text-slate-950`}>
+				<p className={`overview-value ${valueSize} break-words font-black leading-tight text-slate-950`}>
 					{formattedValue}
 				</p>
 				<p className="mt-2 text-xs font-semibold text-slate-500">{helper}</p>
 				{detail ? (
-					<p className="mt-1 text-xs font-extrabold leading-relaxed text-slate-700" title={detail}>
+					<p className="mt-1 text-xs font-extrabold leading-relaxed text-slate-700" title={typeof detail === "string" ? detail : undefined}>
 						{detail}
 					</p>
 				) : null}

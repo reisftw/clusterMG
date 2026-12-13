@@ -102,7 +102,7 @@ function Detail({ row, close }) {
 		</section>
 	);
 }
-function Ranking({ rows, open }) {
+function Ranking({ rows, open, municipal = false }) {
 	const [sort, setSort] = useState("production");
 	const [limit, setLimit] = useState(25);
 	const max = Math.max(
@@ -115,11 +115,11 @@ function Ranking({ rows, open }) {
 			<div className="ci-head">
 				<h2>
 					<Trophy />
-					Ranking {rows[0]?.city ? "por cidade" : "por regional"}{" "}
+					Ranking {municipal ? "por cidade" : "por regional"}{" "}
 					<em>{rows.length}</em>
 				</h2>
 				<select
-					aria-label="Ordenar"
+					aria-label={municipal ? "Ordenar cidades" : "Ordenar regionais"}
 					value={sort}
 					onChange={(e) => setSort(e.target.value)}
 				>
@@ -269,7 +269,7 @@ export default function CityPage({ page }) {
 				r.city.toLowerCase().includes(search.toLowerCase()),
 		) || [];
 	const current = local || data?.overall;
-	const selected = [...cities, ...(data?.regions || [])].find(
+	const selected = [...(data?.cities || []), ...(data?.regions || [])].find(
 		(r) => r.key === params.get("detalhe"),
 	);
 	const open = (key) => change("detalhe", key);
@@ -350,7 +350,12 @@ export default function CityPage({ page }) {
 							done={() => refresh((n) => n + 1)}
 						/>
 					) : selected ? (
-						<Detail row={selected} close={() => open("")} />
+						<>
+							<Detail key={selected.key} row={selected} close={() => open("")} />
+							{!selected.city && (
+								<Ranking municipal rows={data.cities.filter((city) => city.region === selected.region)} open={open} />
+							)}
+						</>
 					) : (
 						<>
 							<Summary row={current} />
@@ -417,7 +422,10 @@ export default function CityPage({ page }) {
 									)}
 								</section>
 							)}
-							{["mapa", "municipios"].includes(slug) && (
+							{(overview || slug === "regionais") && (
+								<Ranking rows={data.regions.filter((r) => !region || r.region === region)} open={open} />
+							)}
+							{(overview || ["mapa", "municipios"].includes(slug)) && (
 								<input
 									type="search"
 									placeholder="Pesquisar cidade"
@@ -428,17 +436,8 @@ export default function CityPage({ page }) {
 							)}
 							{slug === "mapa" ? (
 								<CityMap rows={cities} open={open} />
-							) : (
-								<Ranking
-									rows={
-										overview || slug === "regionais"
-											? data.regions.filter(
-													(r) => !region || r.region === region,
-												)
-											: cities
-									}
-									open={open}
-								/>
+							) : slug !== "regionais" && (
+								<Ranking municipal rows={cities} open={open} />
 							)}
 						</>
 					)}
