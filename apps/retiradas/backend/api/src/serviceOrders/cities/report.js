@@ -101,6 +101,17 @@ function reconcileGroups(items, totals, meta, day) {
 			const subset = group.filter(item => norm(item.owner) === name);
 			const total = subset.reduce((n, item) => n + item.quantity, 0);
 			if (total === quota) accepted.push(...subset);
+			// The March 2026 manual close excluded OUTROS outside the agent channel.
+			// Require exact agreement by day, channel and owner, never a proportional split.
+			else if (day.startsWith("2026-03-") && total > quota &&
+				subset.every(item => item.audited && Number.isInteger(item.other_orders) &&
+					item.other_orders >= 0 && item.other_orders <= item.quantity) &&
+				subset.reduce((n, item) => n + item.other_orders, 0) === total - quota) {
+				for (const item of subset) {
+					const quantity = item.quantity - item.other_orders;
+					if (quantity) accepted.push({ ...item, quantity });
+				}
+			}
 			// Only a single identified city can receive a lower official quota.
 			else if (total > quota && subset.length === 1 && subset[0].code)
 				accepted.push({ ...subset[0], quantity: quota });
