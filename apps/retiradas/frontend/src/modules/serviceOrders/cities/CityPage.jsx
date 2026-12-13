@@ -243,7 +243,8 @@ export default function CityPage({ page }) {
 				}
 			} catch (e) {
 				if (active) {
-					setResult(null);
+					const temporary = e instanceof TypeError || e.status === 429 || e.status >= 500;
+					if (!temporary || slug === "configuracoes") setResult(null);
 					setError(e.message);
 				}
 			} finally {
@@ -260,7 +261,7 @@ export default function CityPage({ page }) {
 			clearInterval(id);
 			window.removeEventListener("focus", load);
 		};
-	}, [url, reload]);
+	}, [url, reload, slug]);
 	const local = data?.regions.find((r) => r.region === region);
 	const cities =
 		data?.cities.filter(
@@ -311,7 +312,9 @@ export default function CityPage({ page }) {
 					<RefreshCw size={16} />
 				</button>
 			</div>
-			{error && <p role="alert">{error}</p>}
+			{error && <p role="alert" className="ci-warning">
+				{data && "Atualização indisponível. Exibindo a última leitura válida. "}{error}
+			</p>}
 			{!data && !error && (
 				<p role="status">Consultando entregas e cancelamentos…</p>
 			)}

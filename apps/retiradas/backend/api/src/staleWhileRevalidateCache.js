@@ -3,6 +3,8 @@ function startRefresh(cache, load) {
 	const pending = Promise.resolve()
 		.then(load)
 		.then((data) => {
+			// An invalidation may have detached this load while it was awaiting I/O.
+			if (cache.pending !== pending) return data;
 			cache.data = data;
 			cache.cachedAt = Date.now();
 			return data;

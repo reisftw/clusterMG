@@ -91,6 +91,7 @@ const documentosService = require("./documentos/services/documentosService");
 const { attachRealtimeClient, broadcastRealtime } = require("./realtime");
 const {
 	buildSnapshotDomain,
+	getDashboardGeneration,
 	getCachedAcompanhamentoResumo,
 	getCachedDashboardResumo,
 	getCachedPublicDashboard,
@@ -800,6 +801,10 @@ function getPublicStaticCacheKey(domain, { compact = false } = {}) {
 	return `${key}:${compact ? "compact" : "full"}`;
 }
 
+const readPublicSnapshot = require("./publicSnapshotReader")(
+	(domain, { compact }) => buildSnapshotDomain(domain, { compact }),
+);
+
 function getCachedPublicStaticSnapshot(domain, options = {}) {
 	const key = String(domain || "").trim();
 	if (!PUBLIC_STATIC_CACHE_TTL_MS || !key) return null;
@@ -807,7 +812,8 @@ function getCachedPublicStaticSnapshot(domain, options = {}) {
 		getPublicStaticCacheKey(domain, options),
 	);
 	if (!cached) return null;
-	if (Date.now() - cached.createdAt > PUBLIC_STATIC_CACHE_TTL_MS) {
+	if (cached.generation !== options.generation ||
+		Date.now() - cached.createdAt > PUBLIC_STATIC_CACHE_TTL_MS) {
 		publicStaticCache.delete(getPublicStaticCacheKey(domain, options));
 		return null;
 	}
@@ -820,7 +826,9 @@ function getCachedPublicStaticSnapshot(domain, options = {}) {
 
 function setCachedPublicStaticSnapshot(domain, data, options = {}) {
 	if (!PUBLIC_STATIC_CACHE_TTL_MS || !domain || !data) return;
+	if (domain === "dashboard" && options.generation !== getDashboardGeneration()) return;
 	publicStaticCache.set(getPublicStaticCacheKey(domain, options), {
+		generation: options.generation,
 		createdAt: Date.now(),
 		data,
 	});
@@ -3075,7 +3083,7 @@ function createApp() {
 			const compact = compactParam
 				? ["1", "true", "yes"].includes(compactParam)
 				: domain === "dashboard";
-			const cacheOptions = { compact };
+			const cacheOptions = { compact, generation: domain === "dashboard" ? getDashboardGeneration() : undefined };
 			const cached = getCachedPublicStaticSnapshot(domain, cacheOptions);
 			if (cached) {
 				res.set("X-Retiradas-Static-Cache", cached.cacheStatus);
@@ -3088,7 +3096,11 @@ function createApp() {
 				return;
 			}
 
-			const dynamicSnapshot = await buildSnapshotDomain(domain, { compact });
+			const started = performance.now();
+			const dynamicSnapshot = await readPublicSnapshot(domain, cacheOptions);
+			if (domain === "dashboard") {
+				res.append("Server-Timing", `snapshot;dur=${(performance.now() - started).toFixed(1)}`);
+			}
 			if (!dynamicSnapshot) {
 				res.status(404).json({ error: "Snapshot nao encontrado." });
 				return;

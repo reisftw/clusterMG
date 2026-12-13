@@ -242,7 +242,9 @@ function getMatchRebuildIdleMs() {
 	return Math.max(0, Math.min(configured, 10 * 60_000));
 }
 
+let dashboardGeneration = 0;
 function invalidatePublicDashboardCache() {
+	dashboardGeneration++;
 	publicDashboardCache.data = null;
 	publicDashboardCache.cachedAt = 0;
 	publicDashboardCache.pending = null;
@@ -984,4 +986,5 @@ module.exports = {
 	getCachedDashboardResumo,
 	getCachedPublicDashboard,
 	invalidatePublicDashboardCache,
+	getDashboardGeneration: () => dashboardGeneration,
 };
