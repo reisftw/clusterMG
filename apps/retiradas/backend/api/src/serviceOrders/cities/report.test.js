@@ -35,11 +35,14 @@ function fixture() {
 		],
 	};
 }
-test("soma loja, agentes, equipe e regionais sem cruzar O.S.; razão ponderada", () => {
+test("loja fica separada das recuperações, taxas e séries diárias", () => {
 	const data = buildReport(fixture(), "2027-01-01");
-	assert.equal(data.cities[0].production, 100);
-	assert.equal(data.overall.rate, 55);
-	assert.equal(data.regions[0].rate, 55);
+	assert.equal(data.storeTotal, 50);
+	assert.equal(data.cities[0].production, 50);
+	assert.equal(data.overall.daily["2027-01-01"], 500);
+	assert.equal(data.regions[0].daily["2027-01-01"], 500);
+	assert.equal(data.overall.rate, 50);
+	assert.equal(data.regions[0].rate, 50);
 	assert.equal(data.overall.target, 90);
 	assert.equal(data.cities[0].target, 95);
 	assert.equal(data.missingProduction, 0);
@@ -53,23 +56,22 @@ test("base FTTH exclui demais cancelamentos sem invalidar a carga", () => {
 	];
 	const result = buildReport(f, "2027-01-01");
 	assert.equal(result.overall.churn, 4398);
-	assert.equal(result.overall.production, 550);
+	assert.equal(result.overall.production, 500);
 });
 test("a produção oficial não é truncada pelo número de registros únicos", () => {
 	const f = fixture();
 	f.meta.sempre[0].totalDia++;
-	f.meta.sempre[0].loja++;
-	f.records[0].applied = 51;
+	f.records[1].applied = 501;
 	const result = buildReport(f, "2027-01-01");
-	assert.equal(result.overall.production, 551);
+	assert.equal(result.overall.production, 501);
 	assert.equal(result.missingProduction, 1);
-	assert.equal(result.cities[0].production, 100);
+	assert.equal(result.cities[0].production, 50);
 });
 test("não atribui homônimos sem vínculo inequívoco", () => {
 	const f = fixture();
 	f.cities.push({ city: "A", region: "2", name: "L", uf: "SP" });
 	const data = buildReport(f, "2027-01-01");
-	assert.equal(data.missingProduction, 100);
+	assert.equal(data.missingProduction, 50);
 	assert.equal(data.missingChurn, 0);
 });
 test("não mistura lotes incompletos e não presume churn zero", () => {

@@ -2,8 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { aggregate, metrics, periods } = require("./performance");
 
-test("soma todos os canais na cidade da execução, mesmo com abertura anterior", () => {
-	const events = ["LOJA", "AA", "RETIRADA", "REGIONAL"].map((channel) => ({
+test("soma as recuperações sem loja na cidade da execução, mesmo com abertura anterior", () => {
+	const events = ["AA", "LOJA", "RETIRADA", "REGIONAL"].map((channel) => ({
 		channel,
 		cityId: "MG1",
 		openedAt: "2026-08-01",
@@ -22,7 +22,7 @@ test("soma todos os canais na cidade da execução, mesmo com abertura anterior"
 	assert.deepEqual(
 		[...result.totals],
 		[
-			["MG1", 4],
+			["MG1", 3],
 			["SP1", 0],
 		],
 	);

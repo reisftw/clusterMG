@@ -27,7 +27,8 @@ function aggregate(month, deliveries, cities) {
 	const totals = new Map(cities.map((id) => [id, 0]));
 	const quality = { missingCity: 0, missingExecution: 0, unclassified: 0 };
 	for (const row of deliveries) {
-		if (!["LOJA", "AA", "REGIONAL", "RETIRADA"].includes(row.channel)) {
+		if (row.channel === "LOJA") continue;
+		if (!["AA", "REGIONAL", "RETIRADA"].includes(row.channel)) {
 			quality.unclassified++;
 			continue;
 		}

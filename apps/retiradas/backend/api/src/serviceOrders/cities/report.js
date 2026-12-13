@@ -92,10 +92,8 @@ function buildReport(
 		}
 	}
 	const days = officialDays(meta, month);
-	const official = [...days.values()].reduce(
-		(a, b) => a + b.store + b.field,
-		0,
-	);
+	const official = [...days.values()].reduce((a, b) => a + b.field, 0);
+	const storeTotal = [...days.values()].reduce((a, b) => a + b.store, 0);
 	const count = (items) => items.reduce((a, b) => a + b.quantity, 0);
 	const ready = Boolean(
 		sync?.last_synced_at &&
@@ -110,6 +108,7 @@ function buildReport(
 	}
 	const buckets = new Map();
 	for (const item of records) {
+		if (item.source !== "field") continue;
 		const key = item.day + item.source;
 		if (!buckets.has(key)) buckets.set(key, []);
 		buckets.get(key).push(item);
@@ -186,7 +185,7 @@ function buildReport(
 		production: meta ? official : null,
 		churn: count(churn),
 		daily: Object.fromEntries(
-			[...days].map(([day, d]) => [day, d.store + d.field]),
+			[...days].map(([day, d]) => [day, d.field]),
 		),
 	});
 	return {
@@ -201,6 +200,7 @@ function buildReport(
 		incomplete:
 			!meta || !ready || missingChurn > 0 || official !== identified.production,
 		official: meta ? official : null,
+		storeTotal: meta ? storeTotal : null,
 		missingProduction: meta ? official - identified.production : null,
 		missingChurn,
 		updated: meta?.updated,

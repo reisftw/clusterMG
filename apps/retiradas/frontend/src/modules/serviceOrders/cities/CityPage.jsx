@@ -33,7 +33,7 @@ function IndicatorGuide() {
 	return <details className="ci-guide">
 		<summary>Como ler os indicadores</summary>
 		<dl>
-			<div><dt>Entregas</dt><dd>Retiradas de lojas, agentes autorizados, técnicos e regionais. Vale o dia em que a entrega foi contabilizada, não a abertura da O.S.</dd></div>
+			<div><dt>Entregas</dt><dd>Recuperações de agentes autorizados, técnicos e regionais, pela data de contabilização. Entregas em loja não entram nas taxas, metas nem nos rankings.</dd></div>
 			<div><dt>Cancelamentos FTTH</dt><dd>Contratos de fibra cancelados no mês anterior, somando SEMPRE e ONNET.</dd></div>
 			<div><dt>Taxa de entrega</dt><dd>Entregas divididas pelos cancelamentos FTTH, vezes 100. Pode superar 100% porque também entram retiradas de contratos antigos.</dd></div>
 			<div><dt>Meta e faltam</dt><dd>A meta aplicada à base define o volume necessário, arredondado para cima. Faltam as entregas para alcançar esse volume. No ranking, o traço laranja indica a meta e a barra verde indica que ela foi atingida.</dd></div>
@@ -318,6 +318,9 @@ export default function CityPage({ page }) {
 			{data && (
 				<>
 					<div className="ci-stamps">
+						{overview && !selected && !region && (
+							<span>Entregas em loja na operação <b>{num(data.storeTotal)}</b> · Fora do cálculo</span>
+						)}
 						<span>
 							<Clock3 size={15} /> Cancelamentos FTTH ·{" "}
 							{data.churnMonth.split("-").reverse().join("/")}{" "}
