@@ -337,8 +337,13 @@ export default function CityPage({ page }) {
 					{data.incomplete && (
 						<p className="ci-warning">
 							<TriangleAlert size={17} />
-							Conciliação incompleta. Os totais municipais não representam toda
-							a operação.
+							<span>
+								Conciliação incompleta.{" "}
+								{!data.ready && "Base de cancelamentos do mês anterior ausente ou incompleta. "}
+								{data.missingProduction > 0 && "Há entregas sem vínculo municipal confirmado. "}
+								{data.missingChurn > 0 && "Há cancelamentos sem vínculo municipal confirmado. "}
+								{data.official == null && "Produção oficial indisponível."}
+							</span>
 						</p>
 					)}
 					{overview && data.permissions.quality && (

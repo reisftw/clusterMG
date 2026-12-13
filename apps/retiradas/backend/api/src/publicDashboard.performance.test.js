@@ -51,6 +51,25 @@ test("compact dashboard projects nested sources in SQL and stays below 500 KB", 
 	assert.match(queries[0].sql, /\(data->'onnetSempre'\) - 'onnet' - 'onnetSempre'/);
 });
 
+test("dashboard reuses only matching versions and evicts removed months", async t => {
+	const original = db.query;
+	t.after(() => { db.query = original; });
+	let version = "v1";
+	let projections = 0;
+	db.query = async (sql, params) => {
+		if (!sql.includes("collection_path = 'dashboard'") || !version) return { rows: [] };
+		const hit = params[1].includes(version);
+		return { rows: [{ documentId: "Abril", version, data: hit ? null : { totalOS: ++projections } }] };
+	};
+	const read = async () => (await buildCompactDashboardDomain()).painel.retiradas.result.Abril?.totalOS;
+	assert.equal(await read(), 1);
+	assert.equal(await read(), 1);
+	version = "v2";
+	assert.equal(await read(), 2);
+	version = null;
+	assert.equal(await read(), undefined);
+});
+
 test("combined meta does not retain recursively nested source records", () => {
 	const sempre = {
 		month: "Novembro",

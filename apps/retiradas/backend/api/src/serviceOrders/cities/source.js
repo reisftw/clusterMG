@@ -27,21 +27,24 @@ with runs as (
  where h.profile='META_AUDIT' and h.status='COMPLETE'
  and s.operation->>'source'='hubsoft-metas'
  and a.item->>'date'>=$1 and a.item->>'date'<$2
- and not exists(select 1 from latest l where l.day=a.item->>'date' and l.source=s.source)
+ and not exists(select 1 from latest l where l.day=a.item->>'date' and l.source=s.source
+   and (l.finished_at >= h.finished_at or l.applied = (s.operation->>'total')::int))
  order by a.item->>'date',s.source,h.finished_at desc
 )
 select l.day,l.source,l.finished_at,l.unique_rows,l.applied,
- r.source_city as city,r.source_city_id as code,count(*)::int as quantity
+ r.source_city as city,r.source_city_id as code,count(*)::int as quantity,
+ r.production_channel as channel,r.production_owner_name as owner,false as audited
  from latest l join runs u on u.day=l.day and u.profile=l.profile
  join hubsoft_sync_records r on r.sync_run_id=u.id and r.active
- group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id
+ group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id,r.production_channel,r.production_owner_name
  union all
- select a.day,a.source,a.finished_at,a.applied,a.applied,r.source_city,r.source_city_id,count(*)::int
+ select a.day,a.source,a.finished_at,a.applied,a.applied,r.source_city,r.source_city_id,count(*)::int,
+ r.production_channel,r.production_owner_name,true
  from audited a join hubsoft_sync_records r
  on r.profile='META_AUDIT_DAILY'
  and r.active and r.source_date >= (a.day::date::timestamp at time zone 'America/Sao_Paulo')
  and r.source_date < ((a.day::date+1)::timestamp at time zone 'America/Sao_Paulo')
- group by a.day,a.source,a.finished_at,a.applied,r.source_city,r.source_city_id`;
+ group by a.day,a.source,a.finished_at,a.applied,r.source_city,r.source_city_id,r.production_channel,r.production_owner_name`;
 
 async function readSource(client, month, { summaryOnly = false, withMap = true } = {}) {
 	const { churnMonth, next } = periods(month);
@@ -53,7 +56,10 @@ async function readSource(client, month, { summaryOnly = false, withMap = true }
 	const query = async (sql, params = []) =>
 		(await client.query(sql, params)).rows;
 	const [meta] = await query(
-		"select data->'rawDays' as sempre,data->'onnet'->'rawDays' as onnet,data->>'hubsoftUpdatedAt' as updated from app_documents where path=$1",
+		`select data->'rawDays' as sempre,data->'onnet'->'rawDays' as onnet,data->>'hubsoftUpdatedAt' as updated
+		${summaryOnly ? "" : `, (data->'technicians') || coalesce(data->'onnet'->'technicians','[]') as technicians,
+		(data->'regionais') || coalesce(data->'onnet'->'regionais','[]') as regionais`}
+		from app_documents where path=$1`,
 		[path],
 	);
 	const cities = summaryOnly ? [] :
