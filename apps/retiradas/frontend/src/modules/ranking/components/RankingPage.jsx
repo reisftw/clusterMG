@@ -16,6 +16,7 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import "./RankingPage.css";
 import {
 	baixarRankingXlsx,
 	buscarRanking,
@@ -26,13 +27,13 @@ const PERIOD_PRESETS = [
 	{ value: "today", label: "Hoje" },
 	{ value: "yesterday", label: "Ontem" },
 	{ value: "last7", label: "7 dias" },
-	{ value: "month", label: "Este mes" },
-	{ value: "previousMonth", label: "Mes anterior" },
+	{ value: "month", label: "Este mês" },
+	{ value: "previousMonth", label: "Mês anterior" },
 	{ value: "custom", label: "Personalizado" },
 ];
 
 const DIMENSIONS = [
-	{ value: "technician", label: "Tecnicos" },
+	{ value: "technician", label: "Técnicos" },
 	{ value: "regional", label: "Regionais" },
 	{ value: "agent", label: "Agentes" },
 	{ value: "city", label: "Cidades" },
@@ -115,10 +116,10 @@ function formatCurrency(value) {
 }
 
 function formatSyncAge(lastSync) {
-	if (!lastSync?.updatedAt) return "Sem sincronizacao";
+	if (!lastSync?.updatedAt) return "Sem sincronização";
 	if (Number.isFinite(lastSync.ageMinutes)) {
 		if (lastSync.ageMinutes < 1) return "Atualizado agora";
-		if (lastSync.ageMinutes < 60) return `Atualizado ha ${lastSync.ageMinutes} min`;
+		if (lastSync.ageMinutes < 60) return `Atualizado há ${lastSync.ageMinutes} min`;
 	}
 	return `Atualizado em ${formatDateTime(lastSync.updatedAt)}`;
 }
@@ -152,6 +153,7 @@ function Segment({ items, value, onChange, label }) {
 					<button
 						key={item.value}
 						type="button"
+						aria-pressed={value === item.value}
 						onClick={() => onChange(item.value)}
 						className={`rounded-xl px-3 py-2 text-sm font-black transition ${
 							value === item.value
@@ -233,64 +235,41 @@ function MiniTechCard({ title, value, helper, tone, onClick }) {
 	);
 }
 
-function Podium({ items = [], dimension }) {
+function Podium({ items = [], dimension, onSelect }) {
 	if (!items.length) {
 		return (
 			<div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
 				<Trophy className="mx-auto h-8 w-8 text-slate-300" />
 				<p className="mt-3 text-sm font-black text-slate-700">
-					Nenhuma producao para destacar neste periodo.
+					Nenhuma produção para destacar neste período.
 				</p>
 			</div>
 		);
 	}
 	return (
-		<section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-			<div className="mb-4 flex items-center justify-between">
-				<div>
-					<h2 className="text-lg font-black text-slate-950">Destaques</h2>
-					<p className="text-sm font-semibold text-slate-500">
-						Top 3 do recorte selecionado.
-					</p>
-				</div>
-				<Medal className="h-5 w-5 text-amber-500" />
-			</div>
-			<div className="grid gap-3 lg:grid-cols-3">
-				{items.map((item, index) => (
-					<button
-						key={`${item.id}-${index}`}
-						type="button"
-						className={`rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${
-							index === 0
-								? "border-amber-200 bg-amber-50"
-								: "border-slate-200 bg-slate-50"
-						}`}
-					>
-						<div className="flex items-start justify-between gap-3">
-							<span className="rounded-2xl bg-white px-3 py-2 text-lg font-black text-slate-950 shadow-sm">
-								{item.position}o
-							</span>
-							<Badge type={item.type}>{item.typeLabel || item.type || dimension}</Badge>
-						</div>
-						<h3 className="mt-4 line-clamp-2 text-lg font-black text-slate-950">
-							{item.name}
-						</h3>
-						<p className="mt-1 line-clamp-1 text-xs font-bold text-slate-500">
-							{item.responsibleName || item.channelsLabel || "Sem responsavel"}
-						</p>
-						<div className="mt-4 flex items-end justify-between">
-							<strong className="text-3xl font-black text-slate-950">
-								{formatNumber(item.production)}
-							</strong>
-							<span className="text-sm font-black text-slate-600">
-								{formatPercent(item.participation)}
-							</span>
-						</div>
+		<section className="rk-podium">
+			<h2><Trophy size={19}/> Destaques do período</h2>
+			<div className="rk-leaders">
+				{items.map((item) => (
+					<button key={item.id} type="button" onClick={() => onSelect(item)} data-place={item.position}>
+						<span className="rk-place"><Medal size={17}/>{item.position}º lugar</span>
+						<ArrowRight size={18} />
+						<strong>{item.name}</strong>
+						<small>{item.typeLabel && <span>{item.typeLabel} · </span>}{item.responsibleName || item.channelsLabel || DIMENSIONS.find((d) => d.value === dimension)?.label}</small>
+						<span className="rk-volume"><b>{formatNumber(item.production)}</b> O.S.</span>
+						<span className="rk-percent">{formatPercent(item.participation)} do total</span>
+						<Share value={item.participation} />
 					</button>
 				))}
 			</div>
 		</section>
 	);
+}
+
+function Share({ value }) {
+	return <span className="rk-share" aria-hidden="true">
+		<span style={{ width: Math.min(100, Math.max(0, Number(value) || 0)) + "%" }} />
+	</span>;
 }
 
 function LoadingBlock() {
@@ -352,7 +331,7 @@ function FiltersDrawer({ open, onClose, filters, options, setters }) {
 						<input
 							value={filters.search}
 							onChange={(event) => setters.setSearch(event.target.value)}
-							placeholder="Buscar tecnico, regional, agente ou cidade"
+							placeholder="Buscar técnico, regional, agente ou cidade"
 							className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-bold"
 						/>
 					</label>
@@ -434,22 +413,19 @@ function HowItWorksDrawer({ open, onClose }) {
 				</div>
 				<div className="mt-6 space-y-4 text-sm font-semibold leading-6 text-slate-600">
 					<p>
-						Os numeros partem das sincronizacoes de Meta do HubSoft, ja
-						classificadas pelo Classification Engine em Retirada, Regional, AA ou
-						Nao classificado.
+						Os dados vêm das metas sincronizadas com o HubSoft. Cada O.S. conta uma vez.
+						Os canais são Retirada, Regional, Agente autorizado ou Não classificado.
 					</p>
 					<p>
-						A dimensao de tecnico usa `tecnicos[].id` e `tecnicos[].name` salvos
-						no registro da OS. Uma OS continua valendo uma unica producao.
+						O ranking identifica o técnico pelo nome e pelo código registrados na O.S.
 					</p>
 					<p>
-						OS sem tecnico ficam na cobertura de auditoria. OS com multiplos
-						tecnicos nao sao distribuidas individualmente ate existir regra
-						operacional definida.
+						O.S. sem técnico ou com mais de um técnico aparecem na cobertura,
+						mas não são atribuídas individualmente.
 					</p>
 					<p>
-						Ao abrir qualquer linha, o drawer mostra a composicao: canal,
-						responsavel, cidades, evolucao diaria e as OS que formam o numero.
+						Selecione um nome para consultar canais, responsáveis, cidades,
+						a evolução diária e as ordens que compõem o total.
 					</p>
 				</div>
 			</div>
@@ -608,7 +584,7 @@ function DetailDrawer({ item, filters, onClose }) {
 				const response = await buscarRankingDetalhe({ ...filters, id: item.id });
 				if (!cancelled) setDetail(response);
 			} catch (err) {
-				if (!cancelled) setError(err.message || "Nao foi possivel carregar o detalhe.");
+				if (!cancelled) setError(err.message || "Não foi possível carregar o detalhe.");
 			} finally {
 				if (!cancelled) setLoading(false);
 			}
@@ -641,7 +617,7 @@ function DetailDrawer({ item, filters, onClose }) {
 								{item.name}
 							</h2>
 							<p className="mt-1 text-sm font-semibold text-slate-500">
-								{item.id?.startsWith("id:") ? `ID HubSoft: ${item.id.replace("id:", "")} · ` : ""}
+								{typeof item.id === "string" && item.id.startsWith("id:") ? `ID HubSoft: ${item.id.slice(3)} · ` : ""}
 								{item.typeLabel || item.type} · {formatNumber(item.production)} OS
 							</p>
 						</div>
@@ -663,13 +639,13 @@ function DetailDrawer({ item, filters, onClose }) {
 								<div className="grid gap-4 lg:grid-cols-[1.2fr_2fr]">
 									<div className="rounded-2xl bg-slate-950 p-5 text-white">
 										<p className="text-xs font-black uppercase tracking-[0.22em] text-blue-200">
-											Resumo auditavel
+											Resumo auditável
 										</p>
 										<strong className="mt-4 block text-5xl font-black">
 											{formatNumber(detail.stats?.production)}
 										</strong>
 										<span className="text-sm font-bold text-slate-300">
-											OS compoem este numero
+											OS compoem este número
 										</span>
 										<div className="mt-5 flex flex-wrap gap-2">
 											<Badge type={item.type}>{item.typeLabel || item.type}</Badge>
@@ -680,7 +656,7 @@ function DetailDrawer({ item, filters, onClose }) {
 									</div>
 									<div className="grid gap-3 sm:grid-cols-3">
 										<div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-											<p className="text-xs font-black uppercase text-slate-500">Media/dia</p>
+											<p className="text-xs font-black uppercase text-slate-500">Média/dia</p>
 											<strong className="mt-2 block text-2xl font-black text-slate-950">
 												{formatDecimal(detail.stats?.averagePerDay)}
 											</strong>
@@ -692,13 +668,13 @@ function DetailDrawer({ item, filters, onClose }) {
 											</strong>
 										</div>
 										<div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-											<p className="text-xs font-black uppercase text-slate-500">Tecnicos</p>
+											<p className="text-xs font-black uppercase text-slate-500">Técnicos</p>
 											<strong className="mt-2 block text-2xl font-black text-slate-950">
 												{formatNumber(detail.stats?.uniqueTechnicians)}
 											</strong>
 										</div>
 										<div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:col-span-3">
-											<p className="text-xs font-black uppercase text-slate-500">Ultima producao</p>
+											<p className="text-xs font-black uppercase text-slate-500">Última produção</p>
 											<strong className="mt-2 block text-lg font-black text-slate-950">
 												{formatDateTime(detail.stats?.lastProduction)}
 											</strong>
@@ -707,14 +683,14 @@ function DetailDrawer({ item, filters, onClose }) {
 								</div>
 							</div>
 							<div className="grid gap-4 xl:grid-cols-4">
-								<DistributionList title="Producao por canal" items={detail.channels} />
-								<DistributionList title="Responsaveis" items={detail.owners} />
+								<DistributionList title="Produção por canal" items={detail.channels} />
+								<DistributionList title="Responsáveis" items={detail.owners} />
 								<DistributionList title="Cidades" items={detail.cities} />
-								<DistributionList title="Ranking interno de tecnicos" items={detail.technicianRanking} />
+								<DistributionList title="Ranking interno de técnicos" items={detail.technicianRanking} />
 							</div>
 							<EquipmentDetailCards items={detail.equipment || []} />
 							<div className="rounded-2xl border border-slate-200 bg-white p-4">
-								<h3 className="text-sm font-black text-slate-950">Evolucao diaria</h3>
+								<h3 className="text-sm font-black text-slate-950">Evolução diária</h3>
 								<div className="mt-4 space-y-2">
 									{evolution.length ? (
 										evolution.map((entry) => (
@@ -730,14 +706,14 @@ function DetailDrawer({ item, filters, onClose }) {
 											</div>
 										))
 									) : (
-										<p className="rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-500">Sem evolucao.</p>
+										<p className="rounded-xl bg-slate-50 p-3 text-sm font-bold text-slate-500">Sem evolução.</p>
 									)}
 								</div>
 							</div>
 							<div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
 								<div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
 									<div>
-										<h3 className="font-black text-slate-950">OS que formam este numero</h3>
+										<h3 className="font-black text-slate-950">OS que formam este número</h3>
 										<p className="text-sm font-semibold text-slate-500">
 											Mostrando {formatNumber(recordsStart + (records.length ? 1 : 0))}-{formatNumber(recordsEnd)} de {formatNumber(records.length)} OS.
 										</p>
@@ -763,12 +739,12 @@ function DetailDrawer({ item, filters, onClose }) {
 										<thead className="bg-slate-50 text-xs uppercase text-slate-500">
 											<tr>
 												<th className="px-4 py-3">OS</th>
-												<th className="px-4 py-3">Tecnico</th>
+												<th className="px-4 py-3">Técnico</th>
 												<th className="px-4 py-3">Canal</th>
-												<th className="px-4 py-3">Responsavel</th>
+												<th className="px-4 py-3">Responsável</th>
 												<th className="px-4 py-3">Cidade</th>
 												<th className="px-4 py-3">Data</th>
-												<th className="px-4 py-3">Classificacao</th>
+												<th className="px-4 py-3">Classificação</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -827,7 +803,7 @@ function RankingTable({ data, dimension, loading, onSelect, page, setPage, limit
 
 	const title =
 		dimension === "technician"
-			? "Tecnico"
+			? "Técnico"
 			: dimension === "regional"
 				? "Regional"
 				: dimension === "agent"
@@ -835,12 +811,12 @@ function RankingTable({ data, dimension, loading, onSelect, page, setPage, limit
 					: "Cidade";
 
 	return (
-		<section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
+		<section className="rk-table">
 			<div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
 				<div>
 					<h2 className="text-xl font-black text-slate-950">Ranking completo</h2>
 					<p className="text-sm font-semibold text-slate-500">
-						Clique em uma linha para ver OS, evolucao e distribuicao.
+						Selecione um nome para ver as O.S. e a evolução diária.
 					</p>
 				</div>
 				<label className="flex items-center gap-2 text-sm font-black text-slate-600">
@@ -868,14 +844,14 @@ function RankingTable({ data, dimension, loading, onSelect, page, setPage, limit
 								<th className="px-5 py-4">#</th>
 								<th className="px-5 py-4">{title}</th>
 								<th className="px-5 py-4">Tipo</th>
-								<th className="px-5 py-4">Responsavel</th>
-								<th className="px-5 py-4 text-right">Producao</th>
+								<th className="px-5 py-4">Responsável</th>
+								<th className="px-5 py-4 text-right">Produção</th>
 								{dimension !== "technician" ? (
-									<th className="px-5 py-4 text-right">Tecnicos</th>
+									<th className="px-5 py-4 text-right">Técnicos</th>
 								) : null}
-								<th className="px-5 py-4 text-right">Participacao</th>
-								<th className="px-5 py-4 text-right">Media/dia</th>
-								<th className="px-5 py-4">Ultima producao</th>
+								<th className="px-5 py-4 text-right">Participação</th>
+								<th className="px-5 py-4 text-right">Média/dia</th>
+								<th className="px-5 py-4">Última produção</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -887,24 +863,24 @@ function RankingTable({ data, dimension, loading, onSelect, page, setPage, limit
 								>
 									<td className="px-5 py-4">
 										<span className="inline-flex min-w-10 justify-center rounded-xl bg-slate-100 px-3 py-2 font-black text-slate-900">
-											{item.position}o
+											{item.position}º
 										</span>
 									</td>
 									<td className="px-5 py-4">
-										<div className="line-clamp-2 font-black text-slate-950">{item.name}</div>
+										<button className="rk-name" type="button" onClick={(event) => { event.stopPropagation(); onSelect(item); }}>{item.name}</button>
 										{item.channelsLabel ? (
 											<div className="mt-1 text-xs font-bold text-slate-500">{item.channelsLabel}</div>
 										) : null}
 									</td>
-									<td className="px-5 py-4"><Badge type={item.type}>{item.typeLabel || item.type}</Badge></td>
-									<td className="px-5 py-4 text-slate-700">{item.responsibleName || "-"}</td>
-									<td className="px-5 py-4 text-right text-lg font-black text-slate-950">{formatNumber(item.production)}</td>
+									<td data-label="Tipo" className="px-5 py-4"><Badge type={item.type}>{item.typeLabel || item.type}</Badge></td>
+									<td data-label="Responsável" className="px-5 py-4 text-slate-700">{item.responsibleName || "-"}</td>
+									<td data-label="Produção" className="px-5 py-4 text-right text-lg font-black text-slate-950">{formatNumber(item.production)}</td>
 									{dimension !== "technician" ? (
-										<td className="px-5 py-4 text-right font-black text-slate-700">{formatNumber(item.uniqueTechnicians)}</td>
+										<td data-label="Técnicos" className="px-5 py-4 text-right font-black text-slate-700">{formatNumber(item.uniqueTechnicians)}</td>
 									) : null}
-									<td className="px-5 py-4 text-right font-black text-slate-700">{formatPercent(item.participation)}</td>
-									<td className="px-5 py-4 text-right font-bold text-slate-700">{formatDecimal(item.averagePerDay)}</td>
-									<td className="px-5 py-4 text-slate-600">{formatDateTime(item.lastProduction)}</td>
+									<td data-label="Participação" className="px-5 py-4 text-right font-black text-slate-700">{formatPercent(item.participation)}<Share value={item.participation} /></td>
+									<td data-label="Média/dia" className="px-5 py-4 text-right font-bold text-slate-700">{formatDecimal(item.averagePerDay)}</td>
+									<td data-label="Última produção" className="px-5 py-4 text-slate-600">{formatDateTime(item.lastProduction)}</td>
 								</tr>
 							))}
 						</tbody>
@@ -914,8 +890,8 @@ function RankingTable({ data, dimension, loading, onSelect, page, setPage, limit
 			{!loading && !rows.length ? (
 				<div className="p-10 text-center">
 					<Search className="mx-auto h-8 w-8 text-slate-300" />
-					<h3 className="mt-3 text-lg font-black text-slate-950">Sem producao no recorte</h3>
-					<p className="text-sm font-semibold text-slate-500">Tente outro periodo ou remova filtros.</p>
+					<h3 className="mt-3 text-lg font-black text-slate-950">Sem produção no recorte</h3>
+					<p className="text-sm font-semibold text-slate-500">Tente outro período ou remova filtros.</p>
 				</div>
 			) : null}
 			<div className="flex flex-col gap-3 border-t border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -1007,7 +983,7 @@ export default function RankingPage() {
 				const response = await buscarRanking(filters);
 				if (!cancelled) setData(response);
 			} catch (err) {
-				if (!cancelled) setError(err.message || "Nao foi possivel carregar o ranking.");
+				if (!cancelled) setError(err.message || "Não foi possível carregar o ranking.");
 			} finally {
 				if (!cancelled) setLoading(false);
 			}
@@ -1038,7 +1014,7 @@ export default function RankingPage() {
 		setLoading(true);
 		buscarRanking(filters)
 			.then(setData)
-			.catch((err) => setError(err.message || "Nao foi possivel atualizar."))
+			.catch((err) => setError(err.message || "Não foi possível atualizar."))
 			.finally(() => setLoading(false));
 	}
 
@@ -1075,9 +1051,9 @@ export default function RankingPage() {
 	};
 
 	return (
-		<div className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900 lg:px-8">
-			<div className="mx-auto max-w-[1840px] space-y-5">
-				<section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+		<div className="rk-page">
+			<div className="rk-body">
+				<section className="rk-head">
 					<div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 						<div>
 							<div className="flex items-center gap-3">
@@ -1087,7 +1063,7 @@ export default function RankingPage() {
 								<div>
 									<h1 className="text-3xl font-black text-slate-950">Ranking</h1>
 									<p className="text-sm font-semibold text-slate-500">
-										Produtividade por tecnico, regional, agente autorizado e cidade.
+										Produção por técnico, regional, agente autorizado e cidade.
 									</p>
 								</div>
 							</div>
@@ -1111,14 +1087,14 @@ export default function RankingPage() {
 					</div>
 				</section>
 
-				<section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-					<div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+				<section className="rk-tools">
+					<div className="rk-controls">
 						<div className="space-y-4">
-							<Segment items={PERIOD_PRESETS} value={periodPreset} onChange={applyPreset} label="Periodo" />
+							<Segment items={PERIOD_PRESETS} value={periodPreset} onChange={applyPreset} label="Período" />
 							{periodPreset === "custom" ? (
 								<div className="flex flex-wrap gap-2">
-									<input type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-black" />
-									<input type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-black" />
+									<input aria-label="Início" type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-black" />
+									<input aria-label="Fim" type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setPage(1); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-black" />
 								</div>
 							) : null}
 						</div>
@@ -1140,7 +1116,7 @@ export default function RankingPage() {
 										setTechnicianChannel(value);
 										setPage(1);
 									}}
-									label="Tipo de tecnico"
+									label="Tipo de técnico"
 								/>
 							) : null}
 						</div>
@@ -1166,41 +1142,42 @@ export default function RankingPage() {
 					</div>
 				) : null}
 
-				<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-					<KpiCard title="Producao OS" value={summary.classified} helper={isTechnicianScope ? `OS de ${technicianScopeLabel.toLowerCase()}` : "OS classificadas"} icon={BarChart3} tone="blue" />
-					<KpiCard title="Tecnicos com producao" value={summary.activeTechnicians} helper={isTechnicianScope ? `Tecnicos de ${technicianScopeLabel.toLowerCase()}` : "Tecnicos unicos no periodo"} icon={Users} tone="purple" />
-					<KpiCard title="Regionais" value={summary.regional} helper={`${formatNumber(summary.regionals)} responsaveis`} icon={Medal} tone="green" />
-					<KpiCard title="Agentes" value={summary.aa} helper={`${formatNumber(summary.agents)} responsaveis`} icon={Medal} tone="orange" />
+				<div className="rk-stats">
+					<KpiCard title="Produção em O.S." value={summary.classified} helper={isTechnicianScope ? `OS de ${technicianScopeLabel.toLowerCase()}` : "OS classificadas"} icon={BarChart3} tone="blue" />
+					<KpiCard title="Técnicos com produção" value={summary.activeTechnicians} helper={isTechnicianScope ? `Técnicos de ${technicianScopeLabel.toLowerCase()}` : "Técnicos únicos no período"} icon={Users} tone="purple" />
+					<KpiCard title="Regionais" value={summary.regional} helper={`${formatNumber(summary.regionals)} responsáveis`} icon={Medal} tone="green" />
+					<KpiCard title="Agentes" value={summary.aa} helper={`${formatNumber(summary.agents)} responsáveis`} icon={Medal} tone="orange" />
 					<KpiCard
-						title={classificationOk ? "Tudo classificado" : "Nao classificados"}
+						title={classificationOk ? "Tudo classificado" : "Não classificados"}
 						value={summary.unclassified}
-						helper={classificationOk ? "Sem pendencias" : "Requer auditoria"}
+						helper={classificationOk ? "Sem pendências" : "Requer auditoria"}
 						icon={classificationOk ? CheckCircle2 : AlertTriangle}
 						tone={classificationOk ? "green" : "red"}
 					/>
 				</div>
 
-				<div className="grid gap-4 lg:grid-cols-3">
-					<MiniTechCard title="Tecnicos de Retirada" value={summary.withdrawalTechnicians} helper="filtrar" tone="blue" onClick={() => setQuickTech("withdrawal")} />
-					<MiniTechCard title="Tecnicos Regionais" value={summary.regionalTechnicians} helper="filtrar" tone="green" onClick={() => setQuickTech("regional")} />
-					<MiniTechCard title="Tecnicos AA" value={summary.agentTechnicians} helper="filtrar" tone="orange" onClick={() => setQuickTech("agent")} />
+				<div className="rk-shortcuts">
+					<MiniTechCard title="Técnicos de Retirada" value={summary.withdrawalTechnicians} helper="filtrar" tone="blue" onClick={() => setQuickTech("withdrawal")} />
+					<MiniTechCard title="Técnicos Regionais" value={summary.regionalTechnicians} helper="filtrar" tone="green" onClick={() => setQuickTech("regional")} />
+					<MiniTechCard title="Técnicos AA" value={summary.agentTechnicians} helper="filtrar" tone="orange" onClick={() => setQuickTech("agent")} />
 				</div>
 
-				<div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+				<div className="rk-coverage">
 					<div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
 						<div className="flex items-center gap-2">
 							<CheckCircle2 className="h-5 w-5 text-emerald-600" />
 							<p className="text-sm font-black text-slate-950">
-								Cobertura de tecnico: {formatPercent(summary.coverage?.coveragePercent)}
+								Cobertura de técnico: {formatPercent(summary.coverage?.coveragePercent)}
 							</p>
 						</div>
 						<p className="text-sm font-semibold text-slate-500">
-							Atribuiveis: {formatNumber(summary.coverage?.attributable)} · Sem tecnico: {formatNumber(summary.coverage?.noTechnician)} · Multiplos: {formatNumber(summary.coverage?.multipleTechnicians)}
+							Atribuíveis: {formatNumber(summary.coverage?.attributable)} · Sem técnico: {formatNumber(summary.coverage?.noTechnician)} · Vários técnicos: {formatNumber(summary.coverage?.multipleTechnicians)}
 						</p>
 					</div>
+					<Share value={summary.coverage?.coveragePercent} />
 				</div>
 
-				<Podium items={data?.podium || []} dimension={dimension} />
+				<Podium onSelect={setSelected} items={data?.podium || []} dimension={dimension} />
 
 				<RankingTable
 					data={data}
