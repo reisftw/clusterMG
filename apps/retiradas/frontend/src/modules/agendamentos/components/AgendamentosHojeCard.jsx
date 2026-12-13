@@ -5,7 +5,7 @@
 	ChevronRight,
 	Clock,
 	Copy,
-	UserRound,
+	MapPin,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -131,7 +131,7 @@ const AgendamentosHojeCard = ({
 										<div className="min-w-0">
 											<div className="flex min-w-0 items-center gap-1.5">
 												<p className="truncate text-sm font-semibold text-gray-800">
-													Código do cliente: {item.codigo_cliente}
+													({item.codigo_cliente || "Sem código"}) {item.cliente_nome || "Cliente sem nome"}
 												</p>
 												<button
 													type="button"
@@ -154,8 +154,8 @@ const AgendamentosHojeCard = ({
 												</p>
 											)}
 											<p className="mt-1 flex items-center gap-1 truncate text-xs text-gray-400">
-												<UserRound size={11} />
-												{item.tecnico_nome || "-"}
+												<MapPin size={13} className="shrink-0" />
+												{item.cidade || "Cidade não informada"}
 											</p>
 										</div>
 										<StatusBadge status={item.status} />

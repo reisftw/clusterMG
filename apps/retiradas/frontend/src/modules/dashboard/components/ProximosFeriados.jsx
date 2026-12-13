@@ -17,7 +17,7 @@ const ProximosFeriados = ({ feriados }) => {
 	};
 
 	return (
-		<div className="flex flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+		<div className="overview-dates overview-holidays flex flex-col rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
 			<div className="mb-5 flex items-center gap-2">
 				<div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
 					<CalendarCheck size={16} className="text-blue-600" />
