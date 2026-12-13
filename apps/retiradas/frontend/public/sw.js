@@ -112,9 +112,19 @@ function fetchNavigation(request) {
 			new URL(request.url).pathname,
 		);
 		return (
-			new Response("Aplicacao offline. Recarregue quando a conexao voltar.", {
+			new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+				<meta name="viewport" content="width=device-width,initial-scale=1">
+				<title>Sem conexão | REVO</title>
+				<style>body{margin:0;background:#f4f7fb;color:#102b49;font:16px/1.5 system-ui}
+				main{max-width:28rem;margin:15vh auto;padding:24px}b{color:#1456dc}
+				a{display:inline-block;background:#1456dc;color:white;font-weight:600;
+				text-decoration:none;padding:12px 18px;border-radius:8px}</style>
+				<main><b>REVO</b><h1>Sem conexão</h1>
+				<p>Verifique sua conexão para acessar os dados atualizados.</p>
+				<a href="">Tentar novamente</a></main></html>`, {
 				status: 503,
-				headers: { "content-type": "text/plain; charset=utf-8" },
+				headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+					"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" },
 			})
 		);
 	});

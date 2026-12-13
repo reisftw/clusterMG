@@ -35,6 +35,34 @@ function fixture() {
 		],
 	};
 }
+test("auditoria completa posterior substitui o lote divergente sem somar duas vezes", () => {
+	const f = fixture();
+	const audit = f.records.slice(1).map(item => ({ ...item, audited: true, applied: 500 }));
+	f.records[1].quantity = 49;
+	for (const item of f.records) item.unique_rows = 499;
+	f.records.push(...audit);
+	assert.equal(buildReport(f, f.month).missingProduction, 0);
+});
+test("regional confirmada pelo código e município sem cadastro ficam separados", () => {
+	const f = fixture();
+	f.cities.push({ city: "A", region: "2", name: "Outro", uf: "MG" });
+	Object.assign(f.records[1], { code: "12", channel: "REGIONAL", owner: "R" });
+	f.records[2].city = "Outra";
+	const report = buildReport(f, f.month);
+	assert.equal(report.cities[0].production, 50);
+	assert.equal(report.regions.find(r => r.name === "Sem regional").production, 450);
+});
+test("preserva canais verificados e não rateia divergência entre cidades", () => {
+	const f = fixture();
+	Object.assign(f.meta.sempre[0], { agente: 50, equipe: 350 });
+	f.meta.onnet[0].equipe = 100;
+	f.meta.technicians = [{ name: "T", daily: [450] }];
+	f.records[1].channel = "AA";
+	Object.assign(f.records[2], { channel: "RETIRADA", owner: "T", quantity: 451 });
+	f.records.push({ ...f.records[2], city: "A", quantity: 1 });
+	for (const item of f.records) item.unique_rows = 502;
+	assert.equal(buildReport(f, f.month).missingProduction, 450);
+});
 test("loja fica separada das recuperações, taxas e séries diárias", () => {
 	const data = buildReport(fixture(), "2027-01-01");
 	assert.equal(data.storeTotal, 50);

@@ -198,22 +198,35 @@ async function listCollectionData(collectionPath, { limit = 10000 } = {}) {
 	return result.rows;
 }
 
+// A single statement checks row versions and projects only changed JSONB values.
+// Keep the previous map by reference so concurrent reads cannot evict our hits.
+let compactMonths = new Map();
 async function listCompactDashboardData(limit = 36) {
+	const previous = compactMonths;
 	const result = await db.query(
-		`select document_id as "documentId",
+		`select document_id as "documentId", version,
+		        case when version = any($2::text[]) then null else
 		        (data - 'onnet' - 'onnetSempre') || jsonb_strip_nulls(jsonb_build_object(
 		          'onnet', case when jsonb_typeof(data->'onnet') = 'object'
 		                        then (data->'onnet') - 'onnet' - 'onnetSempre' end,
 		          'onnetSempre', case when jsonb_typeof(data->'onnetSempre') = 'object'
 		                              then (data->'onnetSempre') - 'onnet' - 'onnetSempre' end
-		        )) as data
-		   from app_documents
-		  where collection_path = 'dashboard'
+		        )) end as data
+		   from (select document_id, data,
+		                concat_ws(':',tableoid,xmin,ctid,updated_at,document_id) as version
+		         from app_documents where collection_path = 'dashboard') docs
 		  order by document_id
 		  limit $1`,
-		[limit],
+		[limit, [...previous.keys()]],
 	);
-	return result.rows;
+	const next = new Map();
+	const rows = result.rows.map(({ documentId, version, data }) => {
+		const value = previous.get(version) ?? compactMetaRecord(data || {}, { includeSources: true });
+		if (version) next.set(version, value);
+		return { documentId, data: value };
+	});
+	compactMonths = next;
+	return rows;
 }
 
 async function countDashboardCollections() {
