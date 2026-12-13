@@ -94,7 +94,7 @@ function PeriodTable({ period, currentLabel, previousLabel }) {
 	);
 }
 
-export default function HourlyDeliveryEvolutionCard() {
+export default function HourlyDeliveryEvolutionCard({ visual = false }) {
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [period, setPeriod] = useState("week");
 	const [entries, setEntries] = useState([]);
@@ -132,6 +132,7 @@ export default function HourlyDeliveryEvolutionCard() {
 	if (loading) {
 		cardContent = <p className="py-8 text-center text-sm text-slate-500">Carregando evolução...</p>;
 	} else if (model.hasToday || model.hasYesterday) {
+		const peak = Math.max(1, ...model.hours.flatMap(({current, previous}) => [current, previous]));
 		cardContent = (
 			<>
 				<div className="flex flex-wrap items-end justify-between gap-3">
@@ -142,7 +143,8 @@ export default function HourlyDeliveryEvolutionCard() {
 					</div>
 					<ChangeBadge difference={model.difference} percentage={model.percentage} />
 				</div>
-				<div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+				{visual && <div className="overview-legend"><span>Hoje</span><span>Ontem</span></div>}
+				<div className="overview-hours mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
 					{model.hours.map((item) => (
 						<div key={item.hour} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
 							<div className="flex items-center gap-2">
@@ -152,6 +154,12 @@ export default function HourlyDeliveryEvolutionCard() {
 									<p className="font-black text-slate-950">{formatValue(item.current)} <span className="font-medium text-slate-400">/ {formatValue(item.previous)}</span></p>
 								</div>
 							</div>
+							{visual && (
+								<div className="overview-bars" aria-hidden="true">
+									<i style={{width: (item.current / peak) * 100 + "%"}} />
+									<i style={{width: (item.previous / peak) * 100 + "%"}} />
+								</div>
+							)}
 							<ChangeBadge difference={item.difference} percentage={item.percentage} />
 						</div>
 					))}
@@ -162,7 +170,7 @@ export default function HourlyDeliveryEvolutionCard() {
 
 	return (
 		<>
-			<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+			<section className="overview-evolution overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 				<div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
 					<div className="flex min-w-0 items-center gap-3">
 						<span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-600 text-white">

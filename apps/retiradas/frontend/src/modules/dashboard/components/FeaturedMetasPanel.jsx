@@ -172,6 +172,7 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 						return (
 							<button
 								key={fonte.id}
+								aria-pressed={ativo}
 								type="button"
 								onClick={() => disponivel && setFonteDados(fonte.id)}
 								disabled={!disponivel}
@@ -225,7 +226,7 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 	});
 
 	return (
-		<section className="retiradas-native-panel flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border border-orange-200 bg-white shadow-card">
+		<section className="overview-goal retiradas-native-panel flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border border-orange-200 bg-white shadow-card">
 			<div className="grid min-w-0 gap-0 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]">
 				<div className="min-w-0 border-b border-orange-100 bg-gradient-to-br from-orange-50 via-white to-white p-4 sm:p-6 lg:border-b-0 lg:border-r">
 					<div className="mb-4 flex items-center justify-between gap-3">
@@ -250,7 +251,7 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 								background: `conic-gradient(#f97316 ${metaStats.percentVisual * 3.6}deg, #e5e7eb 0deg)`,
 							}}
 						>
-							<div className="flex h-28 w-28 flex-col items-center justify-center rounded-full bg-white">
+							<div className="overview-ring flex h-28 w-28 flex-col items-center justify-center rounded-full bg-white">
 								<span className="whitespace-nowrap text-3xl font-black leading-none text-slate-950">
 									{percentLabel}%
 								</span>
@@ -285,7 +286,7 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 						</div>
 						<span className="w-fit rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">
 							{metaStats.metaModeLabel}
-							{metaStats.metaSazonal == null
+							{technicianName
 								? ` ${metaStats.meta.toLocaleString("pt-BR")} O.S`
 								: ` ${metaStats.targetPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
 						</span>
@@ -313,7 +314,7 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 						</div>
 					</div>
 
-					<div className="mt-auto grid min-w-0 gap-3 sm:grid-cols-3">
+					<div className="overview-stats mt-auto grid min-w-0 gap-3 sm:grid-cols-3">
 						<div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
 							<CalendarDays size={18} className="mb-2 text-blue-600" />
 							<p className="text-xs font-bold uppercase text-slate-500">
@@ -375,10 +376,11 @@ const FeaturedMetasPanel = ({ technicianName = "", snapshotOnly = false }) => {
 					</span>
 				</div>
 				{ultimasEntregas.length ? (
-					<div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+					<div className="overview-months grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
 						{ultimasEntregas.map((item) => (
 							<div
 								key={item.mes}
+								style={{ "--month-share": Math.max(0, Math.min(100, item.percent)) + "%" }}
 								className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
 							>
 								<div className="min-w-0">
