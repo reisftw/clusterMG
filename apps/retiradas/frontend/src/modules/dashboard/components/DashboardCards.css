@@ -73,6 +73,139 @@
 	display: block;
 	font-size: 13px;
 }
+.revo-overview .overview-hero .retiradas-native-card,
+.revo-overview .upcoming-agenda,
+.revo-overview .top-cidades-card {
+	container-type: inline-size;
+	min-width: 0;
+}
+.revo-overview .overview-hero .retiradas-native-card > ul > li {
+	display: grid;
+	grid-template-columns: 84px minmax(0, 1fr);
+	align-items: center;
+	gap: 14px;
+	background: white;
+	border: 0;
+	border-radius: 0;
+	border-bottom: 1px solid #e7edf6;
+	padding: 13px 0;
+}
+.revo-overview .overview-hero .retiradas-native-card > ul > li:hover {
+	background: #f7faff;
+}
+.revo-overview .overview-hero li > p {
+	grid-area: 1/1;
+	flex-direction: column;
+	justify-content: center;
+	min-height: 56px;
+	background: #edf4ff;
+	color: #174fbe;
+	border-radius: 8px;
+	font-weight: 800;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+.revo-overview .overview-hero li > p svg {
+	width: 16px;
+	height: 16px;
+}
+.revo-overview .overview-hero li > div {
+	margin: 0;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+.revo-overview .overview-hero li .truncate,
+.revo-overview .upcoming-agenda .truncate,
+.revo-overview .cidade-nome {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	overflow: visible;
+}
+.revo-overview .overview-hero li .text-gray-400,
+.revo-overview .upcoming-agenda .text-gray-400 {
+	color: #536987;
+}
+.revo-overview .overview-hero .retiradas-native-card > ul {
+	flex: 1;
+}
+.revo-overview .top-cidades-card {
+	border-top: 3px solid #fa850d;
+}
+.revo-overview .top-cidades-header {
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+.revo-overview .top-cidades-header h2 {
+	font-weight: 800;
+}
+.revo-overview .top-cidades-item {
+	grid-template-columns: 28px minmax(0, 1fr) auto;
+	gap: 6px 12px;
+	padding: 4px 0;
+}
+.revo-overview .top-cidades-item .rank {
+	grid-row: 1/3;
+}
+.revo-overview .top-cidades-item .cidade-info {
+	flex-wrap: wrap;
+}
+.revo-overview .top-cidades-item .barra-wrapper {
+	grid-column: 2/4;
+	grid-row: 2;
+	width: 100%;
+	height: 5px;
+	background: #ecf1fa;
+}
+.revo-overview .top-cidades-item .cidade-total {
+	grid-column: 3;
+	grid-row: 1;
+	font-weight: 800;
+	color: #113870;
+}
+.revo-overview .top-cidades-item:first-child .barra-fill:not(.barra-agente) {
+	background: #fa850d;
+}
+.revo-overview .upcoming-agenda {
+	border-radius: 8px;
+	border-color: var(--ov-edge);
+	border-top: 3px solid #175cfa;
+	box-shadow: var(--ov-shadow);
+	padding: 20px;
+}
+.revo-overview .upcoming-agenda > ul > li {
+	border-radius: 0;
+	background: white;
+	padding: 12px 0;
+	align-items: center;
+	border-top: 1px solid #e7edf6;
+}
+.revo-overview .upcoming-agenda > ul > li:hover {
+	background: #f7faff;
+}
+.revo-overview .upcoming-agenda > ul > li > .text-right {
+	order: -1;
+	text-align: center;
+	background: #eef4ff;
+	padding: 10px 6px;
+	min-width: 68px;
+	border-radius: 7px;
+}
+.revo-overview .upcoming-agenda > ul > li > .rounded-full {
+	margin: 0;
+	align-self: stretch;
+	height: auto;
+	width: 4px;
+}
+@container (max-width:340px) {
+	.revo-overview .overview-hero .retiradas-native-card > ul > li {
+		grid-template-columns: 68px minmax(0, 1fr);
+		gap: 8px;
+	}
+	.revo-overview .upcoming-agenda > ul > li {
+		gap: 6px;
+	}
+}
 .revo-overview {
 	container: overview / inline-size;
 	font-variant-numeric: tabular-nums;

@@ -131,7 +131,7 @@ const AgendamentosHojeCard = ({
 										<div className="min-w-0">
 											<div className="flex min-w-0 items-center gap-1.5">
 												<p className="truncate text-sm font-semibold text-gray-800">
-													Codigo do Cliente: {item.codigo_cliente}
+													Código do cliente: {item.codigo_cliente}
 												</p>
 												<button
 													type="button"
