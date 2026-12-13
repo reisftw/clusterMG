@@ -63,6 +63,29 @@ test("preserva canais verificados e não rateia divergência entre cidades", () 
 	for (const item of f.records) item.unique_rows = 502;
 	assert.equal(buildReport(f, f.month).missingProduction, 450);
 });
+test("fechamento histórico de março só desconta OUTROS quando o responsável confere", () => {
+	const f = fixture();
+	f.month = "2026-03";
+	f.churnMonth = "2026-02";
+	f.meta.sempre = [{ dia: 1, totalDia: 5, loja: 1, agente: 1, regionais: 3 }];
+	f.meta.onnet = [];
+	f.meta.regionais = [{ name: "R", daily: [3] }];
+	f.records = [
+		{ city: "A", channel: "REGIONAL", quantity: 3, other_orders: 2 },
+		{ city: "B", channel: "REGIONAL", quantity: 2, other_orders: 0 },
+		{ city: "B", channel: "AA", quantity: 1, other_orders: 1 },
+	].map(item => ({ ...item, day: "2026-03-01", audited: true, owner: "R",
+		source: "field", unique_rows: 6, applied: 6 }));
+	const read = () => buildReport(f, "2026-12-13");
+	assert.deepEqual(read().cities.map(c => c.production), [1, 3]);
+	assert.equal(read().missingProduction, 0);
+	f.records[0].other_orders = 1;
+	assert.equal(read().missingProduction, 3);
+	f.records[0].other_orders = 2;
+	f.month = "2026-04";
+	for (const item of f.records) item.day = "2026-04-01";
+	assert.equal(read().missingProduction, 3);
+});
 test("loja fica separada das recuperações, taxas e séries diárias", () => {
 	const data = buildReport(fixture(), "2027-01-01");
 	assert.equal(data.storeTotal, 50);
