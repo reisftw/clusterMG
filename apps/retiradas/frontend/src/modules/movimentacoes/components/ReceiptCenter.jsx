@@ -31,6 +31,7 @@ function Evidence({item,close}) {
    {item.timeline.map(note=><section key={note.id}>
     <h4>{note.type===7?"Devolução de comodato":"Transferência"} · Nota {note.id}</h4>
     <p>{note.from || "Origem não informada"} → {note.to || "Destino não informado"}</p>
+    {note.type===7 && note.to==="Estoque de retorno da loja" && <small>Entrega em loja · recebida no estoque</small>}
     <p>{translations[note.status] || "Situação não confirmada"} {note.correction && "· Correção de movimento"}</p>
     <small>Registro: {date(note.at)} · Emissão: {date(note.issued)}</small>
    </section>)}
@@ -42,9 +43,9 @@ function Evidence({item,close}) {
 function Balances({data,days}) {
  const identified=Number(data.stock)+Number(data.bag)+Number(data.analysis);
  const metrics=[
-  ["Retirados identificados",money(data.collected_value)],
-  ["Recebidos no estoque",money(data.received_value)],
-  ["Na bolsa técnica",money(data.pending_value)],
+  ["Retirados conciliados · "+number(identified),money(data.collected_value)],
+  ["Recebidos no estoque · "+number(data.stock),money(data.received_value)],
+  ["Na bolsa técnica · "+number(data.bag),money(data.pending_value)],
   ["Em bolsa há mais de "+days+" dias",money(data.late_value)],
   ["Recebidos / identificados",identified?(100*data.stock/identified).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—"],
   ["Tempo médio até o estoque",data.days==null?"—":Number(data.days).toFixed(1).replace(".",",")+" dias"],
@@ -121,6 +122,24 @@ function Physical({endpoint}) {
  <button type="button" aria-pressed={!filters.state} onClick={()=>update({state:""})}><Box size={18}/>O.S. e atendimentos<b>{number(data.orders)}</b></button>
  {Object.entries(stages).map(([key,[label,Icon,color]])=><button key={key} type="button" style={{"--mark":color}} aria-pressed={filters.state===key} onClick={()=>update({state:filters.state===key?"":key})}><Icon size={18}/>{label}<b>{number(data[key])}</b></button>)}
  </div>
+ {data.playground && <section className="rc-values">
+ <h3>Playground · Entregas por devolução de comodato</h3>
+ <dl>
+ <div><dt>Movimentos no período</dt><dd>{number(data.playground.movements)}</dd></div>
+ <div><dt>Entregues · séries únicas</dt><dd>{number(data.playground.equipment)}</dd></div>
+ <div><dt>Transmissões rejeitadas</dt><dd>{number(data.playground.rejected)}</dd></div>
+ <div><dt>Valor identificado</dt><dd>{money(data.playground.amount)}</dd></div>
+ <div><dt>Com preço</dt><dd>{number(data.playground.equipment-data.playground.unpriced)}</dd></div>
+ <div><dt>Sem preço</dt><dd>{number(data.playground.unpriced)}</dd></div>
+ <div><dt>Em estoque de retorno</dt><dd>{number(data.playground.stock)}</dd></div>
+ <div><dt>Valor recebido estimado</dt><dd>{money(data.playground.stock_amount)}</dd></div>
+ <div><dt>Em análise</dt><dd>{number(data.playground.analysis)}</dd></div>
+ <div><dt>Sem transferência</dt><dd>{number(data.playground.untouched)}</dd></div>
+ <div><dt>Outros movimentos</dt><dd>{number(data.playground.other)}</dd></div>
+ <div><dt>Para revisão</dt><dd>{number(data.playground.review)}</dd></div>
+ </dl>
+ <small>Por data do movimento. A devolução conta uma vez por série, mesmo com transmissão rejeitada. A entrada no estoque é uma etapa da mesma entrega.</small>
+ </section>}
  <Balances data={data} days={filters.days}/>
  <Teams teams={data.teams || []} choose={tech=>update({tech,state:"bag"})}/>
  <Cases data={data} page={filters.page} change={page=>update({page})} select={setItem}/>

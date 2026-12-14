@@ -1,5 +1,23 @@
 const db=require("../db");
 
+// O movimento existe mesmo quando ainda nao foi possivel vincular uma O.S.
+const playground=`with movements as (
+ select * from receipt_custody where moved_at >= $1 and moved_at < $2
+), equipment as (
+ select distinct on (serial) serial,state,(regexp_match(upper(product),'(?:^|[^A-Z0-9])(AX|AC|FAST)(?:[^A-Z]|$)'))[1] as technology
+ from movements order by serial,moved_at desc,note_id desc
+), prices as (
+ select scope_value,max(unit_value) as price from patrimonial_policies
+ where active and scope_type='TECHNOLOGY' and unit_value>0 group by scope_value
+)
+select (select count(*) from movements) as movements,count(*) as equipment,
+ (select count(*) from movements where rejected) as rejected,
+ count(*) filter(where state='stock') as stock,sum(price) filter(where state='stock') as stock_amount,
+ count(*) filter(where state='analysis') as analysis,count(*) filter(where state='review') as review,
+ count(*) filter(where state='no_transfer') as untouched,count(*) filter(where state='other_transfer') as other,
+ count(*)-count(price) as unpriced,sum(price) as amount
+ from equipment left join prices on scope_value=technology`;
+
 const query=`with filtered as materialized (
  select case_key,closed_at,details as d,details->>'state' as state,
  (details->>'value')::numeric as amount,coalesce(nullif(details->>'tech',''),'Sem técnico') as technician
@@ -50,6 +68,9 @@ module.exports=async function report(req,res,next){
   const page=Math.min(100000,Math.max(1,Number.parseInt(req.query.page,10)||1));
   const days=Math.min(365,Math.max(1,Number.parseInt(req.query.days,10)||7));
   const result=await db.query(query,[new Date(start),new Date(end),search.trim(),channel,tech,state,(page-1)*25,days]);
+  if(!search.trim() && !channel && !tech && !state){
+   result.rows[0].playground=(await db.query(playground,[new Date(start),new Date(end)])).rows[0];
+  }
   res.set("Cache-Control","private, no-store");
   return res.json(result.rows[0]);
  }catch(error){return next(error);}

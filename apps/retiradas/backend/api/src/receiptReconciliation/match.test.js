@@ -13,6 +13,17 @@ test("transferência precisa ser transmitida, da mesma bolsa e do mesmo MAC",()=
  assert.equal(trace(first,[{...transfer,destination:"teste"}]).state,"analysis");
  assert.equal(trace({...first,status:"rejeitado"},[]).state,"review");
 });
+test("devolução digitada conta mesmo com rejeição e ignora vínculo de outro período",()=>{
+ const e={...first,status:"rejeitado",situation:"digitada"};
+ const old={...order,key:"os:987",closed:"2026-12-01T12:00:00Z"};
+ const out=reconcile([old,{...order}],[e],[{note:"1",number:"987",serial:first.serial}],{AX:210});
+ assert.equal(out[0].orderKey,order.key);
+ assert.equal(out[0].state,"bag");
+ const store={...e,destination:null,destinationId:null,from:"ESTOQUE RETORNO Arcos"};
+ assert.equal(reconcile([{...order,channel:"LOJA",tech:null}],[store],[],{})[0].state,"stock");
+ assert.equal(trace({...store,from:"IGARAPE | RET.LOJA",status:"transmitido"},[]).state,"stock");
+ assert.equal(trace({...store,situation:"cancelada"},[]).state,"review");
+});
 test("nova remessa interrompe o ciclo e impede dupla contagem",()=>{
  assert.equal(trace(first,[{...transfer,type:6},transfer]).state,"bag");
  const cases=reconcile([{...order}],[first,first,transfer],[],{AX:210});
