@@ -639,9 +639,9 @@ const TabEmailFechamento = () => {
 								{inRegs.map((r, i) => (
 									<div
 										key={i}
-										className="grid grid-cols-[minmax(0,1fr)_90px_80px_28px] items-center gap-2"
+										className="grid grid-cols-[1fr_1fr_28px] md:grid-cols-[minmax(0,1fr)_90px_80px_28px] items-center gap-2"
 									>
-										<span className="text-sm font-semibold text-gray-700 truncate">
+										<span className="text-sm font-semibold text-gray-700 col-span-full md:col-span-1">
 											{r.nome}
 										</span>
 										<input
@@ -657,7 +657,7 @@ const TabEmailFechamento = () => {
 												};
 												setInRegs(updated);
 											}}
-											className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"
+											className="min-w-0 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"
 										/>
 										<input
 											type="number"
@@ -672,7 +672,7 @@ const TabEmailFechamento = () => {
 												};
 												setInRegs(updated);
 											}}
-											className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"
+											className="min-w-0 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"
 										/>
 										<button
 											type="button"
