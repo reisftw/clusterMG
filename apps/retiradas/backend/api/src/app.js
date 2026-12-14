@@ -6113,6 +6113,9 @@ function createApp() {
 
 	// Varredura incremental de Movimentacoes. O polling leve verifica a cada
 	// minuto e a propria rotina limita a execucao pesada a uma vez por hora.
+	if (!app.locals.receiptTimer && process.env.RECEIPT_SYNC_DISABLED !== "true") {
+		app.locals.receiptTimer = require("./receiptReconciliation/worker").startWorker();
+	}
 	if (!app.locals.movimentacoesScanTimer) {
 		const timer = setInterval(
 			() => {

@@ -44,6 +44,7 @@ function createMovimentacoesRouter({
 		requireManage,
 		controller.saveEquipamentoConfig,
 	);
+	router.get("/receipts", requireAuthenticated, requireView, require("../../receiptReconciliation/report"));
 	router.get("/lista", requireAuthenticated, requireView, controller.listMovimentacoes);
 	router.get("/config", requireAuthenticated, requireView, controller.readConfig);
 	router.put(

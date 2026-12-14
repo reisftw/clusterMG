@@ -423,7 +423,13 @@ function WarehouseReturnsModal({ filters, onClose }) {
 	);
 }
 
+import ReceiptCenter from "../../movimentacoes/components/ReceiptCenter";
+
 export default function EquipmentRecoveryPage() {
+	return <ReceiptCenter recovery><OperationalView /></ReceiptCenter>;
+}
+
+function OperationalView() {
 	const [period, setPeriod] = useState("today");
 	const [filters, setFilters] = useState({
 		start_date: today,
