@@ -1,7 +1,7 @@
 const rules=require("../equipmentInventory/modelRules");
 function classify(product){
  const name=String(product||"").toUpperCase();
- const explicit=name.match(/\b(AX|AC|FAST)(?=\d|\b)/)?.[1];
+ const explicit=/\b(AX|AC|FAST)(?=\d|\b)/.exec(name)?.[1];
  if(explicit) return explicit;
  const known=rules.find(rule=>rule.pattern.test(name));
  if(known) return known.technology;
