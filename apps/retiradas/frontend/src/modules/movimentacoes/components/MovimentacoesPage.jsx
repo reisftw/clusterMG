@@ -348,7 +348,13 @@ function RankingCidadeCard({
 	);
 }
 
+import ReceiptCenter from "../../movimentacoes/components/ReceiptCenter";
+
 export default function MovimentacoesPage() {
+	return <ReceiptCenter><OperationalView /></ReceiptCenter>;
+}
+
+function OperationalView() {
 	const { currentUser } = useAuthContext();
 	const isAdmin = String(currentUser?.role || "").toLowerCase() === "admin";
 	const [config, setConfig] = useState(null);

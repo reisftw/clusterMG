@@ -12,6 +12,7 @@ function createEquipmentRecoveryRouter({
 		requireRoles(fullOperationRoles || ["admin", "supervisor", "backoffice"]),
 	];
 
+	router.get("/receipts", ...authorize, require("../../receiptReconciliation/report"));
 	router.get("/impact", ...authorize, async (req, res, next) => {
 		try {
 			res.json(await equipmentRecoveryService.getImpact(req.query || {}));

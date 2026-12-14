@@ -1,0 +1,63 @@
+.rc-page,.rc-evidence{color:#142d50;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rc-page{display:grid;grid-template-columns:minmax(0,1fr);gap:15px;padding:20px}
+.rc-header,.rc-filters,.rc-header nav,.rc-list header,.rc-list header div,.rc-query span{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rc-header,.rc-list header{justify-content:space-between}
+.rc-header,.rc-modal>div:first-child{background:linear-gradient(110deg,#071e38,#123f73);border-left:4px solid #ff8925;color:white;padding:20px 24px;border-radius:8px}
+.rc-header h1,.rc-modal h2{color:white;font-size:24px;font-weight:800}
+.rc-header small{color:#bed9ff;font-size:13px}
+.rc-header button,.rc-filters button,.rc-reset,.rc-list header button{border-radius:7px;padding:10px 12px;font-size:13px;font-weight:700;border:1px solid #d7e4f3}
+.rc-header button{border-color:#ffffff44}
+.rc-header button[aria-pressed=true]{background:white;color:#14478c}
+.rc-filters,.rc-values,.rc-stage button,.rc-list,.rc-operation :is(section,.rounded-3xl,.shadow-sm){background:white;border:1px solid #dce6f1;border-radius:8px;box-shadow:0 3px 10px #102c5108}
+.rc-filters{align-items:end;padding:16px}
+.rc-filters label{display:grid;gap:5px;font-size:12px;color:#4a607e;font-weight:650;min-width:0}
+.rc-filters :is(input,select){height:40px;background:#f7fafe;padding:7px 10px;border:1px solid #d4e0ef;border-radius:7px;font-size:14px;color:#102949;width:100%;min-width:0}
+.rc-query{flex:1 1 210px}
+.rc-filters button,.rc-reset{color:#1259c3;background:#f1f6ff}
+.rc-filters button:last-child{background:#125deb;color:white}
+.rc-context,.rc-values small,.rc-evidence small{font-size:13px;color:#516986}
+.rc-progress{border-left:3px solid #ec8919;padding:10px 14px;color:#8b4804;background:#fff5e5}
+.rc-stage,.rc-values dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.rc-stage button{--mark:#185fdb;display:flex;flex-direction:column;gap:9px;padding:15px;color:#455d7d;border-top:3px solid var(--mark);font-size:13px;font-weight:650;text-align:left}
+.rc-stage button svg{color:var(--mark)}
+.rc-stage button b{font-size:26px;color:#0b2547;margin-top:auto}
+.rc-stage button:is(:hover,[aria-pressed=true]){outline:2px solid var(--mark);outline-offset:-2px;background:#f8fbff}
+.rc-values{padding:18px}
+.rc-values dl{margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.rc-values dl>div{padding:8px 12px;border-left:2px solid #d9e6f7;display:grid;align-content:space-between}
+.rc-values dt{font-size:13px;color:#506884}
+.rc-values dd{font-size:18px;font-weight:800}
+.rc-values dl>div:nth-child(2){color:#007959;border-color:#00866d}
+.rc-list summary,.rc-list header,.rc-list>p{padding:16px 20px}
+.rc-list summary,.rc-list h2,.rc-evidence h3{font-weight:750;font-size:16px}
+.rc-list summary{cursor:pointer}
+.rc-list header button:disabled{opacity:.45}
+.rc-scroll,.rc-operation .overflow-x-auto{overflow:auto}
+.rc-list table{width:100%;text-align:left}
+.rc-list :is(th,td),.rc-operation :is(th,td){padding:12px 16px}
+.rc-list th,.rc-operation th{background:#edf4fd;color:#465f82;font-size:12px;white-space:nowrap}
+.rc-list td button,.rc-evidence strong{color:#115acb;font-weight:700}
+.rc-case{display:grid;width:100%;grid-template-columns:1.3fr 1.2fr 1fr 1fr .65fr auto;align-items:center;gap:14px;text-align:left;padding:16px 20px;border-top:1px solid #e4ebf4;color:#526b89;font-size:13px}
+.rc-case b,.rc-case small{display:block;color:#152d50;font-size:13px;margin:3px 0}
+.rc-case:hover,.rc-list tbody tr:hover,.rc-operation tbody tr:hover{background:#f2f7ff}
+.rc-evidence{display:grid;gap:9px;padding:12px}
+.rc-evidence section{border-left:3px solid #1768eb;padding:14px;background:#f3f8ff}
+.rc-evidence h4{font-weight:750;margin:5px 0}
+.rc-operation .rounded-2xl,.rc-operation .rounded-xl,.rc-modal{border-radius:8px}
+.rc-operation :is(section,.fixed>div)>div:first-child{border-bottom:1px solid #e1eaf5;padding-bottom:14px}
+.rc-operation .fixed>div,.rc-modal{max-width:min(94vw,1150px)}
+.rc-operation .fixed>div{overflow:auto;max-height:90dvh}
+.rc-operation .text-gray-400{color:#526784}
+.rc-operation .truncate{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:950px){
+ .rc-page{padding:10px}
+ .rc-case{grid-template-columns:1fr 1fr;padding:12px}
+ .rc-stage,.rc-values dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rc-values dl>div{padding:5px}
+ .rc-values dd{font-size:15px}
+ .rc-operation>.p-6{padding:5px}
+ .rc-filters label{flex:1 1 145px}
+ .rc-header{padding:15px}
+ .rc-header nav,.rc-header button{width:100%}
+ .rc-case small{font-size:12px}
+}
