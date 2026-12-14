@@ -122,15 +122,22 @@ function Physical({endpoint}) {
  {Object.entries(stages).map(([key,[label,Icon,color]])=><button key={key} type="button" style={{"--mark":color}} aria-pressed={filters.state===key} onClick={()=>update({state:filters.state===key?"":key})}><Icon size={18}/>{label}<b>{number(data[key])}</b></button>)}
  </div>
  {data.playground && <section className="rc-values">
- <h3>Playground · Retiradas transmitidas para técnico</h3>
+ <h3>Playground · Entregas por devolução de comodato</h3>
  <dl>
  <div><dt>Movimentos no período</dt><dd>{number(data.playground.movements)}</dd></div>
- <div><dt>Equipamentos únicos</dt><dd>{number(data.playground.equipment)}</dd></div>
+ <div><dt>Entregues · séries únicas</dt><dd>{number(data.playground.equipment)}</dd></div>
+ <div><dt>Transmissões rejeitadas</dt><dd>{number(data.playground.rejected)}</dd></div>
  <div><dt>Valor identificado</dt><dd>{money(data.playground.amount)}</dd></div>
  <div><dt>Com preço</dt><dd>{number(data.playground.equipment-data.playground.unpriced)}</dd></div>
  <div><dt>Sem preço</dt><dd>{number(data.playground.unpriced)}</dd></div>
+ <div><dt>Em estoque de retorno</dt><dd>{number(data.playground.stock)}</dd></div>
+ <div><dt>Valor recebido estimado</dt><dd>{money(data.playground.stock_amount)}</dd></div>
+ <div><dt>Em análise</dt><dd>{number(data.playground.analysis)}</dd></div>
+ <div><dt>Sem transferência</dt><dd>{number(data.playground.untouched)}</dd></div>
+ <div><dt>Outros movimentos</dt><dd>{number(data.playground.other)}</dd></div>
+ <div><dt>Para revisão</dt><dd>{number(data.playground.review)}</dd></div>
  </dl>
- <small>Por data do movimento, inclusive sem O.S. vinculada. O valor considera cada série uma vez e não representa entrada no estoque.</small>
+ <small>Por data do movimento. A devolução conta uma vez por série, mesmo com transmissão rejeitada. A entrada no estoque é uma etapa da mesma entrega.</small>
  </section>}
  <Balances data={data} days={filters.days}/>
  <Teams teams={data.teams || []} choose={tech=>update({tech,state:"bag"})}/>

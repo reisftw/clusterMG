@@ -2,19 +2,19 @@ const db=require("../db");
 
 // O movimento existe mesmo quando ainda nao foi possivel vincular uma O.S.
 const playground=`with movements as (
- select e->>'serial' as serial,e->>'product' as product,n.created_at,n.note_id
- from receipt_notes n cross join lateral jsonb_array_elements(n.entries) e
- where n.created_at >= $1 and n.created_at < $2 and e->>'type'='7'
- and e->>'destination'='tecnico' and e->>'status'='transmitido'
- and e->>'situation' is distinct from 'cancelada' and e->>'correction'='false'
+ select * from receipt_custody where moved_at >= $1 and moved_at < $2
 ), equipment as (
- select distinct on (serial) serial, (regexp_match(upper(product),'(?:^|[^A-Z0-9])(AX|AC|FAST)(?:[^A-Z]|$)'))[1] as technology
- from movements order by serial,created_at desc,note_id desc
+ select distinct on (serial) serial,state,(regexp_match(upper(product),'(?:^|[^A-Z0-9])(AX|AC|FAST)(?:[^A-Z]|$)'))[1] as technology
+ from movements order by serial,moved_at desc,note_id desc
 ), prices as (
  select scope_value,max(unit_value) as price from patrimonial_policies
  where active and scope_type='TECHNOLOGY' and unit_value>0 group by scope_value
 )
 select (select count(*) from movements) as movements,count(*) as equipment,
+ (select count(*) from movements where rejected) as rejected,
+ count(*) filter(where state='stock') as stock,sum(price) filter(where state='stock') as stock_amount,
+ count(*) filter(where state='analysis') as analysis,count(*) filter(where state='review') as review,
+ count(*) filter(where state='no_transfer') as untouched,count(*) filter(where state='other_transfer') as other,
  count(*)-count(price) as unpriced,sum(price) as amount
  from equipment left join prices on scope_value=technology`;
 

@@ -24,14 +24,21 @@ function valid(event) {
  return !event.correction && event.status==="transmitido" && event.situation!=="cancelada";
 }
 
+function returned(e) {
+ return e.type===7 && !e.correction && e.situation!=="cancelada" &&
+  (valid(e) || (e.client && e.situation==="digitada" && ["rejeitado","aguardando_intervencao_manual","em_fila","em_transmissao"].includes(e.status)));
+}
+function direct(e){
+ return e.destination==="estoque" || (!e.destinationId && !e.destination && /\bESTOQUE RETORNO\b/.test(norm(e.from)));
+}
 function trace(start,history) {
  const timeline=[start];
  let state="review";
  let received=null;
  let location=start.destinationId;
- if (start.correction || start.status==="cancelado") return {timeline,state,received};
- if (valid(start) && start.destination==="tecnico") state="bag";
- if (valid(start) && start.destination==="estoque") {
+ if (!returned(start)) return {timeline,state,received};
+ if (start.destination==="tecnico") state="bag";
+ if (direct(start)) {
   state="stock";
   received=start.at;
  }
@@ -73,13 +80,17 @@ function reconcile(orders,events,links,prices) {
  const assigned=new Set();
  const result=[];
  for(const event of events) {
-  if(event.type!==7) continue;
+  if(!returned(event)) continue;
   const nearby=(byName.get(norm(event.client))||[]).filter(o=>Math.abs(Date.parse(o.closed)-Date.parse(event.at))<=day*3);
-  const linked=byNumber.get("os:"+pairs.get(event.id+":"+event.serial));
-  const order=nearby.length===1 ? nearby[0] : linked;
+  const prior=byNumber.get("os:"+pairs.get(event.id+":"+event.serial));
+  const linked=nearby.includes(prior)?prior:null;
+  const close=nearby.filter(o=>Math.abs(Date.parse(o.closed)-Date.parse(event.at))<=1800000 &&
+   (o.channel==="LOJA" ? direct(event) : norm(o.tech) && norm(o.tech)===norm(event.tech)));
+  const order=close.length===1 ? close[0] : linked || (nearby.length===1 ? nearby[0] : prior);
   if(!order) continue;
   const sameTech=norm(order.tech) && norm(order.tech)===norm(event.tech);
-  const verified=nearby.length===1 && (!linked || linked===order) && (sameTech || linked===order || order.serials?.includes(event.serial));
+  const verified=(!linked || linked===order) && (close.length===1 ||
+   (nearby.length===1 && (sameTech || linked===order || order.serials?.includes(event.serial))));
   const evidence=trace(event,histories.get(event.serial));
   if(!verified) evidence.state="review";
   const key=order.key+":"+event.serial;
@@ -91,11 +102,23 @@ function reconcile(orders,events,links,prices) {
   const value=prices[technology] || null;
   result.push({...order,...evidence,key,orderKey:order.key,serial:event.serial,product:event.product,
    value,technology,received:verified?evidence.received:null,
-   reason:verified?"Cliente e data compatíveis com vínculo de O.S., técnico ou série":"Vínculo insuficiente ou conflitante"});
+   reason:verified?"Cliente e data compatíveis com O.S., técnico, série ou retorno em loja":"Vínculo insuficiente ou conflitante"});
  }
  for(const order of orders) {
   if(!order.found) result.push({...order,orderKey:order.key,state:order.name?"waiting":"unknown",timeline:[]});
  }
  return result;
 }
-module.exports={parseNote,reconcile,serialKey,trace};
+function custody(events) {
+ const histories=indexBy(events,e=>e.serial);
+ const rows=new Map();
+ for(const event of events){
+  if(!returned(event) || !event.client) continue;
+  const {state,timeline,received}=trace(event,histories.get(event.serial));
+  const status=state==="bag" ? (timeline.length===1?"no_transfer":"other_transfer") : state;
+  rows.set(event.id+":"+event.serial,{note_id:event.id,serial:event.serial,moved_at:event.at,
+   product:event.product,state:status,received_at:received,rejected:event.status==="rejeitado"});
+ }
+ return [...rows.values()];
+}
+module.exports={parseNote,reconcile,serialKey,trace,custody};
