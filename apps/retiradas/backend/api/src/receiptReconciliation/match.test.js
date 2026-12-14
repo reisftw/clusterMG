@@ -24,6 +24,18 @@ test("devolução digitada conta mesmo com rejeição e ignora vínculo de outro
  assert.equal(trace({...store,from:"IGARAPE | RET.LOJA",status:"transmitido"},[]).state,"stock");
  assert.equal(trace({...store,situation:"cancelada"},[]).state,"review");
 });
+test("classifica por modelo e preserva tecnologia de ONU sem wifi",()=>{
+ const {classify}=require("./match");
+ for(const [model,expected] of [["RG1200","AC"],["THINK FD604GWD","AC"],["EG8145X6","AX"],["IWR 3000N","FAST"],["ONU THINK XPON 1GE","BRIDGE"],["ONU desconhecida",null]]) assert.equal(classify(model),expected);
+});
+test("retorno sem destino exige atendimento unico e proximo",()=>{
+ const {custody}=require("./match");
+ const e={...first,destination:null,destinationId:null,origin:"estoque",tech:null};
+ const store={...order,channel:"LOJA",code:"123",number:"at"};
+ assert.equal(custody([e],[store])[0].state,"stock");
+ assert.equal(custody([e],[store,store])[0].state,"review");
+ assert.equal(custody([e],[])[0].state,"review");
+});
 test("nova remessa interrompe o ciclo e impede dupla contagem",()=>{
  assert.equal(trace(first,[{...transfer,type:6},transfer]).state,"bag");
  const cases=reconcile([{...order}],[first,first,transfer],[],{AX:210});

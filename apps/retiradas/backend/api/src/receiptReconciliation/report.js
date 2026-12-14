@@ -4,11 +4,13 @@ const db=require("../db");
 const playground=`with movements as (
  select * from receipt_custody where moved_at >= $1 and moved_at < $2
 ), equipment as (
- select distinct on (serial) serial,state,(regexp_match(upper(product),'(?:^|[^A-Z0-9])(AX|AC|FAST)(?:[^A-Z]|$)'))[1] as technology
+ select distinct on (serial) serial,state,technology
  from movements order by serial,moved_at desc,note_id desc
 ), prices as (
- select scope_value,max(unit_value) as price from patrimonial_policies
- where active and scope_type='TECHNOLOGY' and unit_value>0 group by scope_value
+ select k as scope_value,coalesce(max(unit_value),fallback) as price
+ from (values ('AX',210),('AC',150),('FAST',105),('BRIDGE',105)) defaults(k,fallback)
+ left join patrimonial_policies on active and scope_type='TECHNOLOGY' and unit_value>0 and scope_value=k
+ group by k,fallback
 )
 select (select count(*) from movements) as movements,count(*) as equipment,
  (select count(*) from movements where rejected) as rejected,

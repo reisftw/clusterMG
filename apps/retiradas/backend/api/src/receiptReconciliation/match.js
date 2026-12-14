@@ -1,3 +1,16 @@
+const rules=require("../equipmentInventory/modelRules");
+function classify(product){
+ const name=String(product||"").toUpperCase();
+ const explicit=name.match(/\b(AX|AC|FAST)(?=\d|\b)/)?.[1];
+ if(explicit) return explicit;
+ const known=rules.find(rule=>rule.pattern.test(name));
+ if(known) return known.technology;
+ if(/\b(BRIDGE|RE880|HG8310M|HG8010H|INTELBRAS 110B?|[GX]?EPON 1G|XPON 1GE)\b/.test(name)) return "BRIDGE";
+ if(/\b(301K|WR849N|N300|DIR-610)\b/.test(name)) return "FAST";
+ if(/\bWI-?FI\s*6\b/.test(name)) return "AX";
+ if(/\bWI-?FI\s*(5|1200MBPS)\b/.test(name)) return "AC";
+ return null;
+}
 const day = 86400000;
 const norm = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
 const serialKey = value => norm(value).replaceAll(" ","");
@@ -73,6 +86,12 @@ function indexBy(rows,key) {
  return map;
 }
 
+function storeEvidence(event,byName){
+ if(event.type!==7 || event.origin!=="estoque" || event.destinationId || event.destination || event.tech || direct(event)) return event;
+ const nearby=(byName.get(norm(event.client))||[]).filter(o=>Math.abs(Date.parse(o.closed)-Date.parse(event.at))<=1800000);
+ if(nearby.length!==1 || nearby[0].channel!=="LOJA" || !nearby[0].code) return event;
+ return {...event,destination:"estoque",to:"Estoque de retorno da loja",attendance:nearby[0].number};
+}
 function reconcile(orders,events,links,prices) {
  const histories=indexBy(events,e=>e.serial);
  const byName=indexBy(orders,o=>norm(o.name));
@@ -80,8 +99,9 @@ function reconcile(orders,events,links,prices) {
  const pairs=new Map(links.map(l=>[l.note+":"+l.serial,l.number]));
  const assigned=new Set();
  const result=[];
- for(const event of events) {
-  if(!returned(event)) continue;
+ for(const raw of events) {
+  if(!returned(raw)) continue;
+  const event=storeEvidence(raw,byName);
   const nearby=(byName.get(norm(event.client))||[]).filter(o=>Math.abs(Date.parse(o.closed)-Date.parse(event.at))<=day*3);
   const prior=byNumber.get("os:"+pairs.get(event.id+":"+event.serial));
   const linked=nearby.includes(prior)?prior:null;
@@ -98,9 +118,8 @@ function reconcile(orders,events,links,prices) {
   if(assigned.has(key)) continue;
   assigned.add(key);
   order.found=true;
-  const model=norm(event.product);
-  const technology=model.match(/\b(AX|AC|FAST)(?=\d|\b)/)?.[1];
-  const value=prices[technology] || null;
+  const technology=classify(event.product);
+  const value=prices[technology] || ({AX:210,AC:150,FAST:105,BRIDGE:105})[technology] || null;
   result.push({...order,...evidence,key,orderKey:order.key,serial:event.serial,product:event.product,
    value,technology,received:verified?evidence.received:null,
    reason:verified?"Cliente e data compatíveis com O.S., técnico, série ou retorno em loja":"Vínculo insuficiente ou conflitante"});
@@ -110,16 +129,18 @@ function reconcile(orders,events,links,prices) {
  }
  return result;
 }
-function custody(events) {
+function custody(events,orders=[]) {
+ const stores=indexBy(orders,o=>norm(o.name));
  const histories=indexBy(events,e=>e.serial);
  const rows=new Map();
- for(const event of events){
-  if(!returned(event) || !event.client) continue;
+ for(const raw of events){
+  if(!returned(raw) || !raw.client) continue;
+  const event=storeEvidence(raw,stores);
   const {state,timeline,received}=trace(event,histories.get(event.serial));
   const status=state==="bag" ? (timeline.length===1?"no_transfer":"other_transfer") : state;
   rows.set(event.id+":"+event.serial,{note_id:event.id,serial:event.serial,moved_at:event.at,
-   product:event.product,state:status,received_at:received,rejected:event.status==="rejeitado"});
+   product:event.product,technology:classify(event.product),state:status,received_at:received,rejected:event.status==="rejeitado"});
  }
  return [...rows.values()];
 }
-module.exports={parseNote,reconcile,serialKey,trace,custody};
+module.exports={parseNote,reconcile,serialKey,trace,custody,classify};
