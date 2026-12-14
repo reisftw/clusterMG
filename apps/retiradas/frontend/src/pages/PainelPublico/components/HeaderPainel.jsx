@@ -1,6 +1,7 @@
-﻿import { ClipboardList, Map, Route, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, Users, Building2, ArrowUpRight, Map, Route, CalendarDays } from "lucide-react";
+import PublicNotificationsButton from "../../../components/layout/PublicNotificationsButton";
 import PwaInstallButton from "../../../components/layout/PwaInstallButton";
-import { Building2 } from "lucide-react";
+
 import { ROUTES } from "../../../router/routes";
 import { resolveVpsDate } from "../../../services/vpsDate";
 
@@ -19,21 +20,24 @@ const MESES = [
 	"Dezembro",
 ];
 
-const TAB_TITLES = {
-	retiradas: "Dashboard Retiradas",
-	agentes: "Dashboard Agentes Autorizados",
-	cidades: "Cancelamentos por Cidade",
-	upgrade: "Equipamentos após Upgrade",
-	relatorios: "Central de Relatórios",
-	mapa: "Dashboard Mapa de O.S",
-	match: "Dashboard Mapa de O.S",
-};
+
+const tabs = [
+ ["retiradas","Visão geral",LayoutDashboard,ROUTES.PAINEL_PUBLICO],
+ ["agentes","Agentes",Users,ROUTES.PAINEL_AGENTES],
+ ["cidades","Cidades",Building2,ROUTES.PAINEL_CIDADES],
+ ["upgrade","Upgrades",ArrowUpRight,ROUTES.PAINEL_UPGRADE],
+ ["mapa","Mapa de O.S.",Map,ROUTES.PAINEL_MAPA],
+ ["match","Match O.S.",Route,ROUTES.PAINEL_MATCH],
+];
 
 function resolveActiveValue(activeTab, values = {}) {
-	return values[activeTab] ?? values.mapa;
+	return values[activeTab];
 }
 
 function formatLastUpdate(rawLastUpdate) {
+	if (typeof rawLastUpdate === "string" && /^\d{4}-\d{2}-\d{2}T/.test(rawLastUpdate)) {
+		return resolveVpsDate(rawLastUpdate)?.toLocaleString("pt-BR") || "";
+	}
 	if (!rawLastUpdate || typeof rawLastUpdate !== "object") return rawLastUpdate;
 	if (rawLastUpdate.texto) return rawLastUpdate.texto;
 
@@ -85,88 +89,23 @@ export default function HeaderPainel({
 			mapa: lastUpdateMapa,
 		}),
 	);
-	const title = TAB_TITLES[activeTab] || TAB_TITLES.mapa;
-
-	return (
-		<div className="header">
-			<div className="header-left">
-				<img
-					src="/brand/revo/revo_logo_horizontal_light.svg"
-					alt="REVO"
-					className="header-logo"
-				/>
-				<div>
-					<h1>
-						{title}
-						{activeTab === "agentes" && (
-							<span className="badge-agente" style={{ marginLeft: 12 }}>
-								Agente Aut.
-							</span>
-						)}
-					</h1>
-					<p id="last-update-txt">{lastUpdate || "Carregando dados..."}</p>
-					<p className="fb-status">{fbStatus}</p>
-				</div>
-			</div>
-
-			<div className="header-right">
-				<div className="painel-tabs">
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "retiradas" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_PUBLICO)}
-					>
-						<ClipboardList size={14} aria-hidden="true" />
-						Visão geral
-					</button>
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "agentes" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_AGENTES)}
-					>
-						<ShieldCheck size={14} aria-hidden="true" />
-						Agentes
-					</button>
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "cidades" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_CIDADES)}
-					>
-						<Building2 size={14} aria-hidden="true" />
-						Cidades
-					</button>
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "upgrade" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_UPGRADE)}
-					>
-						<ClipboardList size={14} aria-hidden="true" />
-						Upgrades
-					</button>
-					<PwaInstallButton
-						labelMode="full"
-						className="public-install-btn public-header-btn"
-					/>
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "mapa" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_MAPA)}
-					>
-						<Map size={14} aria-hidden="true" />
-						Mapa de O.S.
-					</button>
-					<button
-						type="button"
-						className={`painel-tab ${activeTab === "match" ? "active" : ""}`}
-						onClick={() => window.location.assign(ROUTES.PAINEL_MATCH)}
-					>
-						<Route size={14} aria-hidden="true" />
-						Match - OS
-					</button>
-				</div>
-
-				<div className="flex items-center gap-2">
-					<select
+	const from = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("from");
+ const back = from === "terceiros" ? ROUTES.TERCEIROS : from === "terceirizados" && ROUTES.TERCEIRIZADOS;
+ const suffix = back ? "?from="+from : "";
+ const operational = ["mapa","match"].includes(activeTab);
+ return <header className="rv-head">
+ <div className="rv-top">
+ <img width="104" src="/brand/revo/revo_logo_horizontal_light.svg" alt="REVO"/>
+ <nav aria-label="Painel operacional">{tabs.map(([key,label,Icon,path])=>
+ <a key={key} aria-current={activeTab===key?"page":undefined} href={path+suffix}><Icon size={17}/>{label}</a>)}</nav>
+ <div className="rv-tools">{activeTab==="mapa" && <PublicNotificationsButton labelMode="compact"/>}<PwaInstallButton labelMode="compact"/></div>
+ </div>
+ <div className="rv-context">
+ <strong>{tabs.find(([key])=>key===activeTab)?.[1] || "Central de relatórios"}</strong>
+ {lastUpdate && <span>{lastUpdate}</span>}{fbStatus && <span>{fbStatus}</span>}
+ {operational && <div className="rv-links">{back && <a href={back}>Voltar ao aplicativo</a>}<a href={ROUTES.PAINEL_RELATORIOS+suffix}>Relatórios</a><a href={ROUTES.AGENTES_MATCH_PUBLICO+suffix}>Match de agentes</a></div>}
+ {onMonthChange && activeTab!=="upgrade" && !operational && <div className="rv-period"><CalendarDays size={17}/>
+<select
 						className="month-selector"
 						value={month}
 						onChange={(e) => onMonthChange(e.target.value)}
@@ -186,11 +125,6 @@ export default function HeaderPainel({
 							<option key={item} value={item}>{item}</option>
 						))}
 					</select>
-				</div>
-				<span className="header-avatar" aria-label="Usuario AD">
-					AD
-				</span>
-			</div>
-		</div>
-	);
+ </div>}
+ </div></header>;
 }

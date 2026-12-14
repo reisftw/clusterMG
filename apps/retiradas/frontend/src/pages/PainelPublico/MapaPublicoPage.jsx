@@ -12,7 +12,8 @@ import RankingAgentes from "../Mapa/components/RankingAgentes";
 import RankingRegionais from "../Mapa/components/RankingRegionais";
 import { useMapaLegado } from "../Mapa/hooks/useMapaLegado";
 import { buildEmptyPublicMapaSnapshot } from "../Mapa/utils/mapaUtils";
-import PainelMapaNav from "./components/PainelMapaNav";
+import HeaderPainel from "./components/HeaderPainel";
+import "./premium.css";
 import PublicPageLoading from "./components/PublicPageLoading";
 import { useMapaOS } from "./hooks/useMapaOS";
 
@@ -93,11 +94,7 @@ export default function MapaPublicoPage() {
 	const isLegacyView = activeView === "legado";
 
 	return (
-		<div
-			style={{ minHeight: "100vh", background: "#f8fafc", overflowX: "hidden" }}
-		>
-			<div className="mx-auto w-full max-w-[1400px] min-w-0 px-3 py-4 sm:px-6 sm:py-6">
-				<PainelMapaNav current="mapa" />
+		<div className="rv-board rv-map"><HeaderPainel activeTab="mapa"/><div className="rv-map-content">
 
 				<div className="mb-6 grid min-w-0 gap-3 md:grid-cols-2">
 					<ViewTab

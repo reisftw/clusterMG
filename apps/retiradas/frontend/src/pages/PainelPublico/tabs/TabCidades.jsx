@@ -77,7 +77,22 @@ function CityDetail({ city, company, onClose }) {
 	);
 }
 
-export default function TabCidades({ data, month = "Janeiro", error = "", onRefresh }) {
+function MonthlyTrend({ months, company, selected, onSelect }) {
+ const values = months.map(item => companyValue(item, company));
+ const max = Math.max(1, ...values);
+ return <section className="rv-trend">
+ <h3>Cancelamentos por mês</h3>
+ <div>{MONTHS.map((label,index) => {
+ const value = values[index];
+ return <button key={label} type="button" disabled={value == null || !onSelect}
+ aria-pressed={index===selected} onClick={()=>onSelect(label)} title={label}>
+ <b>{value == null ? "—" : number.format(value)}</b>
+ <i style={{height: (value || 0)*80/max}}/>
+ <span>{label.slice(0,3)}</span></button>;
+ })}</div></section>;
+}
+
+export default function TabCidades({ data, month = "Janeiro", error = "", onRefresh, onMonthChange }) {
 	const [company, setCompany] = useState("TODAS");
 	const [regional, setRegional] = useState("TODAS");
 	const [search, setSearch] = useState("");
@@ -120,6 +135,7 @@ export default function TabCidades({ data, month = "Janeiro", error = "", onRefr
 				<Metric icon={Building2} label="Regionais" value={data?.totals?.regionals} helper="Cobertura consolidada" tone="violet" />
 			</div>
 
+			{data?.months?.length > 0 && <MonthlyTrend months={data.months} company={company} selected={monthIndex} onSelect={onMonthChange}/>}
 			<div className="cities-toolbar">
 				<label><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cidade ou regional" /></label>
 				<select value={regional} onChange={(event) => setRegional(event.target.value)} aria-label="Filtrar regional">
