@@ -330,7 +330,7 @@ function DailyGrid({ row, dayCount, onChangeDay }) {
 				{weeks.map((weekValues, weekIndex) => (
 					<div
 						key={weekIndex}
-						className="grid grid-cols-5 gap-2 sm:grid-cols-10"
+						className="grid grid-cols-4 gap-2 sm:grid-cols-7 lg:grid-cols-10"
 					>
 						{weekValues.map((value, dayOffset) => {
 							const dayIndex = weekIndex * 10 + dayOffset;
@@ -484,7 +484,7 @@ function SectionEditor({
 				</button>
 				<div className="flex items-center gap-2">
 					<span className="rounded-xl bg-gray-50 px-3 py-2 text-xs font-black text-gray-600">
-						{rows.length} cards
+						{rows.length} {rows.length === 1 ? "registro" : "registros"}
 					</span>
 					<ChevronDown
 						size={18}
@@ -556,7 +556,7 @@ function SectionRowGrid({
 	getRowGoal,
 }) {
 	return (
-		<div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+		<div className="goal-entries mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
 			{rows.map((row, index) => (
 				<div
 					key={row.id}
@@ -564,7 +564,7 @@ function SectionRowGrid({
 				>
 					<div className="flex items-start justify-between gap-3">
 						<div className="min-w-0">
-							<p className="truncate text-sm font-black text-gray-950">
+							<p className="break-words text-sm font-black text-gray-950">
 								{row.name || `${nameLabel} ${index + 1}`}
 							</p>
 							<p className="mt-1 text-xs font-bold text-gray-400">
@@ -1190,7 +1190,7 @@ export default function MetasLancamentoManual({
 
 	return (
 		<>
-		<form className="space-y-4" onSubmit={handleSubmit}>
+		<form className="goal-work goal-manual space-y-4" onSubmit={handleSubmit}>
 			<section className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
 				<div className="flex flex-wrap items-start justify-between gap-4">
 					<div>
@@ -1201,8 +1201,7 @@ export default function MetasLancamentoManual({
 							{month} / {year}
 						</h2>
 						<p className="mt-1 text-sm text-gray-600">
-							Informe os dados no mesmo modelo da planilha. Os valores por dia
-							devem ser preenchidos no modal de cada card.
+							Cancelamentos, metas e totais por empresa.
 						</p>
 					</div>
 				</div>

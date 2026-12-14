@@ -1,4 +1,5 @@
-﻿import {
+import { GoalStats } from "./GoalIndicators";
+import {
 	AlertTriangle,
 	CheckCircle,
 	FileText,
@@ -120,31 +121,14 @@ const MetasAuditoria = ({ year = new Date().getFullYear() }) => {
 		);
 
 	return (
-		<div className="space-y-4">
+		<div className="goal-work goal-audit space-y-4">
 			{/* Cards resumo */}
-			<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-				{[
-					{ cor: "green", label: "Na meta", count: resumo.green },
-					{ cor: "yellow", label: "Em melhora", count: resumo.yellow },
-					{ cor: "orange", label: "Critica", count: resumo.orange },
-					{
-						cor: "red",
-						label: "Ext. critica / Sem retirada",
-						count: resumo.red,
-					},
-				].map(({ cor, label, count }) => {
-					const c = COR_MAP[cor];
-					return (
-						<div
-							key={cor}
-							className={`${c.bg} ${c.border} border rounded-xl p-4 text-center`}
-						>
-							<p className={`text-2xl font-bold ${c.text}`}>{count}</p>
-							<p className={`text-xs font-semibold ${c.text} mt-1`}>{label}</p>
-						</div>
-					);
-				})}
-			</div>
+			<GoalStats items={[
+				["Na meta", resumo.green, COR_MAP.green.text],
+				["Em melhora", resumo.yellow, COR_MAP.yellow.text],
+				["Crítica", resumo.orange, COR_MAP.orange.text],
+				["Extremamente crítica / Sem retirada", resumo.red, COR_MAP.red.text],
+			]}/>
 
 			{/* Filtros */}
 			<div className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-wrap items-center gap-3">

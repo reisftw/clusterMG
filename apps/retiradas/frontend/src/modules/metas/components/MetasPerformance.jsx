@@ -1,8 +1,11 @@
-﻿const BarItem = ({ name, total, meta = 110, rank }) => {
+import { Search, Trophy, MapPin } from "lucide-react";
+import { useState } from "react";
+
+const BarItem = ({ name, total, meta = 110, rank }) => {
 	const pct = Math.min((total / meta) * 100, 100);
 	const atingiu = total >= meta;
 	return (
-		<div className="flex items-center gap-3">
+		<div className="goal-rank flex items-center gap-3">
 			<span
 				className={`text-lg font-extrabold min-w-[28px] text-center ${rank <= 3 ? "text-orange-500" : "text-gray-300"}`}
 			>
@@ -10,7 +13,7 @@
 			</span>
 			<div className="flex-1 min-w-0">
 				<div className="flex items-center justify-between mb-1">
-					<span className="text-sm font-semibold text-gray-800 truncate">
+					<span className="text-sm font-semibold text-gray-800 break-words">
 						{name}
 					</span>
 					<span className="text-sm font-bold text-gray-700 ml-2">{total}</span>
@@ -21,8 +24,8 @@
 						style={{ width: `${pct}%` }}
 					/>
 				</div>
-				<p className="text-[10px] text-gray-400 mt-0.5">
-					{total} / {meta} O.S - {pct.toFixed(0)}%
+				<p className="text-xs text-slate-600 mt-1">
+					{atingiu ? "Referência atingida" : `Faltam ${meta-total} O.S.`} · {pct.toFixed(0)}% de {meta} O.S.
 				</p>
 			</div>
 		</div>
@@ -62,55 +65,29 @@ function mergePerformanceItems(items = []) {
 		.sort((a, b) => Number(b.total || 0) - Number(a.total || 0));
 }
 
-const MetasPerformance = ({ dados }) => {
-	if (!dados) return null;
-	const technicians = mergePerformanceItems(dados.technicians || []);
-	const regionais = mergePerformanceItems(dados.regionais || []);
 
-	return (
-		<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-			<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-				<h3 className="text-sm font-bold text-gray-800 mb-4">
-					Ranking Técnicos de Retirada
-				</h3>
-				<div className="space-y-4">
-					{technicians.length > 0 ? (
-						technicians.map((t, i) => (
-							<BarItem
-								key={t.name}
-								name={t.name}
-								total={t.total}
-								meta={110}
-								rank={i + 1}
-							/>
-						))
-					) : (
-						<EmptyRanking>Sem dados de tecnicos para esta base.</EmptyRanking>
-					)}
-				</div>
-			</div>
-			<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-				<h3 className="text-sm font-bold text-gray-800 mb-4">
-					Ranking Regionais
-				</h3>
-				<div className="space-y-4">
-					{regionais.length > 0 ? (
-						regionais.map((r, i) => (
-							<BarItem
-								key={r.name}
-								name={r.name}
-								total={r.total}
-								meta={110}
-								rank={i + 1}
-							/>
-						))
-					) : (
-						<EmptyRanking>Sem dados de regionais para esta base.</EmptyRanking>
-					)}
-				</div>
-			</div>
+function Ranking({ title, icon: Icon, items, query }) {
+	const rows = items.map((item,index) => ({...item,rank:index+1}))
+		.filter(item => normalizeNameKey(item.name).includes(query));
+	return <section>
+		<h3><Icon size={18}/>{title}<span>{rows.length}</span></h3>
+		{rows.map(item => <BarItem key={item.name} {...item} meta={110}/>)}
+		{!rows.length && <EmptyRanking>{items.length ? "Nenhum resultado para essa busca." : "Sem dados nesta base."}</EmptyRanking>}
+	</section>;
+}
+
+export default function MetasPerformance({ dados }) {
+	const [search,setSearch] = useState("");
+	const query = normalizeNameKey(search);
+	return <div className="goal-work goal-performance-tab">
+		<div className="goal-filter">
+			<strong>Ranking de retiradas</strong>
+			<label><Search size={17}/><input type="search" aria-label="Buscar técnico ou regional"
+				placeholder="Buscar técnico ou regional" value={search} onChange={event=>setSearch(event.target.value)}/></label>
 		</div>
-	);
-};
-
-export default MetasPerformance;
+		<div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+			<Ranking title="Técnicos de retirada" icon={Trophy} query={query} items={mergePerformanceItems(dados?.technicians)}/>
+			<Ranking title="Regionais" icon={MapPin} query={query} items={mergePerformanceItems(dados?.regionais)}/>
+		</div>
+	</div>;
+}

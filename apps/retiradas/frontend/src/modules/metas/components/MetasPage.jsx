@@ -50,13 +50,13 @@ const MESES = [
 ];
 
 const ABAS = [
-	{ id: "resumo", label: "Resumo Mensal", icon: BarChart2 },
-	{ id: "performance", label: "Performance", icon: Target },
-	{ id: "saldo", label: "Saldo Diario", icon: Calendar },
-	{ id: "lancamento", label: "Lançamento", icon: PencilLine },
-	{ id: "multas", label: "Multas", icon: AlertTriangle },
-	{ id: "forca-tarefa", label: "Forca tarefa", icon: Flag },
-	{ id: "auditoria", label: "Auditoria", icon: ShieldAlert },
+	["resumo", "Resumo Mensal", BarChart2],
+	["performance", "Performance", Target],
+	["saldo", "Saldo diário", Calendar],
+	["lancamento", "Lançamento manual", PencilLine],
+	["multas", "Multas", AlertTriangle],
+	["forca-tarefa", "Força-tarefa", Flag],
+	["auditoria", "Auditoria", ShieldAlert],
 ];
 
 const FONTES_DADOS = META_BASES;
@@ -430,15 +430,15 @@ function MetasForcaTarefaConfig({
 	};
 
 	return (
-		<div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+		<div className="goal-work goal-force grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
 			<section className="rounded-2xl border border-gray-100 bg-white p-5">
 				<div className="flex items-start justify-between gap-4">
 					<div>
 						<h2 className="text-sm font-bold text-gray-900">
-							Configurar forca tarefa
+							Configurar força-tarefa
 						</h2>
 						<p className="mt-1 text-xs text-gray-500">
-							Ative um desafio temporario para aparecer no /painel.
+							Ative um desafio temporário no painel público.
 						</p>
 					</div>
 					<span
@@ -465,7 +465,7 @@ function MetasForcaTarefaConfig({
 								}))
 							}
 						/>
-						Mostrar forca tarefa no painel
+						<strong>Mostrar força-tarefa no painel</strong>
 					</label>
 
 					<div className="grid gap-4 sm:grid-cols-2">
@@ -553,12 +553,12 @@ function MetasForcaTarefaConfig({
 							disabled={saving}
 							className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
 						>
-							{saving ? "Salvando..." : "Salvar forca tarefa"}
+							{saving ? "Salvando..." : "Salvar força-tarefa"}
 						</button>
 					) : null}
 
 					{message ? (
-						<p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+						<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
 							{message}
 						</p>
 					) : null}
@@ -573,7 +573,7 @@ function MetasForcaTarefaConfig({
 					Como vai aparecer no painel
 				</p>
 				<h3 className="mt-2 text-xl font-extrabold text-gray-900">
-					Forca tarefa
+					Força-tarefa
 				</h3>
 				<p className="mt-2 text-sm text-gray-600">
 					O /painel vai somar apenas as entregas entre as datas configuradas e
@@ -1037,11 +1037,12 @@ const MetasPage = () => {
 
 					{/* Abas */}
 					<div className="goal-tabs flex flex-wrap gap-1 bg-white rounded-2xl border border-gray-100 p-2">
-						{ABAS.map(({ id, label, icon: Icon }) => (
+						{ABAS.map(([id, label, Icon]) => (
 							<button
 								type="button"
 								key={id}
 								onClick={() => setAba(id)}
+								aria-pressed={aba === id}
 								className={tabClass(id)}
 							>
 								<Icon size={15} />
