@@ -701,8 +701,8 @@ async function buildDashboardResumo() {
 			where data_cancelamento = (now() at time zone 'America/Sao_Paulo')::date`),
 		db.query(`select count(distinct serial)::int as total,
 			(select touched_at from receipt_runs where job='projection') as updated_at
-			from receipt_custody where moved_at >= ((now() at time zone 'America/Sao_Paulo')::date-1) at time zone 'America/Sao_Paulo'
-			and moved_at < ((now() at time zone 'America/Sao_Paulo')::date) at time zone 'America/Sao_Paulo'`),
+			from receipt_custody where moved_at >= ((now() at time zone 'America/Sao_Paulo')::date-1)::timestamp at time zone 'America/Sao_Paulo'
+			and moved_at < (now() at time zone 'America/Sao_Paulo')::date::timestamp at time zone 'America/Sao_Paulo'`),
 		db.query(`select count(*) filter (where equipment_type in ('FAST', 'AC', 'AX'))::int as total,
 			count(*) filter (where equipment_type = 'FAST')::int as fast,
 			count(*) filter (where equipment_type = 'AC')::int as ac,
