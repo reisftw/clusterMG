@@ -71,7 +71,7 @@ async function project() {
  }
  events.sort((a,b)=>a.at.localeCompare(b.at)||Number(a.id)-Number(b.id));
  const cases=reconcile(orders,events,links,prices);
- const receipts=custody(events);
+ const receipts=custody(events,orders);
  const client=await db.connect();
  try {
   await client.query("begin");
@@ -80,7 +80,8 @@ async function project() {
    await client.query("insert into next_custody select * from jsonb_populate_recordset(null::receipt_custody,$1::jsonb)",[JSON.stringify(receipts.slice(i,i+1000))]);
   }
   await client.query(`insert into receipt_custody as c select * from next_custody on conflict(note_id,serial)
-   do update set state=excluded.state, received_at=excluded.received_at, product=excluded.product,moved_at=excluded.moved_at,rejected=excluded.rejected
+   do update set state=excluded.state, received_at=excluded.received_at, product=excluded.product,moved_at=excluded.moved_at,rejected=excluded.rejected,
+   technology=excluded.technology
    where c.* is distinct from excluded.*`);
   await client.query("delete from receipt_custody c where not exists(select 1 from next_custody n where n.note_id=c.note_id and n.serial=c.serial)");
   await client.query("create temporary table next_receipts (like receipt_cases) on commit drop");
@@ -117,13 +118,13 @@ async function history() {
 
 async function recent() {
  const previous=await read("recent");
- if(previous?.custody && previous.at>Date.now()-halfHour) return;
+ if(previous?.models && previous.at>Date.now()-halfHour) return;
  const end=Date.now();
  const begin=(previous?.at || end-day)-2*halfHour;
  let pages=1;
  for(let page=1;page<=pages;page++) pages=await pageOfNotes(begin,end,page,"criado_em");
  if(!await locked("projection",project)) return;
- await checkpoint("recent",{at:end,custody:true});
+ await checkpoint("recent",{at:end,custody:true,models:true});
 }
 
 const running=new Set();
