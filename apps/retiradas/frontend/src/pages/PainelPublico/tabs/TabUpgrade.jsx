@@ -10,16 +10,40 @@ export default function TabUpgrade() {
 	const [page, setPage] = useState(1); const [search, setSearch] = useState(""); const [query, setQuery] = useState("");
 	const [loading, setLoading] = useState(true); const [error, setError] = useState("");
 	useEffect(() => {
- const controller = new AbortController();
- let timer;
- async function load() { setLoading(true); setError(""); try { const params = new URLSearchParams({ page: String(page), limit: "25" }); if (query) params.set("search", query); const response = await fetch(`/api/public/upgrade-equipment?${params}`, { cache: "no-store", signal: controller.signal }); if (!response.ok) throw new Error("Não foi possível consultar a auditoria."); const result = await response.json();
- if (!controller.signal.aborted) setData(result);
- } catch (failure) { if (!controller.signal.aborted) setError(failure.message); }
- finally { if (!controller.signal.aborted) {setLoading(false);timer=setTimeout(load,60000);} }
- }
- load();
- return () => {controller.abort();clearTimeout(timer);};
- }, [page,query]);
+		const controller = new AbortController();
+		let timer;
+		async function load() {
+			setLoading(true);
+			setError("");
+			try {
+				const params = new URLSearchParams({ page: String(page), limit: "25" });
+				if (query) {
+					params.set("search", query);
+				}
+				const response = await fetch(`/api/public/upgrade-equipment?${params}`, {
+					cache: "no-store",
+					signal: controller.signal,
+				});
+				if (!response.ok) {
+					throw new Error("Não foi possível consultar a auditoria.");
+				}
+				const result = await response.json();
+				if (!controller.signal.aborted) setData(result);
+			} catch (error_) {
+				if (!controller.signal.aborted) setError(error_.message);
+			} finally {
+				if (!controller.signal.aborted) {
+					setLoading(false);
+					timer = setTimeout(load, 60_000);
+				}
+			}
+		}
+		void load();
+		return () => {
+			controller.abort();
+			clearTimeout(timer);
+		};
+	}, [page, query]);
 	const pages = Math.max(1, Math.ceil(Number(data.total || 0) / Number(data.limit || 25)));
 	return <main className="upgrade-audit">
 		<section className="upgrade-audit__summary">
