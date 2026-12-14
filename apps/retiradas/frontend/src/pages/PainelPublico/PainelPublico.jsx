@@ -13,6 +13,7 @@ import TabMapaOS from "./tabs/TabMapaOS";
 import TabRetiradas from "./tabs/TabRetiradas";
 import TabUpgrade from "./tabs/TabUpgrade";
 import "./PainelPublico.css";
+import "./premium.css";
 
 export default function PainelPublico({ initialTab = "retiradas" }) {
 	const [month, setMonth] = useState(() => obterMesAtual() || "Janeiro");
@@ -34,7 +35,7 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 	else if (activeTab === "upgrade") loading = false;
 
 	return (
-		<div className="painel-publico-page">
+		<div className="painel-publico-page rv-board">
 			<HeaderPainel
 				month={displayMonth}
 				onMonthChange={setMonth}
@@ -96,7 +97,7 @@ export default function PainelPublico({ initialTab = "retiradas" }) {
 					)}
 
 					{activeTab === "cidades" && (
-						<TabCidades
+						<TabCidades onMonthChange={setMonth}
 							data={cidades.data}
 							month={displayMonth}
 							error={cidades.error}

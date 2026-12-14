@@ -1,4 +1,5 @@
 ﻿import { Chart } from "chart.js/auto";
+import { CircleCheck, Crosshair, Hourglass, ChartNoAxesCombined } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { resolveVpsDate } from "../../../services/vpsDate";
 import { getCancellationPerformance } from "../../../modules/dashboard/utils/metasMetrics";
@@ -932,9 +933,10 @@ function ForcaTarefaCard({ resumo }) {
 }
 
 function ExecutiveKpi({ label, value, sub, tone = "blue", meta }) {
+	const Icon = {orange: CircleCheck, green: CircleCheck, blue: Crosshair, red: Hourglass, purple: ChartNoAxesCombined}[tone] || Crosshair;
 	return (
 		<div className={`retiradas-exec-kpi ${tone}`}>
-			<span>{label}</span>
+			<span><Icon size={18} />{label}</span>
 			<strong>{value}</strong>
 			<p>{sub}</p>
 			{meta ? <small>{meta}</small> : null}

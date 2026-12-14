@@ -1232,16 +1232,13 @@ export default function TabAgentes({ allData, month, year = new Date().getFullYe
 				<div className="agents-sync-status">
 					<span>Última atualização</span>
 					<strong>{lastUpdateText}</strong>
-					<small>● Sincronizado</small>
 				</div>
 			</section>
 
 			<div className="agentes-filterbar">
 				<label>
 					<span>Base do painel</span>
-					<select defaultValue="sempre">
-						<option value="sempre">SEMPRE</option>
-					</select>
+					<input value="SEMPRE" readOnly />
 				</label>
 
 				<label>
