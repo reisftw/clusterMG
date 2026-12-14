@@ -102,11 +102,11 @@ async function project() {
 
 async function history() {
  let state=await read("history");
- if(state?.windowVersion!==2) state={end:Date.now(),page:1,windowVersion:2};
+ if(state?.windowVersion!==3) state={end:Date.now(),page:1,windowVersion:3};
  while(state.end>start) {
   const begin=Math.max(start,state.end-7*day);
   const pages=await pageOfNotes(begin,state.end,state.page,"criado_em");
-  state=state.page>=pages ? {end:begin,page:1,windowVersion:2} : {...state,page:state.page+1,pages};
+  state=state.page>=pages ? {end:begin,page:1,windowVersion:3} : {...state,page:state.page+1,pages};
   await checkpoint("history",state);
   await new Promise(resolve=>setTimeout(resolve,350));
  }
