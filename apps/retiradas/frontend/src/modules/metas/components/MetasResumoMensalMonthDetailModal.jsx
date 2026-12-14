@@ -1,228 +1,53 @@
-﻿import { X } from "lucide-react";
-
+import { ChevronLeft, ChevronRight, Trophy, X } from "lucide-react";
 import ModalShell from "../../../components/ui/ModalShell";
 
-// Extraido pra achado javascript:S3358 (ternario aninhado).
-function resolveDetailStatusMessage(detail) {
-	const metaLabel = String(detail.metaModeLabel || "meta sazonal").toLowerCase();
-	if (detail.atingiu) return `Taxa de entrega dentro da ${metaLabel}.`;
-	if (detail.mesEncerrado) return `Mes encerrado abaixo da ${metaLabel}.`;
-	return `Taxa real ainda abaixo da ${metaLabel}.`;
-}
+const format = new Intl.NumberFormat("pt-BR", {maximumFractionDigits:1}).format;
 
-const MetasResumoMensalMonthDetailModal = ({ detail, onClose }) => {
+export default function MetasResumoMensalMonthDetailModal({
+	detail, year, source, previous, next, onNavigate, onClose,
+}) {
 	if (!detail) return null;
-
-	return (
-		<ModalShell
-			onClose={onClose}
-			showClose={false}
-			size="4xl"
-			bodyClassName="p-0"
-		>
-			<div className="min-h-0">
-				<div className="sticky top-0 flex items-start justify-between gap-4 border-b border-gray-100 bg-white/95 px-6 py-5 backdrop-blur">
-					<div>
-						<p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-							Entrega do mes
-						</p>
-						<h3 className="text-xl font-bold text-gray-900">
-							{detail.mes} {detail.ano || detail.year || new Date().getFullYear()}
-						</h3>
-						<p className="mt-1 text-sm text-gray-500">
-							{detail.cancelamentos.toLocaleString("pt-BR")} cancelamentos,{" "}
-							{detail.totalOS.toLocaleString("pt-BR")} retiradas entregues
-						</p>
-					</div>
-					<button
-						type="button"
-						onClick={onClose}
-						className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 text-gray-500 transition hover:bg-gray-50 hover:text-gray-700"
-					>
-						<X size={18} />
-					</button>
-				</div>
-
-				<div className="space-y-6 px-6 py-6">
-					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-						<div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
-							<p className="text-xs font-semibold uppercase text-gray-400">
-								Cancelamentos
-							</p>
-							<p className="mt-1 text-2xl font-extrabold text-blue-700">
-								{detail.cancelamentos.toLocaleString("pt-BR")}
-							</p>
-						</div>
-						<div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
-							<p className="text-xs font-semibold uppercase text-amber-700">
-								Meta configurada
-							</p>
-							<p className="mt-1 text-2xl font-extrabold text-amber-700">
-								{detail.targetPercent}%
-							</p>
-						</div>
-						<div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
-							<p className="text-xs font-semibold uppercase text-gray-400">
-								Entregue
-							</p>
-							<p className="mt-1 text-2xl font-extrabold text-orange-600">
-								{detail.totalOS.toLocaleString("pt-BR")}
-							</p>
-						</div>
-						<div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
-							<p className="text-xs font-semibold uppercase text-gray-400">
-								% entregue
-							</p>
-							<p
-								className={`mt-1 text-2xl font-extrabold ${detail.atingiu ? "text-green-700" : "text-red-600"}`}
-							>
-								{detail.deliveryPercent}%
-							</p>
-						</div>
-						<div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
-							<p className="text-xs font-semibold uppercase text-gray-400">
-								Falta para a meta
-							</p>
-							<p
-								className={`mt-1 text-2xl font-extrabold ${detail.saldoFinal >= 0 ? "text-green-700" : "text-red-600"}`}
-							>
-								{detail.faltaOS.toLocaleString("pt-BR")} O.S
-							</p>
-						</div>
-					</div>
-
-					<div
-						className={`rounded-3xl border p-5 ${detail.atingiu ? "border-green-100 bg-green-50" : "border-red-100 bg-red-50"}`}
-					>
-						<p
-							className={`text-sm font-bold ${detail.atingiu ? "text-green-700" : "text-red-700"}`}
-						>
-							{resolveDetailStatusMessage(detail)}
-						</p>
-
-						{!detail.atingiu && (
-							<div className="mt-3 grid gap-3 sm:grid-cols-3">
-								<div className="rounded-2xl bg-white/80 p-4">
-									<p className="text-xs font-semibold uppercase text-gray-400">
-										Faltou em O.S
-									</p>
-									<p className="mt-1 text-xl font-extrabold text-red-600">
-										{detail.faltaOS.toLocaleString("pt-BR")}
-									</p>
-								</div>
-								<div className="rounded-2xl bg-white/80 p-4">
-									<p className="text-xs font-semibold uppercase text-gray-400">
-										Faltou em %
-									</p>
-									<p className="mt-1 text-xl font-extrabold text-red-600">
-										{detail.percentualFaltante} p.p.
-									</p>
-								</div>
-								<div className="rounded-2xl bg-white/80 p-4">
-									<p className="text-xs font-semibold uppercase text-gray-400">
-										Media extra por dia util
-									</p>
-									<p className="mt-1 text-xl font-extrabold text-red-600">
-										{detail.extraPorDiaUtil} O.S/dia
-									</p>
-								</div>
-							</div>
-						)}
-
-						{!detail.atingiu && (
-							<p className="mt-4 text-sm text-gray-700">
-								Para atingir a taxa de {detail.targetPercent}% da{" "}
-								{String(detail.metaModeLabel || "meta sazonal").toLowerCase()}{" "}
-								calculada pelo criterio de {detail.metaSazonal}%, o mes
-								precisaria de{" "}
-								<strong>
-									{detail.faltaOS.toLocaleString("pt-BR")} retiradas a mais
-								</strong>
-								. Isso equivale a cerca de{" "}
-								<strong>{detail.extraPorDiaUtil} retiradas por dia util</strong>{" "}
-								distribuidas ao longo dos {detail.diasUteis} dias uteis do mes.
-							</p>
-						)}
-					</div>
-
-					<div className="grid gap-4 lg:grid-cols-2">
-						<div className="rounded-3xl border border-gray-100 p-5">
-							<p className="text-sm font-bold text-gray-900">Destaques</p>
-							<div className="mt-4 space-y-3">
-								<div className="rounded-2xl bg-gray-50 p-4">
-									<p className="text-xs font-semibold uppercase text-gray-400">
-										Top regional
-									</p>
-									<p className="mt-1 text-base font-bold text-gray-900">
-										{detail.topRegional?.name ?? "Sem dados"}
-									</p>
-									<p className="text-sm text-gray-500">
-										{detail.topRegional
-											? `${detail.topRegional.total} O.S no mes`
-											: "Sem dados suficientes"}
-									</p>
-								</div>
-								<div className="rounded-2xl bg-gray-50 p-4">
-									<p className="text-xs font-semibold uppercase text-gray-400">
-										Top tecnico
-									</p>
-									<p className="mt-1 text-base font-bold text-gray-900">
-										{detail.topTecnico?.name ?? "Sem dados"}
-									</p>
-									<p className="text-sm text-gray-500">
-										{detail.topTecnico
-											? `${detail.topTecnico.total} O.S no mes`
-											: "Sem dados suficientes"}
-									</p>
-								</div>
-							</div>
-						</div>
-
-						<div className="rounded-3xl border border-gray-100 p-5">
-							<p className="text-sm font-bold text-gray-900">
-								Regionais abaixo da referencia
-							</p>
-							<p className="mt-1 text-xs text-gray-500">
-								Considerando a referencia individual de 110 O.S no mes.
-							</p>
-							<div className="mt-4 space-y-3">
-								{detail.regionaisAbaixo.length > 0 ? (
-									detail.regionaisAbaixo.map((regional) => (
-										<div
-											key={regional.name}
-											className="flex items-center justify-between rounded-2xl bg-red-50 p-4"
-										>
-											<div>
-												<p className="text-sm font-bold text-red-700">
-													{regional.name}
-												</p>
-												<p className="text-xs text-red-500">
-													Entregou {regional.total} O.S no mes
-												</p>
-											</div>
-											<div className="text-right">
-												<p className="text-sm font-extrabold text-red-700">
-													-{regional.faltaMeta}
-												</p>
-												<p className="text-xs text-red-500">
-													para chegar em 110
-												</p>
-											</div>
-										</div>
-									))
-								) : (
-									<div className="rounded-2xl bg-green-50 p-4 text-sm font-semibold text-green-700">
-										Todas as regionais ficaram dentro ou acima da referencia
-										individual.
-									</div>
-								)}
-							</div>
-						</div>
-					</div>
-				</div>
+	const { totalOS, cancelamentos, meta, deliveryPercent, targetPercent, atingiu, faltaOS, regionaisAbaixo } = detail;
+	const progress = meta > 0 ? Math.min(100, 100 * totalOS / meta) : 0;
+	const indicators = [
+		["Cancelamentos", format(cancelamentos)],
+		["Meta em O.S.", format(Math.round(meta))],
+		["Entregues", format(totalOS)],
+		["Saldo final", format(detail.saldoFinal)],
+	];
+	return <ModalShell onClose={onClose} showClose={false} size="4xl" bodyClassName="p-0">
+		<article className="goal-detail">
+			<header>
+				<div><small>Retirada FTTH · {source}</small><h2>{detail.mes} {year}</h2></div>
+				<nav aria-label="Navegação mensal">
+					<button type="button" aria-label="Mês anterior" title={previous} disabled={!previous} onClick={()=>onNavigate(previous)}><ChevronLeft/></button>
+					<button type="button" aria-label="Próximo mês" title={next} disabled={!next} onClick={()=>onNavigate(next)}><ChevronRight/></button>
+					<button type="button" aria-label="Fechar" onClick={onClose}><X/></button>
+				</nav>
+			</header>
+			<section className="goal-performance" data-met={atingiu}>
+				<div><strong>{cancelamentos ? format(deliveryPercent)+"%" : "—"}</strong> dos cancelamentos com entrega
+					<b>{detail.metaModeLabel} · {format(targetPercent)}%</b></div>
+				{meta > 0 && <p>Progresso da meta: {format(totalOS)} de {format(Math.round(meta))} O.S.</p>}
+				<div className="goal-track"><i style={{width:progress+"%"}}/></div>
+				{meta > 0 && <p>{atingiu ? "Meta atingida" : format(faltaOS)+" O.S. abaixo da meta · diferença de "+format(detail.percentualFaltante)+" p.p."}</p>}
+				{!atingiu && faltaOS>0 && detail.diasUteis>0 && <p>Média adicional necessária: {format(detail.extraPorDiaUtil)} O.S. por dia útil, considerando os {detail.diasUteis} dias úteis do mês.</p>}
+			</section>
+			<dl>{indicators.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+			<div className="goal-insights">
+				<section><h3><Trophy size={18}/>Destaques do mês</h3>
+					{[["Regional",detail.topRegional],["Técnico",detail.topTecnico]].map(([label,leader])=>
+						<div key={label}><small>{label}</small><p>{leader?.name || "Sem dados"}</p>
+						{leader && <b>{format(leader.total)} O.S.</b>}</div>)}
+				</section>
+				<section><h3>Regionais abaixo de 110 O.S.</h3>
+					<small>Até três maiores diferenças para a referência mensal</small>
+					{regionaisAbaixo.map(row=><div key={row.name}><p>{row.name}</p>
+						<div className="goal-track"><i style={{width:100*row.total/110+"%"}}/></div>
+						{format(row.total)} entregues · faltam {format(row.faltaMeta)}</div>)}
+					{!regionaisAbaixo.length && <p>{detail.topRegional ? "Todas as regionais alcançaram a referência." : "Sem dados regionais."}</p>}
+				</section>
 			</div>
-		</ModalShell>
-	);
-};
-
-export default MetasResumoMensalMonthDetailModal;
+		</article>
+	</ModalShell>;
+}

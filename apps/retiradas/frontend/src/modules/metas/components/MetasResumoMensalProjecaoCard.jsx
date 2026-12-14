@@ -15,7 +15,7 @@ const MetasResumoMensalProjecaoCard = ({ mes, projecao, year }) => {
 	} = projecao;
 
 	return (
-		<div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+		<div className="goal-projection rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
 			<div className="mb-4 flex items-center gap-2">
 				<div
 					className={`flex h-8 w-8 items-center justify-center rounded-lg ${bateAMeta ? "bg-green-50" : "bg-amber-50"}`}

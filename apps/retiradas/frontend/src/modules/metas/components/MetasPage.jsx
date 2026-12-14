@@ -72,6 +72,14 @@ const DEFAULT_FORCA_FORM = {
 	},
 };
 
+import "./goals.css";
+
+function displayUpdate(value) {
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return value;
+	return date.toLocaleString("pt-BR", {dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
+}
+
 function getDadosMesPorFonte(dadosMes, fonte) {
 	if (!dadosMes) return null;
 	if (fonte === "onnet") return dadosMes.onnet || null;
@@ -863,18 +871,19 @@ const MetasPage = () => {
 		);
 
 	return (
-		<div className="space-y-4 p-4 md:p-6">
+		<div className="goal-page space-y-4 p-4 md:p-6">
 			{/* Header */}
-			<div className="flex flex-wrap items-center justify-between gap-3">
+			<div className="goal-head">
 				<div>
+					<small>Metas de recuperação</small>
 					<h1 className="text-xl font-bold text-gray-900">
 						Retirada FTTH · {anoSelecionado}
 					</h1>
 					{lastUpdate && (
-						<p className="text-xs text-gray-400 mt-0.5">{lastUpdate}</p>
+						<p className="text-xs text-gray-400 mt-0.5">Atualização: {displayUpdate(lastUpdate)}</p>
 					)}
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="goal-actions">
 					<select
 						value={anoSelecionado}
 						onChange={(event) => setAnoSelecionado(Number(event.target.value))}
@@ -935,7 +944,7 @@ const MetasPage = () => {
 				<>
 					{/* Seletor de mes */}
 					{aba !== "auditoria" && (
-						<div className="flex flex-wrap items-center gap-2">
+						<div className="goal-months">
 							{aba === "lancamento" ? (
 								<div className="mr-1 flex items-center gap-2 rounded-2xl border border-blue-100 bg-white p-1.5">
 									<button
@@ -989,7 +998,7 @@ const MetasPage = () => {
 					)}
 
 					{aba !== "auditoria" && (
-						<div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-3">
+						<div className="goal-source flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-3">
 							<div>
 								<p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">
 									Base dos dados
@@ -1027,7 +1036,7 @@ const MetasPage = () => {
 					)}
 
 					{/* Abas */}
-					<div className="flex flex-wrap gap-1 bg-white rounded-2xl border border-gray-100 p-2">
+					<div className="goal-tabs flex flex-wrap gap-1 bg-white rounded-2xl border border-gray-100 p-2">
 						{ABAS.map(({ id, label, icon: Icon }) => (
 							<button
 								type="button"
@@ -1043,7 +1052,7 @@ const MetasPage = () => {
 
 					{/* Conteudo */}
 					{aba === "resumo" && (
-						<MetasResumoMensal
+						<MetasResumoMensal year={anoSelecionado} source={fonteSelecionadaLabel}
 							allData={allDataFonte}
 							mesSelecionado={mesSelecionado}
 							onSelectMes={setMesSelecionado}

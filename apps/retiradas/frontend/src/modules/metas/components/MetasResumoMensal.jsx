@@ -6,6 +6,8 @@ import MetasResumoMensalProjecaoCard from "./MetasResumoMensalProjecaoCard";
 
 const MetasResumoMensal = ({
 	allData,
+	year,
+	source,
 	mesSelecionado,
 	onSelectMes,
 	feriadosSet = new Set(),
@@ -21,8 +23,15 @@ const MetasResumoMensal = ({
 		temMetaMesSelecionado,
 	} = useMetasResumoMensal(allData, mesSelecionado, feriadosSet);
 
+	const available = historico.filter(item => !item.vazio).map(item => item.mes);
+	const position = available.indexOf(detalheMesSelecionado?.mes);
+	function openMonth(month) {
+		onSelectMes(month);
+		setMesDetalhe(month);
+	}
+
 	return (
-		<div className="space-y-5">
+		<div className="goal-summary space-y-5">
 			{dadosMesSelecionado && temMetaMesSelecionado ? (
 				<MetasResumoMensalKpis kpis={kpis} />
 			) : null}
@@ -30,7 +39,7 @@ const MetasResumoMensal = ({
 			{isMesAtual && dadosMesSelecionado?.totalOS > 0 ? (
 				<MetasResumoMensalProjecaoCard
 					mes={dadosMesSelecionado.mes}
-					year={dadosMesSelecionado.ano || dadosMesSelecionado.year || new Date().getFullYear()}
+					year={year || dadosMesSelecionado.ano || dadosMesSelecionado.year || new Date().getFullYear()}
 					projecao={projecao}
 				/>
 			) : null}
@@ -44,6 +53,11 @@ const MetasResumoMensal = ({
 
 			<MetasResumoMensalMonthDetailModal
 				detail={detalheMesSelecionado}
+				year={year}
+				source={source}
+				previous={available[position - 1]}
+				next={available[position + 1]}
+				onNavigate={openMonth}
 				onClose={() => setMesDetalhe(null)}
 			/>
 		</div>
