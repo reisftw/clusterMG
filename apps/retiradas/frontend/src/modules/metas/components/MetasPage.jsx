@@ -50,13 +50,13 @@ const MESES = [
 ];
 
 const ABAS = [
-	{ id: "resumo", label: "Resumo Mensal", icon: BarChart2 },
-	{ id: "performance", label: "Performance", icon: Target },
-	{ id: "saldo", label: "Saldo diário", icon: Calendar },
-	{ id: "lancamento", label: "Lançamento manual", icon: PencilLine },
-	{ id: "multas", label: "Multas", icon: AlertTriangle },
-	{ id: "forca-tarefa", label: "Força-tarefa", icon: Flag },
-	{ id: "auditoria", label: "Auditoria", icon: ShieldAlert },
+	["resumo", "Resumo Mensal", BarChart2],
+	["performance", "Performance", Target],
+	["saldo", "Saldo diário", Calendar],
+	["lancamento", "Lançamento manual", PencilLine],
+	["multas", "Multas", AlertTriangle],
+	["forca-tarefa", "Força-tarefa", Flag],
+	["auditoria", "Auditoria", ShieldAlert],
 ];
 
 const FONTES_DADOS = META_BASES;
@@ -465,7 +465,7 @@ function MetasForcaTarefaConfig({
 								}))
 							}
 						/>
-						Mostrar força-tarefa no painel
+						<strong>Mostrar força-tarefa no painel</strong>
 					</label>
 
 					<div className="grid gap-4 sm:grid-cols-2">
@@ -558,7 +558,7 @@ function MetasForcaTarefaConfig({
 					) : null}
 
 					{message ? (
-						<p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+						<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
 							{message}
 						</p>
 					) : null}
@@ -1037,7 +1037,7 @@ const MetasPage = () => {
 
 					{/* Abas */}
 					<div className="goal-tabs flex flex-wrap gap-1 bg-white rounded-2xl border border-gray-100 p-2">
-						{ABAS.map(({ id, label, icon: Icon }) => (
+						{ABAS.map(([id, label, Icon]) => (
 							<button
 								type="button"
 								key={id}

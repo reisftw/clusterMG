@@ -1,4 +1,5 @@
-﻿import { useMemo } from "react";
+import { DailyColumns } from "./GoalIndicators";
+import { useMemo } from "react";
 import { recalcularSaldoDiario } from "../utils/metasSaldo";
 
 // Extraido pra achado javascript:S3358 (ternario aninhado).
@@ -77,33 +78,12 @@ const MetasSaldoDiario = ({ dados, feriadosSet = new Set() }) => {
 			<div className="goal-key"><span>Entregas · {totDia.toLocaleString("pt-BR")}</span><span>Meta · {totMeta.toLocaleString("pt-BR")}</span></div>
 			<div className="overflow-x-auto">
 				<table className="min-w-[680px] w-full text-sm">
-					<thead>
-						<tr className="bg-gray-50 border-b border-gray-100">
-							{[
-								"Dia",
-								"Equipe técnica",
-								"Agente Aut.",
-								"Entregue Loja",
-								"Regionais",
-								"Total Dia",
-								"Meta diária",
-								"Saldo Dia",
-								"Saldo mensal",
-							].map((h) => (
-								<th
-									key={h}
-									className="px-3 py-3 text-center text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap"
-								>
-									{h}
-								</th>
-							))}
-						</tr>
-					</thead>
+					<DailyColumns labels={["Dia","Equipe técnica","Agente aut.","Entrega em loja","Regionais","Total do dia","Meta diária","Saldo do dia","Saldo mensal"]}/>
 					<tbody>
 						{sd.map((row) => (
 							<tr
 								key={row.dia}
-								className={`border-b border-gray-50 hover:bg-gray-50 transition-colors ${!row.util ? "bg-slate-50" : ""}`}
+								className={`border-b border-gray-50 hover:bg-gray-50 transition-colors ${row.util ? "" : "bg-slate-50"}`}
 							>
 								<td className="px-3 py-2.5 text-center font-bold text-gray-700">
 									{row.dia}

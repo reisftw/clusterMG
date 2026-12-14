@@ -1,38 +1,15 @@
-﻿const MetasMultas = ({ dados }) => {
+import { DailyColumns, GoalStats } from "./GoalIndicators";
+const MetasMultas = ({ dados }) => {
 	if (!dados) return <p className="goal-filter">Sem dados de multas para esta base.</p>;
 	const { totalMultas, propMult, totalOS, multasDiarias = [] } = dados;
 
 	return (
 		<div className="goal-work goal-fines space-y-4">
-			<div className="goal-stats grid grid-cols-1 sm:grid-cols-3 gap-3">
-				{[
-					{
-						label: "Total de Multas",
-						value: totalMultas ?? "—",
-						color: "bg-red-50 border-red-100",
-						text: "text-red-600",
-					},
-					{
-						label: "Total de Retiradas",
-						value: totalOS ?? "—",
-						color: "bg-blue-50 border-blue-100",
-						text: "text-blue-700",
-					},
-					{
-						label: "Retiradas por multa",
-						value: propMult > 0 ? `${propMult}x` : "—",
-						color: "bg-purple-50 border-purple-100",
-						text: "text-purple-700",
-					},
-				].map(({ label, value, color, text }) => (
-					<div key={label} className={`rounded-2xl border p-4 ${color}`}>
-						<p className={`text-xs font-semibold mb-1 ${text} opacity-70`}>
-							{label}
-						</p>
-						<p className={`text-2xl font-extrabold ${text}`}>{value}</p>
-					</div>
-				))}
-			</div>
+			<GoalStats items={[
+				["Total de multas", totalMultas ?? "—", "text-red-600"],
+				["Total de retiradas", totalOS ?? "—", "text-blue-700"],
+				["Retiradas por multa", propMult > 0 ? `${propMult}x` : "—", "text-purple-700"],
+			]}/>
 
 			{!multasDiarias.length && <p className="goal-filter">Sem lançamentos diários nesta base.</p>}
 			{multasDiarias.length > 0 && (
@@ -44,23 +21,7 @@
 					</div>
 					<div className="overflow-x-auto">
 						<table className="min-w-[440px] w-full text-sm">
-							<thead>
-								<tr className="bg-gray-50 border-b border-gray-100">
-									{[
-										"Dia",
-										"Multas lançadas",
-										"Retiradas do Dia",
-										"Retiradas por multa",
-									].map((h) => (
-										<th
-											key={h}
-											className="px-4 py-3 text-center text-xs font-bold text-gray-500 uppercase tracking-wider"
-										>
-											{h}
-										</th>
-									))}
-								</tr>
-							</thead>
+							<DailyColumns labels={["Dia","Multas lançadas","Retiradas do dia","Retiradas por multa"]}/>
 							<tbody>
 								{multasDiarias.map((row) => {
 									const rel =

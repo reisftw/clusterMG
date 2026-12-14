@@ -101,8 +101,8 @@
 .goal-work .goal-stats>div:first-child{border-top-color:#009670}
 .goal-work .goal-stats>div:nth-child(3){border-top-color:#f58721}
 .goal-work .goal-stats>div:nth-child(4),.goal-fines .goal-stats>div:first-child{border-top-color:#da3852}
-.goal-work .goal-stats p.text-xs{order:-1;opacity:1;color:var(--muted);font-size:13px;margin:0}
-.goal-work .goal-stats p.text-2xl{font-size:28px;font-weight:800}
+.goal-work .goal-stats dt{color:var(--muted);font-size:13px}
+.goal-work .goal-stats dd{font-size:28px;font-weight:800}
 .goal-manual>section:first-child,.goal-force>section:first-child,.goal-audit>.flex.bg-white{background:linear-gradient(110deg,#f3f8ff,white);border-left:4px solid var(--blue)}
 .goal-manual>section:first-child .rounded-xl,.goal-entries>div,.goal-force section .rounded-2xl{background:white;border:1px solid var(--line);box-shadow:0 2px 6px #1d427609}
 .goal-entries>div:hover{border-color:#91b5f4}
