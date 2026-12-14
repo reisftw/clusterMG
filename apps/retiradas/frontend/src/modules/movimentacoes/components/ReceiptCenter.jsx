@@ -42,9 +42,9 @@ function Evidence({item,close}) {
 function Balances({data,days}) {
  const identified=Number(data.stock)+Number(data.bag)+Number(data.analysis);
  const metrics=[
-  ["Retirados identificados",money(data.collected_value)],
-  ["Recebidos no estoque",money(data.received_value)],
-  ["Na bolsa técnica",money(data.pending_value)],
+  ["Retirados conciliados · "+number(identified),money(data.collected_value)],
+  ["Recebidos no estoque · "+number(data.stock),money(data.received_value)],
+  ["Na bolsa técnica · "+number(data.bag),money(data.pending_value)],
   ["Em bolsa há mais de "+days+" dias",money(data.late_value)],
   ["Recebidos / identificados",identified?(100*data.stock/identified).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—"],
   ["Tempo médio até o estoque",data.days==null?"—":Number(data.days).toFixed(1).replace(".",",")+" dias"],
@@ -121,6 +121,17 @@ function Physical({endpoint}) {
  <button type="button" aria-pressed={!filters.state} onClick={()=>update({state:""})}><Box size={18}/>O.S. e atendimentos<b>{number(data.orders)}</b></button>
  {Object.entries(stages).map(([key,[label,Icon,color]])=><button key={key} type="button" style={{"--mark":color}} aria-pressed={filters.state===key} onClick={()=>update({state:filters.state===key?"":key})}><Icon size={18}/>{label}<b>{number(data[key])}</b></button>)}
  </div>
+ {data.playground && <section className="rc-values">
+ <h3>Playground · Retiradas transmitidas para técnico</h3>
+ <dl>
+ <div><dt>Movimentos no período</dt><dd>{number(data.playground.movements)}</dd></div>
+ <div><dt>Equipamentos únicos</dt><dd>{number(data.playground.equipment)}</dd></div>
+ <div><dt>Valor identificado</dt><dd>{money(data.playground.amount)}</dd></div>
+ <div><dt>Com preço</dt><dd>{number(data.playground.equipment-data.playground.unpriced)}</dd></div>
+ <div><dt>Sem preço</dt><dd>{number(data.playground.unpriced)}</dd></div>
+ </dl>
+ <small>Por data do movimento, inclusive sem O.S. vinculada. O valor considera cada série uma vez e não representa entrada no estoque.</small>
+ </section>}
  <Balances data={data} days={filters.days}/>
  <Teams teams={data.teams || []} choose={tech=>update({tech,state:"bag"})}/>
  <Cases data={data} page={filters.page} change={page=>update({page})} select={setItem}/>
