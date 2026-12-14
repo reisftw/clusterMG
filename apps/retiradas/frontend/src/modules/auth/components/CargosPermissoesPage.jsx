@@ -482,8 +482,8 @@ function PermissionFeatureRow({
 		? isAdminRole || selectedPermissions.includes(managePermission.id)
 		: false;
 	return (
-		<div className="grid grid-cols-[minmax(0,1fr)_120px_120px] items-center gap-2 border-t border-slate-100 px-4 py-3">
-			<div className="min-w-0">
+		<div className="grid grid-cols-2 items-center gap-2 border-t border-slate-100 px-3 py-3 @xl:grid-cols-[minmax(0,1fr)_120px_120px] @xl:px-4">
+			<div className="col-span-full min-w-0 @xl:col-span-1">
 				<p className="break-anywhere text-sm font-black text-slate-900">
 					{feature.label}
 				</p>
@@ -493,7 +493,8 @@ function PermissionFeatureRow({
 					</p>
 				) : null}
 			</div>
-			<label className="flex justify-center">
+			<label className="flex min-h-11 flex-wrap items-center justify-center gap-1 rounded-lg bg-slate-50 text-xs font-bold text-slate-700 @xl:min-h-0 @xl:bg-transparent">
+				<span className="@xl:hidden">{ACTION_LABELS.view}</span>
 				{viewPermission ? (
 					<input
 						type="checkbox"
@@ -509,7 +510,8 @@ function PermissionFeatureRow({
 					<span className="text-xs font-bold text-slate-300">-</span>
 				)}
 			</label>
-			<label className="flex justify-center">
+			<label className="flex min-h-11 flex-wrap items-center justify-center gap-1 rounded-lg bg-slate-50 text-xs font-bold text-slate-700 @xl:min-h-0 @xl:bg-transparent">
+				<span className="@xl:hidden">{ACTION_LABELS.manage}</span>
 				{managePermission ? (
 					<input
 						type="checkbox"
@@ -539,8 +541,8 @@ function PermissionMatrixSection({
 	return (
 		<div className="rounded-2xl border border-slate-200 p-4">
 			<h3 className="font-black text-slate-900">{section.label}</h3>
-			<div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
-				<div className="grid grid-cols-[minmax(0,1fr)_120px_120px] bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-500">
+			<div className="@container mt-3 overflow-hidden rounded-xl border border-slate-200">
+				<div className="hidden grid-cols-[minmax(0,1fr)_120px_120px] gap-2 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-500 @xl:grid">
 					<span>Funcionalidade</span>
 					<span className="text-center">Visualizar</span>
 					<span className="text-center">Gerenciar</span>
@@ -834,8 +836,8 @@ export default function CargosPermissoesPage() {
 							) : null}
 
 							<div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800">
-								{selectedCount} permissão(ões) novas selecionadas. Gerenciar
-								marca Visualizar automaticamente.
+								{selectedCount} {selectedCount === 1 ? "permissão selecionada" : "permissões selecionadas"}.
+								Ao marcar Gerenciar, Visualizar também é ativado.
 							</div>
 
 							<div className="mt-5 space-y-4">

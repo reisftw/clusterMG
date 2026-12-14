@@ -375,9 +375,9 @@ function DetailModal({ item, onClose, onSave, saving, canManage }) {
 							</h3>
 							<div className="mt-3 divide-y divide-slate-100">
 								{rows.map(([label, value]) => (
-									<div key={label} className="grid grid-cols-[150px_1fr] gap-3 py-2 text-sm">
+									<div key={label} className="grid grid-cols-1 gap-1 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-3 py-2 text-sm">
 										<span className="font-black text-slate-500">{label}</span>
-										<span className="break-words font-semibold text-slate-900">
+										<span className="break-anywhere font-semibold text-slate-900">
 											{value || "-"}
 										</span>
 									</div>
