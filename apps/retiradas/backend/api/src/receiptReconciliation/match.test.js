@@ -21,6 +21,7 @@ test("devolução digitada conta mesmo com rejeição e ignora vínculo de outro
  assert.equal(out[0].state,"bag");
  const store={...e,destination:null,destinationId:null,from:"ESTOQUE RETORNO Arcos"};
  assert.equal(reconcile([{...order,channel:"LOJA",tech:null}],[store],[],{})[0].state,"stock");
+ assert.equal(trace({...store,from:"IGARAPE | RET.LOJA",status:"transmitido"},[]).state,"stock");
  assert.equal(trace({...store,situation:"cancelada"},[]).state,"review");
 });
 test("nova remessa interrompe o ciclo e impede dupla contagem",()=>{

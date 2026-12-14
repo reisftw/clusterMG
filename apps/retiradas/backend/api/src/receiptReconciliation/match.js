@@ -29,7 +29,7 @@ function returned(e) {
   (valid(e) || (e.client && e.situation==="digitada" && ["rejeitado","aguardando_intervencao_manual","em_fila","em_transmissao"].includes(e.status)));
 }
 function direct(e){
- return e.destination==="estoque" || (!e.destinationId && !e.destination && /\bESTOQUE RETORNO\b/.test(norm(e.from)));
+ return e.destination==="estoque" || (!e.destinationId && !e.destination && /\b(?:ESTOQUE RETORNO|RET LOJA)\b/.test(norm(e.from)));
 }
 function trace(start,history) {
  const timeline=[start];
@@ -39,6 +39,7 @@ function trace(start,history) {
  if (!returned(start)) return {timeline,state,received};
  if (start.destination==="tecnico") state="bag";
  if (direct(start)) {
+  if(!start.to) timeline[0]={...start,to:"Estoque de retorno da loja"};
   state="stock";
   received=start.at;
  }

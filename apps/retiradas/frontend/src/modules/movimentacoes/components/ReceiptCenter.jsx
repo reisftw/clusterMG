@@ -31,6 +31,7 @@ function Evidence({item,close}) {
    {item.timeline.map(note=><section key={note.id}>
     <h4>{note.type===7?"Devolução de comodato":"Transferência"} · Nota {note.id}</h4>
     <p>{note.from || "Origem não informada"} → {note.to || "Destino não informado"}</p>
+    {note.type===7 && note.to==="Estoque de retorno da loja" && <small>Entrega em loja · recebida no estoque</small>}
     <p>{translations[note.status] || "Situação não confirmada"} {note.correction && "· Correção de movimento"}</p>
     <small>Registro: {date(note.at)} · Emissão: {date(note.issued)}</small>
    </section>)}
