@@ -17,14 +17,17 @@ async function read(job) {
 
 async function pageOfNotes(begin,end,page,field) {
  const params=new URLSearchParams({limit:"500",page:String(page),"filter.tipo_operacao.id":"$in:4,6,7",sortBy:"id:ASC"});
- params.append("filter."+field,"$gte:"+iso(begin));
- params.append("filter."+field,"$lt:"+iso(end));
+ // O Playground interpreta os limites em hora local e pode devolver o dia inteiro.
+ params.append("filter."+field,"$gte:"+iso(begin-4*3600000));
+ params.append("filter."+field,"$lt:"+iso(end+4*3600000));
  const result=await requestSempreRaw("/nota?"+params,{timeoutMs:90000});
  if(!Array.isArray(result?.data) || !Number.isInteger(result.meta?.totalPages) ||
  Number(result.meta.currentPage)!==page || (!result.data.length && result.meta.totalItems>0)) throw new Error("Página incompleta");
- const rows=result.data.map(note=>{
+ const rows=result.data.filter(note=>{
   const stamp=Date.parse(note[field]);
-  if(!(stamp>=begin && stamp<end)) throw new Error("Filtro de datas inválido");
+  if(!Number.isFinite(stamp) || stamp<begin-day || stamp>end+day) throw new Error("Filtro de datas inválido");
+  return stamp>=begin && stamp<end;
+ }).map(note=>{
   return {id:note.id,created:note.criado_em,entries:parseNote(note),updated:note.atualizado_em};
  });
  await db.query(`insert into receipt_notes(note_id,created_at,entries)
@@ -88,11 +91,12 @@ async function project() {
 }
 
 async function history() {
- let state=await read("history") || {end:Date.now(),page:1};
+ let state=await read("history");
+ if(state?.windowVersion!==2) state={end:Date.now(),page:1,windowVersion:2};
  while(state.end>start) {
   const begin=Math.max(start,state.end-7*day);
   const pages=await pageOfNotes(begin,state.end,state.page,"criado_em");
-  state=state.page>=pages ? {end:begin,page:1} : {...state,page:state.page+1,pages};
+  state=state.page>=pages ? {end:begin,page:1,windowVersion:2} : {...state,page:state.page+1,pages};
   await checkpoint("history",state);
   await new Promise(resolve=>setTimeout(resolve,350));
  }
@@ -129,7 +133,7 @@ async function locked(job,execute) {
 function startWorker() {
  function tick(){
   for(const [job,handler] of Object.entries({recent,history})){
-   locked(job,handler).catch(error=>console.error("[receipt]",job,error.code || error.name,error.statusCode));
+   locked(job,handler).catch(error=>console.error("[receipt]",job,error.code || error.name,error.statusCode,error.stack?.split("\n")[1]?.trim()));
   }
  }
  const timer=setInterval(tick,60000);
