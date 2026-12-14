@@ -41,19 +41,20 @@ const MetasSaldoDiario = ({ dados, feriadosSet = new Set() }) => {
 	const totDia = sd.reduce((s, x) => s + x.totalDia, 0);
 	const totMeta = sd.reduce((s, x) => s + x.metaDia, 0);
 	const lastSaldo = saldoFinal;
+	const peak = Math.max(1,...sd.map(row=>Math.max(row.totalDia,row.metaDia)));
 
 	return (
-		<div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+		<div className="goal-work goal-balance bg-white overflow-hidden">
 			<div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
 				<h3 className="text-sm font-bold text-gray-800">
-					Saldo Diario — Meta por Dia
+					Entregas por dia
 				</h3>
 				<div className="flex items-center gap-3 text-xs text-gray-500">
 					<span>
-						Meta diaria: <strong className="text-blue-700">{metaDiaria}</strong>
+						Meta diária: <strong className="text-blue-700">{metaDiaria}</strong>
 					</span>
 					<span>
-						Saldo mes:{" "}
+						Saldo mensal:{" "}
 						<strong
 							className={lastSaldo >= 0 ? "text-green-600" : "text-red-500"}
 						>
@@ -63,20 +64,31 @@ const MetasSaldoDiario = ({ dados, feriadosSet = new Set() }) => {
 				</div>
 			</div>
 
+			<div className="goal-days">
+				{sd.map(row => (
+					<div key={row.dia} title={`Dia ${row.dia}: ${row.totalDia} entregas · meta ${row.metaDia}`}>
+						<b>{row.totalDia}</b>
+						<div><i style={{height:100*row.totalDia/peak+"%"}}/>
+							{row.metaDia>0 && <span style={{bottom:100*row.metaDia/peak+"%"}}/>}</div>
+						{row.dia}
+					</div>
+				))}
+			</div>
+			<div className="goal-key"><span>Entregas · {totDia.toLocaleString("pt-BR")}</span><span>Meta · {totMeta.toLocaleString("pt-BR")}</span></div>
 			<div className="overflow-x-auto">
 				<table className="min-w-[680px] w-full text-sm">
 					<thead>
 						<tr className="bg-gray-50 border-b border-gray-100">
 							{[
 								"Dia",
-								"Equipe Tecnica",
+								"Equipe técnica",
 								"Agente Aut.",
 								"Entregue Loja",
 								"Regionais",
 								"Total Dia",
-								"Meta Diaria",
+								"Meta diária",
 								"Saldo Dia",
-								"Saldo Mes",
+								"Saldo mensal",
 							].map((h) => (
 								<th
 									key={h}
@@ -91,7 +103,7 @@ const MetasSaldoDiario = ({ dados, feriadosSet = new Set() }) => {
 						{sd.map((row) => (
 							<tr
 								key={row.dia}
-								className={`border-b border-gray-50 hover:bg-gray-50 transition-colors ${!row.util ? "opacity-40" : ""}`}
+								className={`border-b border-gray-50 hover:bg-gray-50 transition-colors ${!row.util ? "bg-slate-50" : ""}`}
 							>
 								<td className="px-3 py-2.5 text-center font-bold text-gray-700">
 									{row.dia}

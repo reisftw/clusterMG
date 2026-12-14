@@ -120,16 +120,16 @@ const MetasAuditoria = ({ year = new Date().getFullYear() }) => {
 		);
 
 	return (
-		<div className="space-y-4">
+		<div className="goal-work goal-audit space-y-4">
 			{/* Cards resumo */}
-			<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+			<div className="goal-stats grid grid-cols-2 md:grid-cols-4 gap-3">
 				{[
 					{ cor: "green", label: "Na meta", count: resumo.green },
 					{ cor: "yellow", label: "Em melhora", count: resumo.yellow },
-					{ cor: "orange", label: "Critica", count: resumo.orange },
+					{ cor: "orange", label: "Crítica", count: resumo.orange },
 					{
 						cor: "red",
-						label: "Ext. critica / Sem retirada",
+						label: "Extremamente crítica / Sem retirada",
 						count: resumo.red,
 					},
 				].map(({ cor, label, count }) => {

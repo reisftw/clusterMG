@@ -1,25 +1,25 @@
 ﻿const MetasMultas = ({ dados }) => {
-	if (!dados) return null;
+	if (!dados) return <p className="goal-filter">Sem dados de multas para esta base.</p>;
 	const { totalMultas, propMult, totalOS, multasDiarias = [] } = dados;
 
 	return (
-		<div className="space-y-4">
-			<div className="grid grid-cols-3 gap-3">
+		<div className="goal-work goal-fines space-y-4">
+			<div className="goal-stats grid grid-cols-1 sm:grid-cols-3 gap-3">
 				{[
 					{
 						label: "Total de Multas",
-						value: totalMultas || "—",
+						value: totalMultas ?? "—",
 						color: "bg-red-50 border-red-100",
 						text: "text-red-600",
 					},
 					{
 						label: "Total de Retiradas",
-						value: totalOS || "—",
+						value: totalOS ?? "—",
 						color: "bg-blue-50 border-blue-100",
 						text: "text-blue-700",
 					},
 					{
-						label: "Proporcao Ret/Multa",
+						label: "Retiradas por multa",
 						value: propMult > 0 ? `${propMult}x` : "—",
 						color: "bg-purple-50 border-purple-100",
 						text: "text-purple-700",
@@ -34,22 +34,23 @@
 				))}
 			</div>
 
+			{!multasDiarias.length && <p className="goal-filter">Sem lançamentos diários nesta base.</p>}
 			{multasDiarias.length > 0 && (
 				<div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
 					<div className="px-5 py-4 border-b border-gray-100">
 						<h3 className="text-sm font-bold text-gray-800">
-							Lancamento Diario de Multas
+							Multas e retiradas por dia
 						</h3>
 					</div>
 					<div className="overflow-x-auto">
-						<table className="min-w-[680px] w-full text-sm">
+						<table className="min-w-[440px] w-full text-sm">
 							<thead>
 								<tr className="bg-gray-50 border-b border-gray-100">
 									{[
 										"Dia",
-										"Multas Lancadas",
+										"Multas lançadas",
 										"Retiradas do Dia",
-										"Relacao Retir/Multa",
+										"Retiradas por multa",
 									].map((h) => (
 										<th
 											key={h}
