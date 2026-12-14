@@ -23,7 +23,7 @@ function parseNote(note) {
   const serial = serialKey(item.serie);
   const product = item.produto?.descricao || "";
   if (serial.length < 6 || /^0+$/.test(serial)) return [];
-  if (type===7 && !/\b(ONT|ONU|GPON|XPON|EPON|ROTEADOR|ROUTER|UNIFI)\b/.test(norm(product))) return [];
+  if (type===7 && !/\b(ONT|ONU|GPON|XPON|EPON|ROTEADOR|ROUTER|UNIFI|CAMERA|CAMERAS|WEBCAM|SWITCH|MODEM|REPETIDOR|ACCESS POINT|MESH)\b/.test(norm(product))) return [];
   const from=item.estoque_local_origem;
   const to=item.estoque_local_destino;
   return [{id:String(note.id),type,serial,product,client,tech,at:note.criado_em,issued:note.emitido_em,

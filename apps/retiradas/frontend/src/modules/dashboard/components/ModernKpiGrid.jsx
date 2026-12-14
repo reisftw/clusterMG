@@ -42,8 +42,8 @@ const KPI_CONFIG = [
 	},
 	{
 		key: "devolvidosEstoqueD1",
-		label: "Devolvidos ao estoque",
-		helper: "Equipamentos conciliados ontem",
+		label: "Devoluções de comodato",
+		helper: "Equipamentos únicos ontem",
 		icon: PackageCheck,
 		iconClass: "bg-emerald-50 text-emerald-600",
 		trend: {

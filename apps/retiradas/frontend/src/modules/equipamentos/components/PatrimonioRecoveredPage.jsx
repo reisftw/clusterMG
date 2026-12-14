@@ -59,9 +59,9 @@ export default function PatrimonioRecoveredPage() {
           <PackageCheck className="text-emerald-600" /> Equipamentos recuperados
         </h1>
         <p className="text-sm text-gray-500">
-          Somente devoluções confirmadas no estoque da empresa. Equipamentos na
-          bolsa do técnico não entram neste total.
+          Histórico patrimonial de entradas no estoque. A contagem por série do Playground fica em Modelos.
         </p>
+        <a className="font-semibold text-blue-700" href="/estoque/patrimonio/modelos">Consultar devoluções por modelo</a>
       </header>
       {error && (
         <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">

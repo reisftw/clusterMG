@@ -1,0 +1,69 @@
+import {useEffect,useState} from "react";
+import {Boxes,RefreshCw,ChevronLeft,ChevronRight} from "lucide-react";
+import {requestVpsApi} from "../../../services/vpsApiClient";
+const zone="America/Sao_Paulo";
+const day=()=>new Date().toLocaleDateString("sv-SE",{timeZone:zone});
+const fmt=n=>n.toLocaleString("pt-BR");
+const stamp=t=>new Date(t).toLocaleString("pt-BR",{timeZone:zone,dateStyle:"short",timeStyle:"short"});
+const field="rounded-lg border border-slate-200 bg-white p-2 text-sm min-w-0";
+const button="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:bg-blue-50";
+
+export default function ReturnedModels(){
+ const [mode,modeSet]=useState("Hoje");
+ const [dates,setDates]=useState([day(),day()]);
+ const [tick,refresh]=useState(0);
+ const [result,save]=useState(null);
+ const [category,choose]=useState("");
+ const [term,search]=useState("");
+ const [page,go]=useState(1);
+ const today=day();
+ const yesterday=new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10);
+ const ranges={"Hoje":[today,today],"Ontem":[yesterday,yesterday],"Mês atual":[today.slice(0,8)+"01",today],"Período":dates};
+ const [from,to]=ranges[mode];
+ const key=from+":"+to;
+ const valid=from && to && from<=to && Date.parse(to)-Date.parse(from)<366*86400000;
+ useEffect(()=>{
+  const id=setInterval(()=>refresh(i=>i+1),1800000);
+  return ()=>clearInterval(id);
+ },[]);
+ useEffect(()=>{
+  if(!valid)return;
+  let active=true;
+  requestVpsApi("/equipment-inventory/returned-models?"+new URLSearchParams({from,to})).then(data=>{
+   if(active)save({key,...data});
+  }).catch(()=>{if(active)save({key,error:true});});
+  return ()=>{active=false;};
+ },[from,to,key,tick,valid]);
+ const data=result?.key===key?result:null;
+ const all=data?.items||[];
+ const groups=new Map();
+ for(const item of all)groups.set(item.category,(groups.get(item.category)||0)+item.units);
+ const list=all.filter(r=>(!category||r.category===category) && (r.product+" "+(r.technology||"")).toLowerCase().includes(term.trim().toLowerCase()));
+ const sum=k=>list.reduce((n,r)=>n+r[k],0);
+ const total=sum("units");
+ const pages=Math.max(1,Math.ceil(list.length/15));
+ const current=Math.min(page,pages);
+ function reset(){choose("");search("");go(1);}
+ return <main className="space-y-5 text-slate-900">
+ <header className="flex flex-wrap items-center justify-between gap-3">
+ <div><div className="flex items-center gap-2 text-xs font-bold uppercase text-blue-600"><Boxes size={18}/>Equipamentos · Playground</div>
+ <h1 className="mt-1 text-2xl font-bold">Modelos devolvidos</h1>
+ <p className="text-sm text-slate-500">Devoluções de comodato por data do movimento</p></div>
+ <div className="flex items-center gap-3 text-xs text-slate-500">{data?.updatedAt&&"Atualizado em "+stamp(data.updatedAt)} · A cada 30 min
+ <button className={button} title="Atualizar consulta" onClick={()=>refresh(i=>i+1)}><RefreshCw size={16}/></button></div></header>
+ <div className="flex flex-wrap items-center gap-2">{Object.keys(ranges).map(x=><button key={x} aria-pressed={mode===x} className={button+(mode===x?" bg-blue-600 text-white hover:text-blue-800":" bg-white")} onClick={()=>{modeSet(x);reset();}}>{x}</button>)}
+ {[from,to].map((date,i)=><label key={i?"fim":"inicio"} className="text-sm">{i?"Até ":"De "}<input type="date" min="2026-01-01" max={today} className={field} value={date} onChange={e=>{setDates(i?[from,e.target.value]:[e.target.value,to]);modeSet("Período");reset();}}/></label>)}</div>
+ {!valid?<p>Selecione um período de até 366 dias.</p>:!data?<p>Consultando devoluções…</p>:data.error?<p role="alert">Não foi possível consultar as devoluções. Tente novamente.</p>:<>
+ {!data.complete&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Reprocessamento histórico em andamento. A contagem de novas categorias ainda é parcial.</p>}
+ <div className="grid gap-3 sm:grid-cols-3">{[["Equipamentos únicos",total,"text-blue-700"],["Movimentos",sum("movements"),"text-slate-900"],["Com entrada no estoque",sum("stock"),"text-emerald-700"]].map(([label,n,color])=><div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm" key={label}><p className="text-sm font-medium text-slate-500">{label}</p><strong className={"text-3xl "+color}>{fmt(n)}</strong></div>)}</div>
+ <div className="flex flex-wrap gap-2">{[["",all.reduce((n,r)=>n+r.units,0)],...groups].map(([name,n])=><button key={name} className={button+(category===name?" bg-blue-50 text-blue-700":" bg-white")} onClick={()=>{choose(name);go(1);}}>{name||"Todos"} · {fmt(n)}</button>)}</div>
+ <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+ <header className="flex flex-wrap items-center justify-between gap-2 p-4"><h2 className="font-bold">Distribuição por modelo</h2><input type="search" aria-label="Pesquisar modelo ou tecnologia" placeholder="Modelo ou tecnologia" className={field} value={term} onChange={e=>{search(e.target.value);go(1);}}/></header>
+ {list.slice((current-1)*15,current*15).map(r=><div key={r.product+":"+r.technology} className="grid items-center gap-3 border-t border-slate-100 px-4 py-3 md:grid-cols-[2fr_1fr]">
+ <div className="min-w-0 break-words text-sm"><strong>{r.product}</strong><p className="text-xs text-slate-500">{r.category} · {r.technology||"Sem classificação"} · Última devolução: {stamp(r.latest)}</p></div>
+ <div><div className="flex justify-between text-sm"><b className="text-blue-700">{fmt(r.units)} equipamentos</b><span>{fmt(r.stock)} no estoque</span></div><div className="mt-2 h-1.5 rounded bg-slate-100"><div className="h-full rounded bg-blue-600" style={{width:100*r.units/Math.max(1,total)+"%"}}/></div></div></div>)}
+ {!list.length&&<p className="p-5">Nenhum modelo encontrado.</p>}
+ <footer className="flex items-center justify-end gap-3 border-t p-3 text-sm"><button className={button} title="Anterior" disabled={current<=1} onClick={()=>go(current-1)}><ChevronLeft size={16}/></button>{current} de {pages}<button title="Próxima" className={button} disabled={current>=pages} onClick={()=>go(current+1)}><ChevronRight size={16}/></button></footer>
+ </section></>}
+ </main>;
+}

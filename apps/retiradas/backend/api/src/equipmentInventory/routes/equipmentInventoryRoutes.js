@@ -47,6 +47,7 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	router.get("/audit", requireAuthenticated, viewAudit, async (req, res, next) => { try { res.json(await service.adminAudit(req.query)); } catch (error) { next(error); } });
 	router.get("/monitoring", requireAuthenticated, viewAudit, cachedRead(() => service.monitoring()));
 	router.get("/analytics", requireAuthenticated, viewFinancial, cachedRead(() => service.analytics()));
+	router.get("/returned-models", requireAuthenticated, view, require("../../receiptReconciliation/models"));
 	router.get("/movements", requireAuthenticated, view, async (req, res, next) => { try { res.json(await service.listMovements(req.query)); } catch (error) { next(error); } });
 	router.get("/reconciliation", requireAuthenticated, manage, async (_req, res, next) => { try { res.json(await service.reconciliationSummary()); } catch (error) { next(error); } });
 	router.get("/history/snapshots", requireAuthenticated, view, async (req, res, next) => { try { res.json({ items: await service.historicalSnapshots(req.query) }); } catch (error) { next(error); } });
