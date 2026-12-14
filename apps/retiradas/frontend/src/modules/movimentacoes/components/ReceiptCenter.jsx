@@ -85,9 +85,9 @@ function Physical({endpoint}) {
  function update(patch){setFilters(old=>({...old,page:1,...patch}));}
  useEffect(()=>{
   let active=true;
-  setData(null);
-  setFailed(false);
   const timer=setTimeout(()=>{
+   setData(null);
+   setFailed(false);
    requestVpsApi("/"+endpoint+"/receipts?"+new URLSearchParams(filters)).then(result=>{
     if(active)setData(result);
    }).catch(()=>{if(active)setFailed(true);});
