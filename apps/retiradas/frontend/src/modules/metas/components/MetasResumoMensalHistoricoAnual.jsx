@@ -1,112 +1,45 @@
-﻿import MetasResumoMensalStatusBadge from "./MetasResumoMensalStatusBadge";
+import { ChartColumn, ChevronRight } from "lucide-react";
+import MetasResumoMensalStatusBadge from "./MetasResumoMensalStatusBadge";
 
-const MetasResumoMensalHistoricoAnual = ({
-	historico,
-	mesSelecionado,
-	onSelectMes,
-	onOpenMesDetail,
-}) => (
-	<div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-		<div className="border-b border-gray-100 px-5 py-4">
-			<h3 className="text-sm font-bold text-gray-800">
-				Resumo Anual — Retirada FTTH
-			</h3>
+const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format;
+const columns = ["Mês","Cancelamentos","Meta configurada","Meta em O.S.","Realizado","Saldo final","% entregue","Status"];
+
+export default function MetasResumoMensalHistoricoAnual({
+	historico, mesSelecionado, onSelectMes, onOpenMesDetail,
+}) {
+	const peak = Math.max(1, ...historico.map(item => item.totalOS || 0));
+	function select(item) {
+		onSelectMes(item.mes);
+		if (!item.vazio) onOpenMesDetail(item.mes);
+	}
+	return <section className="goal-year">
+		<header><ChartColumn size={21}/><h2>Resumo anual · Retirada FTTH</h2><span>Retiradas entregues por mês</span></header>
+		<div className="goal-bars">
+			{historico.map(item => <button type="button" key={item.mes} onClick={()=>select(item)}
+				aria-pressed={item.mes===mesSelecionado} title={item.mes}>
+				<b>{item.vazio ? "—" : format(item.totalOS)}</b>
+				<i style={{height:76*(item.totalOS || 0)/peak}}/>
+				{item.mes.slice(0,3)}
+			</button>)}
 		</div>
-		<div className="overflow-x-auto">
-			<table className="min-w-[760px] w-full text-sm">
-				<thead>
-					<tr className="border-b border-gray-100 bg-gray-50">
-						{[
-							"Mes",
-							"Cancelamentos",
-							"Meta configurada",
-							"Meta OS",
-							"Realizado",
-							"Saldo Final",
-							"% entregue",
-							"Status",
-						].map((header) => (
-							<th
-								key={header}
-								className="whitespace-nowrap px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500"
-							>
-								{header}
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody>
-					{historico.map(({ mes, vazio, ...item }) => {
-						const isSelected = mes === mesSelecionado;
-						const baseClassName = `cursor-pointer border-b border-gray-50 transition-colors ${
-							isSelected ? "bg-blue-50" : "hover:bg-gray-50"
-						}`;
-
-						if (vazio) {
-							return (
-								<tr
-									key={mes}
-									onClick={() => {
-										onSelectMes(mes);
-										onOpenMesDetail(mes);
-									}}
-									className={baseClassName}
-								>
-									<td className="px-4 py-3 font-semibold text-gray-700">
-										{mes}
-									</td>
-									<td colSpan={7} className="px-4 py-3 text-xs text-gray-300">
-										Sem dados
-									</td>
-								</tr>
-							);
-						}
-
-						const saldoClassName =
-							item.saldoFinal >= 0 ? "text-green-600" : "text-red-500";
-
-						return (
-							<tr
-								key={mes}
-								onClick={() => {
-									onSelectMes(mes);
-									onOpenMesDetail(mes);
-								}}
-								className={baseClassName}
-							>
-								<td className="px-4 py-3 font-bold text-gray-800">{mes}</td>
-								<td className="px-4 py-3 text-gray-600">
-									{item.cancelamentos.toLocaleString("pt-BR")}
-								</td>
-								<td className="px-4 py-3 font-semibold text-purple-600">
-									{item.metaModeLabel || "Meta sazonal"} {item.targetPercent}%
-								</td>
-								<td className="px-4 py-3 font-semibold text-blue-700">
-									{item.meta.toLocaleString("pt-BR")}
-								</td>
-								<td className="px-4 py-3 font-semibold text-orange-600">
-									{item.totalOS.toLocaleString("pt-BR")}
-								</td>
-								<td className={`px-4 py-3 font-bold ${saldoClassName}`}>
-									{item.saldoFinal >= 0
-										? `+${item.saldoFinal}`
-										: item.saldoFinal}
-								</td>
-								<td className="px-4 py-3 font-bold">{item.deliveryPercent}%</td>
-								<td className="px-4 py-3">
-									<MetasResumoMensalStatusBadge
-										mes={mes}
-										pct={item.deliveryPercent}
-										targetPercent={item.targetPercent}
-									/>
-								</td>
-							</tr>
-						);
-					})}
-				</tbody>
-			</table>
-		</div>
-	</div>
-);
-
-export default MetasResumoMensalHistoricoAnual;
+		<table>
+			<thead><tr>{columns.map(name=><th scope="col" key={name}>{name}</th>)}</tr></thead>
+			<tbody>{historico.map(item=>{
+				const {mes,vazio,saldoFinal}=item;
+				return <tr key={mes} data-selected={mes===mesSelecionado} onClick={()=>select(item)}>
+					<th scope="row"><button type="button" onClick={event=>{event.stopPropagation();select(item);}}>
+						{mes}<ChevronRight size={14}/></button></th>
+					{vazio ? <td colSpan={7}>Sem dados</td> : <>
+						<td data-label={columns[1]}>{format(item.cancelamentos)}</td>
+						<td data-label={columns[2]}>{item.metaModeLabel || "Meta sazonal"} {format(item.targetPercent)}%</td>
+						<td data-label={columns[3]}>{format(item.meta)}</td>
+						<td data-label={columns[4]}><b>{format(item.totalOS)}</b></td>
+						<td data-label={columns[5]} className={saldoFinal>=0?"goal-positive":"goal-negative"}>{saldoFinal>=0 && "+"}{format(saldoFinal)}</td>
+						<td data-label={columns[6]}>{format(item.deliveryPercent)}%</td>
+						<td data-label={columns[7]}><MetasResumoMensalStatusBadge mes={mes} pct={item.deliveryPercent} targetPercent={item.targetPercent}/></td>
+					</>}
+				</tr>;
+			})}</tbody>
+		</table>
+	</section>;
+}
