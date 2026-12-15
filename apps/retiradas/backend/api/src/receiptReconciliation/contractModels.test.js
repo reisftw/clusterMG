@@ -41,3 +41,24 @@ test("Falha de contrato não interrompe as outras entregas",async()=>{
  assert.equal(records[0].retry,true);
  assert.equal(records[1].contract.items.length,1);
 });
+test("Retorno no dia seguinte identifica a devolução sem transferência",async()=>{
+ const d={...row,closed:"2026-12-01T12:17Z"};
+ const record={key:d.key,items:[]};
+ const request=async path=>{
+  if(path.endsWith("/index"))return {movimentos_estoque:{data:[{data_movimento:"2026-12-02"}]}};
+  if(path.endsWith("/detalhes"))return {movimentos:{data:[{id:55,tipo_prefixo:"retorno_estoque",produtos_tag:"ONT ZTE AX3000 (QTD: 1 UN)"}]}};
+  return {movimento_estoque:{vinculo_origem:"cliente_servico",id_vinculo_origem:d.service,origem:{id_cliente:d.client}}};
+ };
+ await inspectContracts([d],[record],db,request,products,[d]);
+ assert.equal(record.items[0].movementType,"Retorno ao estoque");
+ assert.equal(record.items[0].movement,"55");
+ assert.equal(record.contract,undefined);
+});
+test("Saída não é atribuída à OS errada quando existe atendimento em loja",()=>{
+ const loja={...row,closed:"2026-12-01T12:19Z"};
+ const os={...loja,key:"os:2",orderId:"1234"};
+ const movement={id_ordem_servico:1235,id_vinculo_origem:row.service,origem:{id_cliente:row.client}};
+ const {owner}=require("./deliveryHistory");
+ assert.equal(owner([loja,os],movement,"2026-12-01"),loja);
+ assert.equal(owner([os],movement,"2026-12-01"),null);
+});

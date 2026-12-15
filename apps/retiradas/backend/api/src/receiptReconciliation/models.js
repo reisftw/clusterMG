@@ -45,7 +45,7 @@ module.exports=async function models(req,res,next){
    const subset=classified.filter(r=>r.category===req.query.type);
    const page=Math.max(1,Number.parseInt(req.query.page,10)||1);
    const details=await db.query(base+`
-    select key,code,name,city,regional,closed,inferred,manual,ordinality,i->>'product' product,(i->>'units')::int units,count(*) over()::int total
+    select key,code,name,city,regional,closed,inferred,manual,ordinality,i->>'movement' movement,i->>'movementType' as "movementType",i->>'product' product,(i->>'units')::int units,count(*) over()::int total
     from matched cross join lateral jsonb_array_elements(items) with ordinality as item(i,ordinality)
     where ($3::text='' or regional=$3) and exists(select from jsonb_to_recordset($4::jsonb) f(product text,category text,technology text)
     where f.product=i->>'product' and f.category is not distinct from (i->>'category') and f.technology is not distinct from (i->>'technology'))

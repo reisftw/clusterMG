@@ -26,7 +26,7 @@ function Clients({type,region,from,to,close}){
  <div className="max-h-[60vh] overflow-auto divide-y">{data.rows.map(r=><div className="py-3 break-words text-sm" key={r.key+":"+r.ordinality}>
  <strong>({r.code||"Sem código"}) {r.name||"Nome não informado"}</strong>
  <p>{r.units} × {r.product}</p><p>{r.city} · {r.regional} · {stamp(r.closed)}</p>
- <p className="text-xs text-blue-700">{r.key.replace("loja:","Atendimento ").replace("os:","O.S. ")} · {r.inferred?"Contrato via "+r.inferred:r.manual?"Classificação manual":"Retirada registrada"}</p>
+ <p className="text-xs text-blue-700">{r.key.replace("loja:","Atendimento ").replace("os:","O.S. ")} · {r.inferred?"Contrato via "+r.inferred:r.manual?"Classificação manual":r.movement?r.movementType+" #"+r.movement:"Retirada registrada"}</p>
  </div>)}</div>
  <footer className="flex items-center gap-3 mt-3"><button type="button" className={button} disabled={page===1} onClick={()=>setPage(page-1)}>Anterior</button>{page} / {Math.max(1,Math.ceil(data.total/25))}<button type="button" className={button} disabled={page*25>=data.total} onClick={()=>setPage(page+1)}>Próxima</button></footer></>}
  </ModalShell>;

@@ -12,7 +12,7 @@ test("retirada direta do cliente em loja ignora metragem e conserva os roteadore
  const delivery={...order,key:"loja:123"};
  const direct={...row,tipo_prefixo:"retorno_estoque",produtos_tooltip:"CABO DROP (QTD: 60 MT), ROTEADOR AX (QTD: 2 UN)"};
  const [result]=associate([delivery],[direct,{...direct,id:8,origem:{}}]);
- assert.deepEqual(result.items,[{product:"ROTEADOR AX",units:2,technology:"AX"}]);
+ assert.deepEqual(result.items,[{product:"ROTEADOR AX",units:2,technology:"AX",movement:"7",movementType:"Retorno ao estoque"}]);
 });
 test("sem entrega ou com duas candidatas não atribui equipamento",()=>{
  assert.deepEqual(associate([], [row]),[]);

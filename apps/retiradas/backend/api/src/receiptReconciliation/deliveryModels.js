@@ -4,11 +4,11 @@ const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:zone});
 
 const sources=`select 'os:'||os_number as key, closed_at as closed,
  raw_snapshot#>>'{rawExcerpt,id_cliente}' as client,raw_snapshot#>>'{rawExcerpt,codigo_cliente}' as code,
- raw_snapshot#>>'{rawExcerpt,cliente_nome}' as name,city_name as city,raw_snapshot#>>'{rawExcerpt,id_cliente_servico}' as service
+ raw_snapshot#>>'{rawExcerpt,cliente_nome}' as name,city_name as city,os_id::text as "orderId",raw_snapshot#>>'{rawExcerpt,id_cliente_servico}' as service
  from equipment_recovery_snapshots where closed_at >= $1 and closed_at < $2 and os_number<>''
  union all
  (select distinct on(hubsoft_number) 'loja:'||hubsoft_number,source_date,
- raw_excerpt->>'id_cliente',raw_excerpt->>'codigo_cliente',raw_excerpt->>'cliente_nome',source_city,raw_excerpt->>'id_cliente_servico'
+ raw_excerpt->>'id_cliente',raw_excerpt->>'codigo_cliente',raw_excerpt->>'cliente_nome',source_city,null,raw_excerpt->>'id_cliente_servico'
  from hubsoft_sync_records where active and profile in ('LOJA','META_AUDIT_STORE')
  and source_status='RESOLVIDO' and source_type='ENTREGA DE EQUIPAMENTO EM LOJA'
  and hubsoft_number<>'' and source_date >= $1 and source_date < $2
@@ -35,7 +35,7 @@ function associate(deliveries,rows){
  const seen=new Set();
  for(const row of rows){
   const client=row.origem?.models?.cliente;
-  if(!["retirada","retorno_estoque"].includes(row.tipo_prefixo) || !client?.id_cliente || !row.id || seen.has(row.id))continue;
+  if(!["retirada","retorno_estoque","devolucao_comodato"].includes(row.tipo_prefixo) || !client?.id_cliente || !row.id || seen.has(row.id))continue;
   const candidates=deliveries.filter(d=>d.client===String(client.id_cliente) && d.code===String(client.codigo_cliente));
   if(!candidates.length)continue;
   const at=Date.parse(dayOf(candidates[0].closed)+"T"+row.hora_movimento+"-03:00");
@@ -48,7 +48,7 @@ function associate(deliveries,rows){
   }
   seen.add(row.id);
   results.get(selected.key).matched=true;
-  results.get(selected.key).items.push(...products(row));
+  results.get(selected.key).items.push(...require("./deliveryHistory").withMovement(products(row),row));
  }
  return [...results.values()];
 }
@@ -69,7 +69,10 @@ async function sync(day){
   if(page>=Number(m.last_page))break;
  }
  const records=associate(rows,entries);
- await require("./contractModels").inspectContracts(rows,records,db,requestHubsoft,products);
+ if(records.some(r=>!r.items.length)){
+  const context=await db.query(sources,[new Date(start-172800000),new Date(start+259200000)]);
+  await require("./contractModels").inspectContracts(rows,records,db,requestHubsoft,products,context.rows);
+ }
  await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,4)
  on conflict(day) do update set records=excluded.records,parser_version=4,refreshed_at=now()`,[day,JSON.stringify(records)]);
 }

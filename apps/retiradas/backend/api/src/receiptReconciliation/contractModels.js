@@ -23,7 +23,7 @@ async function lookup(service,request,parse){
  throw Error("Paginação incompleta do contrato");
 }
 
-async function inspectContracts(rows,records,db,request,parse){
+async function inspectContracts(rows,records,db,request,parse,context){
  const deliveries=new Map(rows.map(d=>[d.key,d]));
  const missing=records.filter(r=>!r.items.length);
  if(!missing.length)return;
@@ -41,12 +41,20 @@ async function inspectContracts(rows,records,db,request,parse){
   const local=assets.filter(a=>a.service===d.service && a.client_code===d.code &&
    (!a.entry_date || Date.parse(a.entry_date)<=Date.parse(d.closed)))
    .flatMap(a=>candidate(a.model_name,1,parse));
-  if(counts.get(d.service)>1){
+  let result;
+  try{
+   if(context){
+    const moves=await require("./deliveryHistory").history(d,context,request,parse);
+    if(moves.size){
+     record.items=Array.from(moves.values()).flatMap(move=>move.items);
+     record.matched=true;
+     continue;
+    }
+   }
+   if(counts.get(d.service)>1){
    record.reason="Mais de uma entrega no contrato no mesmo dia";
    continue;
   }
-  let result;
-  try{
    result=await lookup(d.service,request,parse);
   }catch(error){
    console.error("[delivery-contract]",record.key,error.code||error.name,error.statusCode);
