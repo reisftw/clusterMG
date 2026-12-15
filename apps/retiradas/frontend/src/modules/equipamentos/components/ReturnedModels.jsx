@@ -1,3 +1,4 @@
+import ClassificationList from "./ClassificationList";
 import {useEffect,useState} from "react";
 import {Boxes,RefreshCw,ChevronLeft,ChevronRight} from "lucide-react";
 import {requestVpsApi} from "../../../services/vpsApiClient";
@@ -55,11 +56,12 @@ export default function ReturnedModels(){
  {[from,to].map((date,i)=><label key={i?"fim":"inicio"} className="text-sm">{i?"Até ":"De "}<input type="date" min="2026-01-01" max={today} className={field} value={date} onChange={e=>{setDates(i?[from,e.target.value]:[e.target.value,to]);modeSet("Período");reset();}}/></label>)}</div>
  {!valid?<p>Selecione um período de até 366 dias.</p>:!data?<p>Consultando devoluções…</p>:data.error?<p role="alert">Não foi possível consultar as devoluções. Tente novamente.</p>:<>
  {data.pending>0&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{fmt(data.pending)} entregas aguardam leitura dos itens no HubSoft.</p>}
- <div className="grid gap-3 sm:grid-cols-3">{[["Aparelhos retirados",total,"text-blue-700"],["Entregas do período",data.deliveries,"text-slate-900"],["Sem modelo identificado",data.deliveries-data.identified,"text-emerald-700"]].map(([label,n,color])=><div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm" key={label}><p className="text-sm font-medium text-slate-500">{label}</p><strong className={"text-3xl "+color}>{fmt(n)}</strong></div>)}</div>
+ <div className="grid gap-3 sm:grid-cols-3">{[["Aparelhos retirados",total,"text-blue-700"],["Entregas do período",data.deliveries,"text-slate-900"],["Sem modelo identificado",data.deliveries-data.identified-data.pending,"text-amber-700"]].map(([label,n,color])=><div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm" key={label}><p className="text-sm font-medium text-slate-500">{label}</p><strong className={"text-3xl "+color}>{fmt(n)}</strong></div>)}</div>
+ <ClassificationList key={key} from={from} to={to} onSaved={()=>refresh(i=>i+1)} pending={data.pending} missing={data.deliveries-data.identified-data.pending}/>
  <div className="flex flex-wrap gap-2">{[["",all.reduce((n,r)=>n+r.units,0)],...groups].map(([name,n])=><button key={name} className={button+(category===name?" bg-blue-50 text-blue-700":" bg-white")} onClick={()=>{choose(name);go(1);}}>{name||"Todos"} · {fmt(n)}</button>)}</div>
  <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
  <header className="flex flex-wrap items-center justify-between gap-2 p-4"><h2 className="font-bold">Distribuição por modelo</h2><input type="search" aria-label="Pesquisar modelo ou tecnologia" placeholder="Modelo ou tecnologia" className={field} value={term} onChange={e=>{search(e.target.value);go(1);}}/></header>
- {list.slice((current-1)*15,current*15).map(r=><div key={r.product+":"+r.technology} className="grid items-center gap-3 border-t border-slate-100 px-4 py-3 md:grid-cols-[2fr_1fr]">
+ {list.slice((current-1)*15,current*15).map(r=><div key={r.category+":"+r.product+":"+r.technology} className="grid items-center gap-3 border-t border-slate-100 px-4 py-3 md:grid-cols-[2fr_1fr]">
  <div className="min-w-0 break-words text-sm"><strong>{r.product}</strong><p className="text-xs text-slate-500">{r.category} · {r.technology||"Sem classificação"} · Última retirada: {stamp(r.latest)}</p></div>
  <div><div className="flex justify-between text-sm"><b className="text-blue-700">{fmt(r.units)} equipamentos</b><span>{fmt(r.deliveries)} entregas</span></div><div className="mt-2 h-1.5 rounded bg-slate-100"><div className="h-full rounded bg-blue-600" style={{width:100*r.units/Math.max(1,total)+"%"}}/></div></div></div>)}
  {!list.length&&<p className="p-5">Nenhum modelo encontrado.</p>}
