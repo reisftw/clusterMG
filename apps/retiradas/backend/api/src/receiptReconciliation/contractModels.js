@@ -23,47 +23,68 @@ async function lookup(service,request,parse){
  throw Error("Paginação incompleta do contrato");
 }
 
+function modelKey(name){
+ return name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase()
+  .replace(/\(INATIVO\)/g,"").replace(/[^A-Z0-9]/g,"");
+}
+
+async function identify(group,request,parse,assets){
+ const pending=group.filter(x=>!x.record.items.length);
+ if(!pending.length)return;
+ if(pending.length!==1 || pending[0].record.retry){
+  for(const {record} of pending)record.reason="Mais de uma entrega no contrato no mesmo dia";
+  return;
+ }
+ const [{d,record}]=pending;
+ const used=new Set(group.flatMap(x=>x.record.items.map(i=>modelKey(i.product))));
+ const {items:remote,empty}=await lookup(d.service,request,parse);
+ const local=assets.filter(a=>a.service===d.service && a.client_code===d.code &&
+   (!a.entry_date || Date.parse(a.entry_date)<=Date.parse(d.closed)))
+   .flatMap(a=>candidate(a.model_name,1,parse));
+ const available=remote.length?remote:local;
+ const items=available.filter(i=>!used.has(modelKey(i.product)));
+ record.contract={service:d.service,code:d.code,client:d.client,source:remote.length?"HubSoft":"Carteira",items};
+ if(items.length)return;
+ if(available.length)record.reason="Modelo já identificado em outra entrega do contrato";
+ else record.reason=empty?"Contrato sem produtos vinculados":"Produtos vinculados sem modelo reconhecido";
+}
+
+function failed(record,error){
+ console.error("[delivery-contract]",record.key,error.code||error.name,error.statusCode);
+ record.retry=true;
+}
+
 async function inspectContracts(rows,records,db,request,parse,context){
  const deliveries=new Map(rows.map(d=>[d.key,d]));
+ const groups=new Map();
+ for(const record of records){
+  const d=deliveries.get(record.key);
+  if(!d.code || !d.client || !/^[1-9]\d*$/.test(d.service) || !Number.isSafeInteger(Number(d.service))){
+   if(!record.items.length)record.reason="Contrato não identificado";
+   continue;
+  }
+  const key=JSON.stringify([d.client,d.code,d.service]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push({d,record});
+ }
  const missing=records.filter(r=>!r.items.length);
  if(!missing.length)return;
  const {rows:assets}=await db.query(
   "select client_code,service_id::text as service,model_name,entry_date from patrimonial_assets where eligible and service_id::text=any($1::text[])",
   [missing.map(r=>deliveries.get(r.key).service).filter(Boolean)]);
- const counts=new Map();
- for(const d of rows)counts.set(d.service,(counts.get(d.service)||0)+1);
- for(const record of missing){
-  const d=deliveries.get(record.key);
-  if(!d.code || !d.client || !/^[1-9]\d*$/.test(d.service) || !Number.isSafeInteger(Number(d.service))){
-   record.reason="Contrato não identificado";
-   continue;
-  }
-  const local=assets.filter(a=>a.service===d.service && a.client_code===d.code &&
-   (!a.entry_date || Date.parse(a.entry_date)<=Date.parse(d.closed)))
-   .flatMap(a=>candidate(a.model_name,1,parse));
-  let result;
+ if(context)for(const record of missing){
+  if(record.reason)continue;
   try{
-   if(context){
-    const moves=await require("./deliveryHistory").history(d,context,request,parse);
-    if(moves.size){
-     record.items=Array.from(moves.values()).flatMap(move=>move.items);
-     record.matched=true;
-     continue;
-    }
+   const moves=await require("./deliveryHistory").history(deliveries.get(record.key),context,request,parse);
+   if(moves.size){
+    record.items=Array.from(moves.values()).flatMap(move=>move.items);
+    record.matched=true;
    }
-   if(counts.get(d.service)>1){
-   record.reason="Mais de uma entrega no contrato no mesmo dia";
-   continue;
-  }
-   result=await lookup(d.service,request,parse);
-  }catch(error){
-   console.error("[delivery-contract]",record.key,error.code||error.name,error.statusCode);
-   record.retry=true;
-   continue;
-  }
-  const {items:remote,empty}=result;
-  record.contract={service:d.service,code:d.code,client:d.client,source:remote.length?"HubSoft":"Carteira",items:remote.length?remote:local};
-  if(!record.contract.items.length)record.reason=empty?"Contrato sem produtos vinculados":"Produtos vinculados sem modelo reconhecido";
+  }catch(error){failed(record,error);}
+ }
+ for(const group of groups.values()){
+  try{await identify(group,request,parse,assets);}
+  catch(error){for(const {record} of group)if(!record.items.length)failed(record,error);}
  }
 }
 module.exports={inspectContracts,lookup};

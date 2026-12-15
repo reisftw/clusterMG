@@ -62,3 +62,13 @@ test("Saída não é atribuída à OS errada quando existe atendimento em loja",
  assert.equal(owner([loja,os],movement,"2026-12-01"),loja);
  assert.equal(owner([os],movement,"2026-12-01"),null);
 });
+test("Loja devolveu roteador e o contrato ainda identifica uma ONU distinta",async()=>{
+ const os={...row,key:"os:2"};
+ const records=[{key:os.key,items:[]},{key:row.key,items:[{product:"ROTEADOR ZTE H3601 PE AX3000",units:1}]}];
+ const onu="ONU 05992 - ONU THINK XPON 1GE - SEMPRE (S1.09.004.1)";
+ const linked=[{...item,produto:onu},{...item,id:2,produto:"Roteador ZTE H3601 PE AX3000 (INATIVO)"}];
+ await inspectContracts([row,os],records,db,api(linked),products);
+ assert.deepEqual(records[0].contract.items.map(i=>i.product),[onu]);
+ assert.deepEqual(records[0].items,[]);
+ assert.equal(records[1].items.length,1);
+});
