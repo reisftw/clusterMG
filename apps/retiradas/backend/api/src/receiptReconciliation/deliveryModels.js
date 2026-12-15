@@ -73,8 +73,8 @@ async function sync(day){
   const context=await db.query(sources,[new Date(start-172800000),new Date(start+259200000)]);
   await require("./contractModels").inspectContracts(rows,records,db,requestHubsoft,products,context.rows);
  }
- await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,4)
- on conflict(day) do update set records=excluded.records,parser_version=4,refreshed_at=now()`,[day,JSON.stringify(records)]);
+ await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,5)
+ on conflict(day) do update set records=excluded.records,parser_version=5,refreshed_at=now()`,[day,JSON.stringify(records)]);
 }
 
 async function run(){
@@ -86,10 +86,9 @@ async function run(){
    const {rows}=await client.query(`with days as (select (now() at time zone 'America/Sao_Paulo')::date as today)
     select to_char(today-i,'YYYY-MM-DD') as day from days cross join lateral generate_series(0,today-date '2026-01-01') i
     left join delivery_models_daily d on d.day=today-i
-    where (i<=1 or today-i>=date '2026-12-01')
-    and (d.day is null or d.parser_version<4 or
+    where (d.day is null or d.parser_version<5 or
      (d.records @> '[{"retry":true}]'::jsonb and d.refreshed_at<now()-interval '30 minutes') or (i<=1 and d.refreshed_at<now()-interval '30 minutes'))
-    order by i limit 1`);
+    order by (i<=1) desc, coalesce(d.parser_version=5,false), i limit 1`);
    if(rows.length)await sync(rows[0].day);
   }finally{await client.query("select pg_advisory_unlock(12640146)");}
  }finally{client.release();}
