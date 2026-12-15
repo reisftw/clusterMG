@@ -120,6 +120,7 @@ const PatrimonioAdmin = lazy(
 const PatrimonioReports = lazy(
 	() => import("../modules/equipamentos/components/PatrimonioReportsPage"),
 );
+const CadReceipts = lazy(() => import("../modules/equipamentos/components/CadReceipts"));
 const ReturnedModels = lazy(() => import("../modules/equipamentos/components/ReturnedModels"));
 const PatrimonioRecovered = lazy(
 	() => import("../modules/equipamentos/components/PatrimonioRecoveredPage"),
@@ -730,6 +731,10 @@ const AppRouter = () => (
 						<Route
 							path={ROUTES.PATRIMONIO_RELATORIOS}
 							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><PatrimonioReports /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.RECEBIMENTOS_CAD}
+							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><CadReceipts /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.PATRIMONIO_MODELOS}

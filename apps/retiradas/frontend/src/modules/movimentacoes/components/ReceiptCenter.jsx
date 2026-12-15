@@ -9,13 +9,13 @@ const stages={
  analysis:["Em análise",ClipboardCheck,"#6851bc"],
  bag:["Na bolsa técnica",Truck,"#b35c01"],
  review:["Divergências",TriangleAlert,"#bf3540"],
- waiting:["Sem movimento vinculado",Clock3,"#235eca"],
+ waiting:["Aguardando confirmação",Clock3,"#235eca"],
  unknown:["Sem identificação",CircleHelp,"#52627a"],
 };
 const translations={transmitido:"Transmitida",rejeitado:"Rejeitada",cancelado:"Cancelada",em_fila:"Na fila",aguardando_intervencao_manual:"Aguardando revisão"};
 const number=value=>Number(value).toLocaleString("pt-BR");
 const money=value=>value==null?"—":Number(value).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-const date=value=>value?new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}):"—";
+const date=value=>typeof value==="string"&&value.length===10?value.split("-").reverse().join("/"):value?new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}):"—";
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
 const reference=item=>(item.channel==="LOJA"?"Atendimento ":"O.S. ")+item.number;
 
@@ -35,7 +35,7 @@ function Evidence({item,close}) {
     <p>{translations[note.status] || "Situação não confirmada"} {note.correction && "· Correção de movimento"}</p>
     <small>Registro: {date(note.at)} · Emissão: {date(note.issued)}</small>
    </section>)}
-   {!item.timeline.length && <p>Nenhuma nota vinculada com segurança.</p>}
+   {item.cad?<p>Planilha oficial · {item.cad} · {date(item.received)} · {item.condition} {item.days!=null && " · "+item.days+" dias"}</p>:!item.timeline.length && <p>Nenhuma nota vinculada com segurança.</p>}
   </div>
  </ModalShell>;
 }
@@ -115,7 +115,7 @@ function Physical({endpoint}) {
  {failed && <p role="alert">Não foi possível consultar o período. Revise as datas ou atualize a consulta.</p>}
  {!data && !failed && <p role="status">Consultando a conciliação…</p>}
  {data && <>
- <p className="rc-context">Atualização a cada 30 min · Última consolidação: {date(data.jobs?.projection?.at)}</p>
+ <p className="rc-context">{data.official?"Planilha oficial dos CADs · Última importação:":"Última consolidação:"} {date(data.jobs?.projection?.at)}</p>
  {!history?.done && <p className="rc-progress">Histórico parcial · {history?.end?"Processando períodos anteriores a "+date(history.end):"Preparando a primeira carga"}</p>}
  {data.jobs?.projection && <>
  <div className="rc-stage">
@@ -152,8 +152,8 @@ function Physical({endpoint}) {
 export default function ReceiptCenter({children,recovery=false}){
  const [physical,setPhysical]=useState(true);
  return <div className="rc-page">
- <header className="rc-header"><div><small>Patrimônio · Playground</small><h1>{recovery?"Recuperação de ativos":"Central de conciliação"}</h1></div>
- <nav><button type="button" aria-pressed={physical} onClick={()=>setPhysical(true)}>Recebimento físico</button>
+ <header className="rc-header"><div><small>Patrimônio · Logística</small><h1>{recovery?"Recuperação de ativos":"Central de conciliação"}</h1></div>
+ <nav><a href="/estoque/recebimentos">Recebimentos em Estoque</a><button type="button" aria-pressed={physical} onClick={()=>setPhysical(true)}>Recebimento físico</button>
  <button type="button" aria-pressed={!physical} onClick={()=>setPhysical(false)}>{recovery?"Produção e estimativas":"Movimentações e relatórios"}</button></nav></header>
  {physical?<Physical endpoint={recovery?"equipment-recovery":"movimentacoes"}/>:<div className="rc-operation"><p className="rc-progress">Visão operacional. Vínculos de O.S. e notas de comodato não comprovam entrada no estoque.</p>{children}</div>}
  </div>;

@@ -18,6 +18,7 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	};
 	const view = requireAnyPermission(["patrimonio.view", "estoque.consulta.view", "estoque.equipamentos.view", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manage = requireAnyPermission(["patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
+	require("../../cadReceipts/routes")(router,requireAuthenticated,requireCsrfToken,view,manage);
 	const manageValues = requireAnyPermission(["patrimonio.values.manage", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manageCatalog = requireAnyPermission(["patrimonio.catalog.manage", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manageGoals = requireAnyPermission(["patrimonio.goals.manage", "patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
