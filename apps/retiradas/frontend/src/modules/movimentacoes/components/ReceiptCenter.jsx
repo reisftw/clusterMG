@@ -42,12 +42,13 @@ function Evidence({item,close}) {
 }
 
 function CadTotals({data}){
- return <section className="rc-values"><h3>Entradas físicas · por data de recebimento</h3>
- <dl><div><dt>Recebimentos nos CADs</dt><dd>{number(data.arrivals.total)}</dd></div>
- <div><dt>MACs distintos</dt><dd>{number(data.arrivals.macs)}</dd></div>
- <div><dt>Sem O.S. vinculada</dt><dd>{number(data.arrivals.unlinked)}</dd></div>
- <div><dt>Prazo médio das baixas conciliadas</dt><dd>{data.days==null?"—":Number(data.days).toLocaleString("pt-BR",{maximumFractionDigits:1})+" dias"}</dd></div></dl>
- <small>Entradas de todos os CADs no período. A lista de O.S. usa a data de fechamento. Entradas anteriores à baixa não entram no prazo médio.</small></section>;
+ const total=Number(data.itemsTotal);
+ return <section className="rc-values"><h3>Equipamentos das ordens fechadas</h3>
+ <dl><div><dt>Itens em acompanhamento</dt><dd>{number(total)}</dd></div>
+ <div><dt>Entregues</dt><dd>{number(data.stock)}</dd></div>
+ <div><dt>Aguardando confirmação</dt><dd>{number(total-data.stock)}</dd></div>
+ <div><dt>Prazo médio</dt><dd>{data.days==null?"—":Number(data.days).toLocaleString("pt-BR",{maximumFractionDigits:1})+" dias"}</dd></div></dl>
+ <small>Por fechamento da O.S. · Entradas anteriores à baixa não entram no prazo médio.</small></section>;
 }
 
 function Balances({data,days}) {

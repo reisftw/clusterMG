@@ -54,36 +54,51 @@ function acceptFile(req,res,next){
   assemble(req,res,next).catch(next);
  });
 }
-const source=`with orders as (
+const source=`with regions as (
+ select lower(trim(c.nome)) city,min(r.nome) regional from regional_cidades c
+ join regionais r on r.id=c.regional_id and r.ativo
+ group by 1 having count(distinct r.nome)=1
+), orders as (
  select *,bool_and(receipt is not null) over(partition by number) as complete,
  bool_or(receipt is not null) over(partition by number) as linked from cad_orders
 ), listing as (
- select r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(c.items) i where i->>'field'='contrato') contract_mac,r.received::text received,
+ select o.item, o.info->>'channel' channel,o.complete,o.linked, (o.serial is not null or nullif(trim(o.info->>'product'),'') is not null) as eligible,
+ coalesce(g.regional,'Sem regional') regional, o.info->>'name' client, r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)) i where i->>'field'='contrato') contract_mac,r.received::text received,
  coalesce(r.source#>>'{metadata,DESCRICAO}',o.info->>'product') model,r.source#>>'{metadata,STATUS}' condition,
- coalesce(r.source#>>'{metadata,CIDADE ORIGEM}',o.info->>'city') city,
+ o.info->>'city' city,
  o.number,o.info->>'tech' technician,(o.closed at time zone 'America/Sao_Paulo')::date::text closed,
  case when o.reason is null then r.received-(o.closed at time zone 'America/Sao_Paulo')::date end days,
  case when r.id is null then 'Aguardando confirmação' else 'Recebido em estoque' end logistics,
- case when o.item is null then 'Sem correspondência' when o.serial is null then 'Sem MAC'
+ case when o.serial is null then 'Sem MAC'
  when linked and not complete then 'Parcial' when complete then 'Conciliado'
  when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
  r.source->>'line' as line
- from cad_receipts r full join orders o on o.receipt=r.id left join cad_mac_checks c on c.os=o.number
+ from orders o left join cad_receipts r on o.receipt=r.id and r.serial=o.serial
+ left join regions g on g.city=lower(trim(o.info->>'city')) left join cad_mac_checks c on c.os=o.number
+ left join cad_mac_checks a on a.os='aberta:'||o.number and a.source_id=(o.info->>'oid')||':'||(o.info->>'service')
 )`;
 const issues=`with listing as (select id,batch,source->>'cad' cad,source->>'line' line,source->>'raw' mac,
  source->>'rawDate' received,source->>'error' reason from cad_issues)`;
-const allowed=["mac","cad","city","model","condition","logistics","state","number","batch","from","to","technician"];
+const allowed=["regional","mac","cad","city","model","condition","logistics","state","number","batch","from","to","technician"];
 function filters(query){
  const args=[],conditions=[];
  for(const key of allowed){
   if(!query[key]||query.issues&&!["mac","cad","batch"].includes(key))continue;
   args.push(String(query[key]).trim().slice(0,150));
   const param="$"+args.length;
-  if(key==="from"||key==="to")conditions.push("received"+(key==="from"?">=":"<=")+param);
-  else if(["batch","cad","logistics","state"].includes(key))conditions.push(key+"::text="+param);
+  if(key==="from"||key==="to")conditions.push("closed"+(key==="from"?">=":"<=")+param);
+  else if(key==="mac")conditions.push("position(upper(regexp_replace("+param+",'[:.[:space:]-]','','g')) in mac)>0");
+  else if(["regional","city","technician","batch","cad","logistics","state"].includes(key))conditions.push(key+"::text="+param);
   else conditions.push("position(lower("+param+") in lower("+key+"))>0");
  }
- return {args,sql:(query.issues?issues:source)+"select * from listing "+(conditions.length?"where "+conditions.join(" and "):"")+" order by id desc nulls last,mac,received"};
+ const byOrder=!query.issues&&["orders","stores"].includes(query.scope);
+ if(byOrder)conditions.push(query.scope==="stores"?"channel='LOJA'":"channel is distinct from 'LOJA'");
+ if(!query.issues&&!byOrder&&query.scope!=="summary")conditions.push("eligible");
+ const where=conditions.length?"where "+conditions.join(" and "):"";
+ const sort=query.issues?"id desc":"closed desc,number,item";
+ const base=byOrder?source.replace("listing as (","items as (")+
+  ", listing as (select distinct on (number) *,case when complete then 'Conciliada' when linked then 'Parcial' when not eligible then 'Sem equipamento identificado' else 'Sem confirmação' end as order_state from items "+where+" order by number,item)":query.issues?issues:source;
+ return {args,where,sql:base+"select * from listing "+(byOrder?"":where)+" order by "+sort};
 }
 function escapeCell(value){
  const s=String(value??"").replaceAll('"','""');
@@ -118,19 +133,42 @@ async function list(req,res,next){
 }
 async function summary(req,res,next){
  try{
-  const result=await db.query(`select count(*) total,count(distinct serial) distinct_macs,
-  (select count(receipt) from cad_orders) matched,(select count(*) from cad_orders where receipt is null) pending,
-  (select count(*) from (select number from cad_orders group by number having count(receipt) between 1 and count(*)-1) p) partial,
-  (select jsonb_object_agg(cad,n) from (select cad,count(*) n from cad_receipts group by cad) c) distribution,
-  (select count(*) from cad_issues) issues,
-  (select max(finished) from cad_imports where status in ('Concluído','Com inconsistências')) updated
-  from cad_receipts`);
+  const {args,where}=filters({...req.query,scope:"summary",issues:false,logistics:"",state:""});
+  const result=await db.query(source+`, selected as materialized (
+   select * from listing ${where}
+  ), per_order as (
+   select number, bool_and(complete) complete, bool_or(linked) linked,
+    bool_or(mac is not null) identified from selected where channel is distinct from 'LOJA' group by number
+  )
+  select count(*) filter(where eligible)::int total,count(id)::int matched,
+   count(*) filter(where eligible and id is null)::int pending,
+   count(*) filter(where eligible and mac is null)::int invalid,
+   round(avg(days),1) days,
+   count(distinct number) filter(where channel='LOJA')::int stores,
+   count(distinct number) filter(where not eligible)::int missing,
+   (select count(*)::int from per_order) orders,
+   (select count(*)::int from per_order where complete) complete,
+   (select count(*)::int from per_order where linked and not complete) partial,
+   (select count(*)::int from per_order where not linked) unconfirmed,
+   (select count(*)::int from per_order where not identified) unidentified,
+   (select jsonb_object_agg(cad,n) from (select coalesce(nullif(cad,''),'Sem CAD') cad,count(*) n from selected where id is not null group by 1) counts) distribution,
+   (select array_agg(distinct regional order by regional) from listing) regions,
+   (select array_agg(distinct city order by city) from listing where city is not null) cities,
+   (select array_agg(distinct technician order by technician) from listing where technician is not null) technicians,
+   (select max(finished) from cad_imports where status in ('Concluído','Com inconsistências')) updated
+  from selected`,args);
+  res.set("Cache-Control","private, no-store").json(result.rows[0]);
+ }catch(e){next(e);}
+}
+async function history(req,res,next){
+ try{
   const runs=await db.query("select id,actor,filename,started,finished,status,result from cad_imports order by id desc limit 100");
-  res.set("Cache-Control","private, no-store").json({...result.rows[0],runs:runs.rows});
+  res.set("Cache-Control","private, no-store").json(runs.rows);
  }catch(e){next(e);}
 }
 module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
  router.get("/cad/summary",auth,view,summary);
+ router.get("/cad/history",auth,view,manage,history);
  router.get("/cad",auth,view,(req,res,next)=>req.query.download||req.query.issues?manage(req,res,next):next(),list);
  router.post("/cad",auth,csrf,manage,acceptFile,upload);
 };

@@ -22,26 +22,61 @@ function decisionsFor(runs){
  }
  return result;
 }
-const source=`with closed as (
+const source=`with models as materialized (
+ select distinct on (rec->>'key') rec->>'key' k, rec->'items' items
+ from delivery_models_daily d cross join lateral jsonb_array_elements(d.records) rec
+ where d.day>='2026-01-01' order by rec->>'key',d.day desc
+), devices as materialized (
+ select k,i->>'movement' mid,i->>'product' product,
+ case when i->>'units' ~ '^[1-9][0-9]?$' then (i->>'units')::int else 1 end units
+ from models cross join lateral jsonb_array_elements(items) i where nullif(i->>'product','') is not null
+), counts as materialized (
+ select k,jsonb_agg(jsonb_build_object('product',product,'units',units)) products from devices group by k
+), unique_moves as materialized (
+ select mid,min(k) k,min(product) product from devices group by mid having count(distinct k)=1 and count(distinct product)=1
+), closed as materialized (
  select os_number as number,closed_at as closed, jsonb_build_object('name',raw_snapshot#>>'{rawExcerpt,cliente_nome}',
  'code',raw_snapshot#>>'{rawExcerpt,codigo_cliente}','tech',technician_name,'channel',production_channel,
- 'city',city_name,'product',equipment_value_product_name,'technology',equipment_type) info
+ 'service',raw_snapshot#>>'{rawExcerpt,id_cliente_servico}','oid',os_id::text,'city',city_name,'product',equipment_value_product_name,'technology',equipment_type) info
  from equipment_recovery_snapshots where closed_at<=now() and os_number<>'' and closed_at>='2026-01-01 00:00-03'
-), ids as (
+ union all
+ (select distinct on (hubsoft_number) 'loja:'||hubsoft_number,source_date,
+ jsonb_build_object('name',raw_excerpt->>'cliente_nome','code',raw_excerpt->>'codigo_cliente',
+ 'tech',production_owner_name,'channel','LOJA','city',source_city,'service',raw_excerpt->>'id_cliente_servico')
+ from hubsoft_sync_records where active and profile in ('LOJA','META_AUDIT_STORE')
+ and source_status='RESOLVIDO' and source_type='ENTREGA DE EQUIPAMENTO EM LOJA' and hubsoft_number<>''
+ and source_date between '2026-01-01 00:00-03' and now() order by hubsoft_number,updated_at desc)
+), ids as materialized (
+ select case when d.k like 'loja:%' then d.k else substr(d.k,4) end as number,m.serie as raw
+ from unique_moves d join movimentacoes_estoque m on m.movimento_estoque_id::text=d.mid
+ where nullif(m.os_numero,'') is null and d.mid ~ '^[1-9][0-9]*$'
+ and upper(trim(m.produto_nome))=upper(trim(d.product))
+ union all
  select os_numero as number,serie as raw from movimentacoes_estoque where os_numero<>'' and serie<>''
- union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field'<>'contrato'
+ union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field'<>'contrato' and c.os not like 'aberta:%'
  union all select s.os_number,m.serie from equipment_recovery_movement_allocations a join equipment_recovery_snapshots s on s.id=a.recovery_id
  join movimentacoes_estoque m on m.id=a.movement_id where nullif(m.os_numero,'') is null
  union all select num_os,mac_addr from ordens_servico where mac_addr<>''
  union all select num_os,jsonb_array_elements_text(macs_equipamento) from ordens_servico where jsonb_typeof(macs_equipamento)='array'
  union all select d.service_order_number,i.mac from store_deliveries d join store_delivery_items i on i.delivery_id=d.id where d.confirmed_at is not null
 )
-select number,closed,info,array_remove(array_agg(distinct raw),null) as ids from closed left join ids using(number)
-group by number,closed,info`;
+select c.number,c.closed,c.info,array_remove(array_agg(distinct raw),null) as ids,
+ coalesce(d.products,'[]'::jsonb) products
+ from closed c left join ids on ids.number=c.number
+ left join counts d
+ on d.k=case when c.info->>'channel'='LOJA' then c.number else 'os:'||c.number end
+ group by c.number,c.closed,c.info,d.products`;
 function expand(order){
  const unique=new Set(order.ids.map(mac));
- if(!unique.size)unique.add(null);
- return Array.from(unique,serial=>({item:order.number+":"+(serial||"?"),serial,number:order.number,closed:order.closed,info:order.info}));
+ const serials=[...unique].filter(Boolean);
+ const products=(order.products||[]).flatMap(p=>Array(p.units).fill(p.product));
+ const count=Math.max(1,serials.length+(unique.has(null)?1:0),products.length);
+ return Array.from({length:count},(_,i)=>{
+  const serial=serials[i]||null;
+  const product=products.length&&(!serials.length||new Set(products).size===1)?products[i]:order.info?.product;
+  const info={...order.info,product:product||order.info?.product,expected:products.length};
+  return {item:order.number+":"+(serial||"?"+(i-serials.length||"")),serial,number:order.number,closed:order.closed,info};
+ });
 }
 async function stage(db,table,rows){
  if(!["incoming","pending_orders","decisions"].includes(table))throw new Error("Tabela inválida");
@@ -50,7 +85,11 @@ async function stage(db,table,rows){
  }
 }
 async function refreshOrders(db){
+ // Keep historical joins set-based only for this source query.
+ const {rows:[previous]}=await db.query("show enable_nestloop");
+ await db.query("set local enable_nestloop=off");
  const {rows}=await db.query(source);
+ if(previous.enable_nestloop==="on")await db.query("set local enable_nestloop=on");
  if(!rows.length)throw new Error("Base de ordens indisponível");
  await db.query("create temporary table pending_orders(item text primary key,serial text,number text,closed timestamptz,info jsonb) on commit drop");
  await stage(db,"pending_orders",rows.flatMap(expand));

@@ -460,7 +460,7 @@ async function reconcilePatrimonialEvents(values) {
 
 async function recoveredSummary() {
  if(await require("../cadReceipts/service").active()){
-  const {rows}=await db.query("select count(*)::int total,max(received)::text last from cad_receipts");
+  const {rows}=await db.query("select count(*)::int total,max(r.received)::text last from cad_orders o join cad_receipts r on r.id=o.receipt");
   return {total:rows[0].total,storeTotal:rows[0].total,technicianTotal:0,referenceValue:null,depreciatedValue:null,lastRecoveryAt:rows[0].last,source:"CAD_XLSX"};
  }
 	const result = await db.query(`with eligible_serials as (
@@ -1491,16 +1491,17 @@ async function refreshAnalytics() {
 	return analyticsPromise;
 }
 
+const operationalEvents=`(select e.*,coalesce(o.closed,e.occurred_at) as competence from cad_events e left join cad_orders o on e.source_type='CAD_XLSX' and o.receipt=-e.id where e.source_type is distinct from 'CAD_XLSX' or o.receipt is not null)`;
 async function listMovements(query={}) {
 	const page=Math.max(parseInt(query.page,10)||1,1); const pageSize=Math.min(Math.max(parseInt(query.pageSize,10)||25,10),100);
-	const where=[]; const params=[]; if(query.type){params.push(query.type);where.push(`event.event_type=$${params.length}`);} if(query.start){params.push(query.start);where.push(`event.occurred_at>=$${params.length}::date`);} if(query.end){params.push(query.end);where.push(`event.occurred_at<$${params.length}::date+interval '1 day'`);} const clause=where.length?`where ${where.join(" and ")}`:"";
-	const count=await db.query(`select count(*)::int total from cad_events event ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
+	const where=[]; const params=[]; if(query.type){params.push(query.type);where.push(`event.event_type=$${params.length}`);} if(query.start){params.push(query.start);where.push(`event.competence>=$${params.length}::date::timestamp at time zone 'America/Sao_Paulo'`);} if(query.end){params.push(query.end);where.push(`event.competence<$${params.length}::date::timestamp at time zone 'America/Sao_Paulo' + interval '1 day'`);} const clause=where.length?`where ${where.join(" and ")}`:"";
+	const count=await db.query(`select count(*)::int total from ${operationalEvents} event ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
 	const result=await db.query(`select event.id,event.event_key,event.asset_identity,event.event_type,event.source_type,event.source_id,event.occurred_at,
 		event.reference_value,event.depreciated_value,event.valuation_snapshot,
 		event.payload || jsonb_strip_nulls(jsonb_build_object('clientName',coalesce(nullif(event.payload->>'clientName',''),asset.client_name),
 			'product',coalesce(nullif(event.payload->>'product',''),asset.model_name),'osNumber',coalesce(nullif(event.payload->>'osNumber',''),asset.service_order_id),
 			'technician',nullif(event.payload->>'technician',''))) payload,event.created_by
-		from cad_events event left join patrimonial_assets asset on asset.asset_identity=event.asset_identity
+		from ${operationalEvents} event left join patrimonial_assets asset on asset.asset_identity=event.asset_identity
 		${clause} order by event.occurred_at desc limit $${params.length+1} offset $${params.length+2}`,values);
 	return {items:result.rows,pagination:{page,pageSize,total:number(count.rows[0]?.total),totalPages:Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1)}};
 }
@@ -1616,7 +1617,7 @@ async function historicalSnapshots(query={}) {
 async function patrimonialBalance(query={}) {
 	const start=text(query.start)||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10); const end=text(query.end)||new Date().toISOString().slice(0,10);
 	const [events, delivered, importedMovements] = await Promise.all([
-		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from cad_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]),
+		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from ${operationalEvents} e where (competence at time zone 'America/Sao_Paulo')::date between $1::date and $2::date group by event_type`,[start,end]),
 		db.query(`select count(*)::int technical_deliveries,
 			count(*) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0)::int valued_deliveries,
 			count(*) filter(where equipment_type not in ('FAST','AC','AX') or coalesce(equipment_unit_value,0)<=0)::int without_value,

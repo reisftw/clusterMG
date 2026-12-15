@@ -20,29 +20,83 @@ function extract(order){
  }
  return Array.from(values,([serial,field])=>({serial,field}));
 }
-async function movementMacs(row,client,request){
+async function movementIds(order,request){
+ const id=order.cliente_servico?.id_cliente;
+ if(!id)return [];
+ const base={cliente:{id_cliente:id},tipo_data:"data_movimento",order_by:"data_movimento",order_by_key:"DESC",
+  data_inicio:String(order.data_cadastro||"2026-01-01").slice(0,10)+" 00:00:00",
+  data_fim:new Date().toISOString().slice(0,10)+" 23:59:59",busca_cliente:"nome_razaosocial"};
+ async function list(action,key,date){
+  const entries=[];
+  for(let page=1;page<=100;page++){
+   const payload=await request("/api/v1/estoque/movimento_estoque/"+action,{method:"POST",body:{...base,page,porPagina:100,data_movimento:date}});
+   const p=payload[key];
+   if(!Array.isArray(p?.data))throw new Error("Movimentos indisponíveis");
+   entries.push(...p.data);
+   if(page>=Number(p.last_page||1)&&!(entries.length<Number(p.total)))return entries;
+   if(!p.data.length)break;
+  }
+  throw new Error("Movimentos incompletos");
+ }
+ const ids=[];
+ for(const date of await list("index","movimentos_estoque",null)){
+  if(!date.data_movimento)throw new Error("Data ausente");
+  for(const m of await list("detalhes","movimentos",date.data_movimento)){
+   const mid=String(m.id||m.id_movimento_estoque);
+   if(/^\d+$/.test(mid)&&/^(retirada|retorno_estoque|devolucao_comodato|entrada)$/i.test(m.tipo_prefixo||m.prefixo))ids.push(mid);
+  }
+ }
+ return ids;
+}
+async function movementMacs(row,client,request,order){
  const {rows}=await client.query(`select distinct i->>'movement' mid
  from delivery_models_daily d cross join lateral jsonb_array_elements(d.records) r
  cross join lateral jsonb_array_elements(r->'items') i
  where d.day=$1 and r->>'key'='os:'||$2 and i->>'movement' ~ '^[0-9]+$'`,[row.day,row.os_number]);
  const result=[];
- for(const {mid} of rows){
+ for(const mid of new Set([...rows.map(r=>r.mid),...await movementIds(order,request)])){
   const details=await request("/api/v1/estoque/movimento_estoque/"+mid);
   const m=details.movimento_estoque;
   if(!row.service||String(m.id_ordem_servico)!==String(row.os_id)||String(m.origem?.id_cliente_servico)!==row.service)continue;
   const linked=await client.query("select distinct serie from movimentacoes_estoque where movimento_estoque_id::text=$1 and (coalesce(os_numero,'')='' or os_numero=$2)",[mid,row.os_number]);
   const devices=linked.rows.map(x=>({mac:x.serie})).concat(details.produtos?.lista||[]);
   for(const item of extract({equipamentos:devices}))result.push({...item,field:"movimento",mid});
+  for(const i of (details.produtos?.lista||[]).filter(deviceProduct)){
+   if(!i.id_movimento_estoque_produto)continue;
+   const found=await serials(request,"movimento_estoque/produto",{id_movimento_estoque_produto:i.id_movimento_estoque_produto},i,"movimento");
+   result.push(...found.map(x=>({...x,mid})));
+  }
  }
  return result;
+}
+function deviceProduct(i){
+ return i.controle_patrimonial&&/\b(ONT|ONU|GPON|EPON|XPON|ROTEADOR|ROUTER|CAMERA|SWITCH|MODEM|MESH|UNIFI|ACCESS POINT|REPETIDOR)\b/i.test(i.produto)
+ &&!/(FONTE|CABO|CONECTOR|SUPORTE|ADAPTADOR)\b/i.test(i.produto);
+}
+async function serials(request,path,body,product,field){
+ const {itens}=await request("/api/v1/estoque/"+path+"/patrimonios",{method:"POST",body:{...body,porPagina:100,page:1}});
+ if(!Array.isArray(itens?.data)||itens.data.length<Number(itens.total))throw new Error("Patrimônios incompletos");
+ return extract({equipamentos:itens.data.filter(d=>String(d.id_produto)===String(product.id_produto))})
+  .map(x=>({...x,field,product:product.produto}));
 }
 async function contractMacs(row,request){
  if(!row.service)return [];
  const body={perPage:100,page:1,tipo_vinculo:"produto_cliente_servico",id_vinculo:Number(row.service),busca:null,filtros:null};
  const {produtos:p}=await request("/api/v1/estoque/produto/vinculo/index",{method:"POST",body});
  if(!Array.isArray(p?.data)||p.data.length<Number(p.total))throw new Error("Contrato incompleto");
- const devices=p.data.filter(d=>d.controle_patrimonial&&(!d.id_vinculo||String(d.id_vinculo)===row.service));
- return extract({equipamentos:devices}).map(i=>({...i,field:"contrato"}));
+ const items=[];
+ for(const i of p.data.filter(i=>i.controle_patrimonial)){
+  const direct=extract({equipamentos:[i]});
+  if(direct.length&&String(i.id_vinculo)===row.service){
+   items.push(...direct.map(x=>({...x,field:"contrato"})));
+   continue;
+  }
+  if(!deviceProduct(i)||!i.id_produto)continue;
+  const result=await serials(request,"produto/vinculo",{tipo_vinculo:body.tipo_vinculo,id_vinculo:body.id_vinculo,
+   id_produto:i.id_produto,id_produto_item_status:i.id_produto_item_status,id_local_estoque:i.id_local_estoque},i,"contrato");
+  items.push(...result);
+ }
+ return items;
 }
 async function consult(row,client,request){
  if(!/^\d+$/.test(row.os_id))throw new Error("ID");
@@ -50,9 +104,9 @@ async function consult(row,client,request){
  if(String(o.id_ordem_servico)!==String(row.os_id)||String(o.numero_ordem_servico)!==row.os_number||
   (row.service&&String(o.id_cliente_servico)!==row.service))throw new Error("Vínculo divergente");
  const items=extract(o);
- if(row.missing)items.push(...await movementMacs(row,client,request));
+ if(row.missing)items.push(...await movementMacs(row,client,request,o));
  if(!items.length&&row.missing)return contractMacs(row,request);
- return items;
+ return [...new Map(items.map(i=>[i.serial,i])).values()];
 }
 async function discover(client,request){
  const {rows}=await client.query(`select s.os_number,s.os_id,(s.closed_at at time zone 'America/Sao_Paulo')::date::text as day,
@@ -62,6 +116,16 @@ async function discover(client,request){
  and (c.os is null or c.source_id<>s.os_id::text or c.retry_at<=now())
  order by exists(select from cad_orders o where o.number=s.os_number and o.serial is null) desc,
  c.checked nulls first,s.closed_at desc limit 12`);
+ const open=await client.query(`select a.*,true as missing from (
+ select distinct on (hubsoft_number) hubsoft_number os_number,hubsoft_id::text os_id,raw_excerpt->>'id_cliente_servico' service
+ from hubsoft_sync_records where active and profile in ('MAPA','MATCH') and source_status in ('aguardando_agendamento','pendente')
+ and source_type like any(array['RETIRADA%','CANCELAMENTO%']) and hubsoft_number<>''
+ and raw_excerpt->>'id_cliente_servico' ~ '^[0-9]+$' and hubsoft_id is not null order by hubsoft_number,updated_at desc) a
+ left join cad_mac_checks c on c.os='aberta:'||a.os_number and c.source_id=a.os_id||':'||a.service
+ where c.os is null or c.retry_at<=now() or (c.status='Aberta sem MAC' and c.retry_at is null)
+ order by c.checked nulls last,a.os_number limit 4`);
+ rows.push(...open.rows.map(r=>({...r,open:true})));
+
  let failed=0;
  for(const row of rows){
   let items=[],status="Consultado";
@@ -69,16 +133,17 @@ async function discover(client,request){
    items=await consult(row,client,request);
    if(items[0]?.field==="contrato")status="Só no contrato";
    if(!items.length)status="Sem MAC documentado";
+   if(row.open)status=items.length?"Aberta com MAC":"Aberta sem MAC";
   }catch{
    failed++;
    status="Revisar consulta";
   }
   await client.query(`insert into cad_mac_checks(os,source_id,checked,items,status,retry_at)
    values($1,$2,now(),$3,$4,case when $4='Revisar consulta' then now()+interval '1 hour'
-   when $4 in ('Sem MAC documentado','Só no contrato') then now()+interval '7 days' end)
+   when $4 in ('Sem MAC documentado','Só no contrato','Aberta sem MAC') then now()+interval '7 days' end)
    on conflict(os) do update set source_id=excluded.source_id,checked=now(),status=excluded.status,
    items=case when excluded.status='Revisar consulta' and cad_mac_checks.source_id=excluded.source_id then cad_mac_checks.items else excluded.items end,
-   retry_at=excluded.retry_at`,[row.os_number,row.os_id,JSON.stringify(items),status]);
+   retry_at=excluded.retry_at`,[row.open?"aberta:"+row.os_number:row.os_number,row.open?row.os_id+":"+row.service:row.os_id,JSON.stringify(items),status]);
   if(failed>=2)break;
  }
 }

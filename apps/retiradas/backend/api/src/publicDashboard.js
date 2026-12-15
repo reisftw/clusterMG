@@ -700,7 +700,7 @@ async function buildDashboardResumo() {
 			from service_order_cancellation_records
 			where data_cancelamento = (now() at time zone 'America/Sao_Paulo')::date`),
 		db.query(`with official as (select max(finished) as last from cad_imports where status in ('Concluído','Com inconsistências'))
- select count(*)::int total, (select last from official) updated_at from cad_receipts cross join official where received=(now() at time zone 'America/Sao_Paulo')::date-1 and last is not null
+ select count(*)::int total, (select last from official) updated_at from cad_orders cross join official where receipt is not null and (closed at time zone 'America/Sao_Paulo')::date=(now() at time zone 'America/Sao_Paulo')::date-1 and last is not null
  having exists(select from official where last is not null)
  union all select count(distinct serial)::int as total,
 			(select touched_at from receipt_runs where job='projection') as updated_at
