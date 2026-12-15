@@ -1,4 +1,5 @@
 const db=require("../db");
+const {sources}=require("./deliveryModels");
 
 function category(product){
  const name=product.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
@@ -16,14 +17,19 @@ module.exports=async function models(req,res,next){
   const a=Date.parse(from+"T00:00:00-03:00");
   const b=Date.parse(to+"T00:00:00-03:00")+86400000;
   if(!(a>=Date.parse("2026-01-01T03:00Z") && b>a && b-a<=366*86400000)) return res.status(400).json({error:"Selecione até 366 dias."});
-  const {rows}=await db.query(`with ranked as (
-    select product,technology,state,moved_at,serial,row_number() over(partition by serial order by moved_at desc,note_id desc) as position
-    from receipt_custody where moved_at >= $1 and moved_at < $2
-   ) select product,technology,count(*)::int as movements,count(*) filter(where position=1)::int as units,
-   count(*) filter(where position=1 and state='stock')::int as stock,
-   max(moved_at) as latest from ranked group by product,technology order by units desc,product`,[new Date(a),new Date(b)]);
-  const jobs=(await db.query("select jsonb_object_agg(job,state) jobs from receipt_runs")).rows[0].jobs;
+  const {rows}=await db.query(`with deliveries as (${sources}), matched as (
+    select d.key,d.closed,m.record->'items' items,c.refreshed_at
+    from deliveries d left join delivery_models_daily c on c.day=(d.closed at time zone 'America/Sao_Paulo')::date
+    left join lateral jsonb_array_elements(c.records) m(record) on m.record->>'key'=d.key
+   ), by_model as (
+    select i->>'product' product,i->>'technology' technology,sum((i->>'units')::int)::int units,
+    count(distinct key)::int deliveries,max(closed) latest
+    from matched cross join lateral jsonb_array_elements(items) i group by 1,2
+   ) select count(*)::int as deliveries,count(*) filter(where jsonb_array_length(items)>0)::int identified,
+   count(*) filter(where items is null)::int pending,max(refreshed_at) updated,
+   (select jsonb_agg(by_model order by units desc,product) from by_model) items from matched`,[new Date(a),new Date(b)]);
+  const data=rows[0];
   res.set("Cache-Control","private, no-store");
-  res.json({updatedAt:jobs?.projection?.at,complete:!!jobs?.history?.done,items:rows.map(r=>({...r,category:category(r.product||"")}))});
+  res.json({...data,updatedAt:data.updated,items:(data.items||[]).map(r=>({...r,category:category(r.product||"")}))});
  }catch(error){next(error);}
 };
