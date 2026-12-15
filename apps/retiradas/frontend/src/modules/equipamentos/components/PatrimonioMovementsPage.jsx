@@ -73,14 +73,14 @@ export default function PatrimonioMovementsPage() {
   if (!movements && !error) return <Spinner fullScreen />;
   const p = movements?.pagination || { page: 1, totalPages: 1, total: 0 };
   return (
-    <div className="space-y-5">
+    <div className="eq-space space-y-5">
       <header className="flex flex-wrap justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-blue-600">
             Patrimônio
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Scale className="text-blue-600" /> Movimentações e balanço
+            <Scale className="text-blue-600" /> Movimentações
           </h1>
           <p className="text-sm text-gray-500">
             Razão auditável; alteração de preço não é contabilizada como
@@ -283,3 +283,4 @@ export default function PatrimonioMovementsPage() {
     </div>
   );
 }
+import "./equipment-workspace.css";

@@ -21,7 +21,7 @@ function Clients({type,region,from,to,close}){
    .catch(()=>{if(active)setData({error:true,page});});
   return ()=>{active=false;};
  },[type,region,from,to,page]);
- return <ModalShell title={type+" · "+(region||"Todas as regionais")} onClose={close} size="2xl">
+ return <ModalShell contentClassName="eq-dialog" bodyClassName="eq-body" headerClassName="eq-dialog-head" title={type+" · "+(region||"Todas as regionais")} onClose={close} size="2xl">
  {data?.page!==page?<p>Consultando entregas...</p>:data.error?<p>Erro ao consultar clientes.</p>:<>
  <div className="max-h-[60vh] overflow-auto divide-y">{data.rows.map(r=><div className="py-3 break-words text-sm" key={r.key+":"+r.ordinality}>
  <strong>({r.code||"Sem código"}) {r.name||"Nome não informado"}</strong>
@@ -70,7 +70,7 @@ export default function ReturnedModels(){
  const pages=Math.max(1,Math.ceil(list.length/15));
  const current=Math.min(page,pages);
  function reset(){choose("");search("");go(1);}
- return <main className="space-y-5 text-slate-900">
+ return <main className="eq-space eq-models space-y-5">
  <header className="flex flex-wrap items-center justify-between gap-3">
  <div><div className="flex items-center gap-2 text-xs font-bold uppercase text-blue-600"><Boxes size={18}/>Equipamentos · HubSoft</div>
  <h1 className="mt-1 text-2xl font-bold">Modelos retirados</h1>
@@ -99,3 +99,4 @@ export default function ReturnedModels(){
  </section></>}
  </main>;
 }
+import "./equipment-workspace.css";

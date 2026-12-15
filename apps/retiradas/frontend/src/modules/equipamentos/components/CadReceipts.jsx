@@ -75,23 +75,23 @@ export default function CadReceipts(){
   finally{setBusy(false);}
  }
  const headings=Object.keys(columns).filter(k=>!issues||["cad","line","mac","received","reason","batch"].includes(k));
- return <main className="mx-auto max-w-screen-2xl min-w-0 space-y-4 p-3 text-slate-900 md:p-6">
+ return <main className="eq-space eq-cad space-y-4">
  <header className="flex flex-wrap items-center justify-between gap-4">
  <div><div className="flex items-center gap-2 text-sm font-bold text-blue-700"><Warehouse size={18}/>Logística · CADs</div>
- <h1 className="text-2xl font-bold">Recebimentos em Estoque</h1><p className="text-sm text-slate-600">Planilha oficial · Última atualização: {stamp(summary.updated)}</p></div>
+ <h1 className="text-2xl font-bold">Equipamentos recebidos</h1><p className="text-sm text-slate-600">Planilha oficial · Última atualização: {stamp(summary.updated)}</p></div>
  <div className="flex flex-wrap gap-2"><button type="button" className={btn} title="Atualizar" onClick={refresh}><RefreshCw size={16}/></button>
  {manage&&<label className={btn+" cursor-pointer bg-blue-700 text-white"} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void send(e.dataTransfer.files[0]);}}>
  <UploadCloud size={18}/>{busy?"Enviando "+progress+"%":uploadLabel}
  <input className="sr-only" type="file" accept=".xlsx" disabled={busy||running} onChange={e=>{void send(e.target.files[0]);e.target.value="";}}/></label>}</div></header>
  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
- <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+ <section className="eq-stats grid grid-cols-2 gap-3 md:grid-cols-4">
  {Object.entries({"Recebimentos":summary.total,"MACs distintos":summary.distinct_macs,"Itens conciliados":summary.matched,"Entradas sem O.S.":summary.total-summary.matched,"Itens aguardando confirmação":summary.pending,"O.S. parciais":summary.partial,"Inconsistências":summary.issues,"Novos na última carga":summary.runs?.find(r=>r.finished&&r.result.added!=null)?.result.added}).map(([label,n])=><div key={label} className="rounded-lg border bg-white p-4 shadow-sm"><p className="text-sm text-slate-600">{label}</p><strong className="text-2xl text-blue-800">{summary.total==null?"…":fmt(n)}</strong></div>)}
  </section>
  <div className="flex flex-wrap gap-2">{Object.entries(summary.distribution||{}).map(([cad,n])=><button type="button" className={btn+" bg-white"} key={cad} onClick={()=>open("Recebimentos",{cad})}>{cad} · {fmt(n)}</button>)}</div>
  <nav className="flex flex-wrap gap-2">{["Recebimentos","Importações",...(manage?["Inconsistências"]:[])].map(t=><button type="button" key={t} className={btn+(t===tab?" bg-blue-100 text-blue-800":" bg-white")} onClick={()=>open(t)}>{t}</button>)}
  {manage&&!history&&<a className={btn+" ml-auto bg-white"} href={"/api"+base+"?"+query+"&download=1"}><Download size={16}/>CSV</a>}</nav>
  {history?<History runs={summary.runs||[]} select={batch=>open("Recebimentos",{batch})}/>:<>
- <section className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
+ <section className="eq-fields grid gap-2">
  {(issues?["mac","batch"]:["mac","number","city","technician","model","condition","batch","from","to"]).map(k=><label key={k} className="grid gap-1 text-xs">{columns[k]||(k==="from"?"Entrada desde":"Entrada até")}<input className={field} type={["from","to"].includes(k)?"date":"search"} value={filters[k]||""} onChange={e=>change(k,e.target.value)}/></label>)}
  {Object.entries({cad:Object.keys(summary.distribution||{}),...(!issues?{logistics:["Recebido em estoque","Aguardando confirmação"],state:["Conciliado","Parcial","Sem correspondência","Revisão","Pendente","Sem MAC"]}:{})}).map(([k,opts])=><label key={k} className="grid gap-1 text-xs">{columns[k]}<select className={field} value={filters[k]||""} onChange={e=>change(k,e.target.value)}><option value="">Todos</option>{opts.map(v=><option key={v}>{v}</option>)}</select></label>)}
  <button type="button" className={btn+" self-end bg-white"} onClick={()=>open(tab)}>Limpar filtros</button></section>
@@ -103,3 +103,4 @@ export default function CadReceipts(){
  <button type="button" className={btn} disabled={!result||page*30>=result.total} onClick={()=>setPage(page+1)}>Próxima</button></footer></>}
  </main>;
 }
+import "./equipment-workspace.css";

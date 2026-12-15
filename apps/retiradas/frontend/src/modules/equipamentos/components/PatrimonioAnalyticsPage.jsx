@@ -120,14 +120,14 @@ export default function PatrimonioAnalyticsPage() {
   if (!data && !error) return <Spinner fullScreen />;
   const s = data?.summary || {};
   return (
-    <div className="space-y-5">
+    <div className="eq-space space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-blue-600">
             Patrimônio
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Calculator className="text-blue-600" /> Visão geral
+            <Calculator className="text-blue-600" /> Visão patrimonial
           </h1>
           <p className="text-sm text-gray-500">
             Carteira, avaliação, recuperação e qualidade dos dados em uma única
@@ -309,3 +309,4 @@ export default function PatrimonioAnalyticsPage() {
     </div>
   );
 }
+import "./equipment-workspace.css";

@@ -98,7 +98,7 @@ const NAV_ITEMS = [
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
-		label: "Movimentações patrimoniais",
+		label: "Movimentações",
 		path: ROUTES.PATRIMONIO_MOVIMENTACOES,
 		icon: History,
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
@@ -122,13 +122,13 @@ const NAV_ITEMS = [
 		permission: ["patrimonio.audit.view", "patrimonio.manage", "estoque.equipamentos.manage"],
 	},
 	{
-		label: "Relatórios patrimoniais",
+		label: "Relatórios",
 		path: ROUTES.PATRIMONIO_RELATORIOS,
 		icon: FileText,
 		permission: ["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"],
 	},
 	{
-		label: "Recebimentos em Estoque",
+		label: "Equipamentos recebidos",
 		path: ROUTES.RECEBIMENTOS_CAD,
 		icon: PackageCheck,
 		permission: ["estoque.equipamentos.view", "estoque.equipamentos.manage"],
@@ -1140,7 +1140,7 @@ const sortByPathOrder = (items, order) =>
 	});
 
 const isMenuPathActive = (pathname, item) =>
-	item.path === ROUTES.DASHBOARD
+	item.path === ROUTES.DASHBOARD || item.path === ROUTES.PATRIMONIO_VISAO_GERAL
 		? pathname === item.path
 		: pathname === item.path || pathname.startsWith(`${item.path}/`);
 
@@ -1313,6 +1313,7 @@ function AdminNestedSection({
 							<NavLink
 								key={item.path}
 								to={item.path}
+								end={item.path === ROUTES.PATRIMONIO_VISAO_GERAL}
 								onClick={onNavigate}
 								className={submenuClass}
 							>
@@ -1518,9 +1519,13 @@ function LogisticaGroupItems({
 	const estoqueItems = group.items.filter((item) =>
 		LOGISTICA_ESTOQUE_PATHS.includes(item.path),
 	);
-	const equipamentosItems = group.items.filter((item) =>
-		LOGISTICA_EQUIPAMENTOS_PATHS.includes(item.path),
-	);
+	const equipamentosItems = [
+		ROUTES.PATRIMONIO_VISAO_GERAL,
+		ROUTES.PATRIMONIO_MOVIMENTACOES,
+		ROUTES.PATRIMONIO_RELATORIOS,
+		ROUTES.RECEBIMENTOS_CAD,
+		ROUTES.PATRIMONIO_MODELOS,
+	].map((path) => group.items.find((item) => item.path === path)).filter(Boolean);
 	const nestedPaths = new Set([
 		...LOGISTICA_EQUIPAMENTOS_PATHS,
 		...LOGISTICA_ESTOQUE_PATHS,
