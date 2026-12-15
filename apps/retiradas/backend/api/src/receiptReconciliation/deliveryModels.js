@@ -4,11 +4,11 @@ const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:zone});
 
 const sources=`select 'os:'||os_number as key, closed_at as closed,
  raw_snapshot#>>'{rawExcerpt,id_cliente}' as client,raw_snapshot#>>'{rawExcerpt,codigo_cliente}' as code,
- raw_snapshot#>>'{rawExcerpt,cliente_nome}' as name,city_name as city
+ raw_snapshot#>>'{rawExcerpt,cliente_nome}' as name,city_name as city,raw_snapshot#>>'{rawExcerpt,id_cliente_servico}' as service
  from equipment_recovery_snapshots where closed_at >= $1 and closed_at < $2 and os_number<>''
  union all
  (select distinct on(hubsoft_number) 'loja:'||hubsoft_number,source_date,
- raw_excerpt->>'id_cliente',raw_excerpt->>'codigo_cliente',raw_excerpt->>'cliente_nome',source_city
+ raw_excerpt->>'id_cliente',raw_excerpt->>'codigo_cliente',raw_excerpt->>'cliente_nome',source_city,raw_excerpt->>'id_cliente_servico'
  from hubsoft_sync_records where active and profile in ('LOJA','META_AUDIT_STORE')
  and source_status='RESOLVIDO' and source_type='ENTREGA DE EQUIPAMENTO EM LOJA'
  and hubsoft_number<>'' and source_date >= $1 and source_date < $2
@@ -69,8 +69,9 @@ async function sync(day){
   if(page>=Number(m.last_page))break;
  }
  const records=associate(rows,entries);
- await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,3)
- on conflict(day) do update set records=excluded.records,parser_version=3,refreshed_at=now()`,[day,JSON.stringify(records)]);
+ await require("./contractModels").inspectContracts(rows,records,db,requestHubsoft,products);
+ await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,4)
+ on conflict(day) do update set records=excluded.records,parser_version=4,refreshed_at=now()`,[day,JSON.stringify(records)]);
 }
 
 async function run(){
@@ -82,7 +83,9 @@ async function run(){
    const {rows}=await client.query(`with days as (select (now() at time zone 'America/Sao_Paulo')::date as today)
     select to_char(today-i,'YYYY-MM-DD') as day from days cross join lateral generate_series(0,today-date '2026-01-01') i
     left join delivery_models_daily d on d.day=today-i
-    where d.day is null or d.parser_version<3 or (i<=1 and d.refreshed_at<now()-interval '30 minutes')
+    where (i<=1 or today-i>=date '2026-12-01')
+    and (d.day is null or d.parser_version<4 or
+     (d.records @> '[{"retry":true}]'::jsonb and d.refreshed_at<now()-interval '30 minutes') or (i<=1 and d.refreshed_at<now()-interval '30 minutes'))
     order by i limit 1`);
    if(rows.length)await sync(rows[0].day);
   }finally{await client.query("select pg_advisory_unlock(12640146)");}
