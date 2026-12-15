@@ -54,6 +54,9 @@ const source=`with models as materialized (
  union all
  select os_numero as number,serie as raw from movimentacoes_estoque where os_numero<>'' and serie<>''
  union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field'<>'contrato' and c.os not like 'aberta:%'
+ union all select s.os_number,i->>'serial' from equipment_recovery_snapshots s
+ join cad_mac_checks c on c.os='aberta:'||s.os_number and c.source_id=s.os_id::text||':'||(s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}')
+ cross join lateral jsonb_array_elements(c.items) i where i->>'field'='movimento'
  union all select s.os_number,m.serie from equipment_recovery_movement_allocations a join equipment_recovery_snapshots s on s.id=a.recovery_id
  join movimentacoes_estoque m on m.id=a.movement_id where nullif(m.os_numero,'') is null
  union all select num_os,mac_addr from ordens_servico where mac_addr<>''

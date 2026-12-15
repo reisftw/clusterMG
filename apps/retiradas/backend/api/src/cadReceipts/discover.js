@@ -113,7 +113,7 @@ async function discover(client,request){
  exists(select from cad_orders x where x.number=s.os_number and x.serial is null) missing,s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}' service
  from equipment_recovery_snapshots s left join cad_mac_checks c on c.os=s.os_number
  where s.os_id is not null and s.closed_at between '2026-01-01 00:00-03' and now()
- and (c.os is null or c.source_id<>s.os_id::text or c.retry_at<=now())
+ and (c.os is null or c.source_id<>s.os_id::text or c.retry_at<=now() or c.status='Sem MAC documentado')
  order by exists(select from cad_orders o where o.number=s.os_number and o.serial is null) desc,
  c.checked nulls first,s.closed_at desc limit 12`);
  const open=await client.query(`select a.*,true as missing from (
@@ -132,7 +132,7 @@ async function discover(client,request){
   try{
    items=await consult(row,client,request);
    if(items[0]?.field==="contrato")status="Só no contrato";
-   if(!items.length)status="Sem MAC documentado";
+   if(!items.length)status="Sem MAC após movimentos";
    if(row.open)status=items.length?"Aberta com MAC":"Aberta sem MAC";
   }catch{
    failed++;
@@ -140,7 +140,7 @@ async function discover(client,request){
   }
   await client.query(`insert into cad_mac_checks(os,source_id,checked,items,status,retry_at)
    values($1,$2,now(),$3,$4,case when $4='Revisar consulta' then now()+interval '1 hour'
-   when $4 in ('Sem MAC documentado','Só no contrato','Aberta sem MAC') then now()+interval '7 days' end)
+   when $4 in ('Sem MAC após movimentos','Só no contrato','Aberta sem MAC') then now()+interval '7 days' end)
    on conflict(os) do update set source_id=excluded.source_id,checked=now(),status=excluded.status,
    items=case when excluded.status='Revisar consulta' and cad_mac_checks.source_id=excluded.source_id then cad_mac_checks.items else excluded.items end,
    retry_at=excluded.retry_at`,[row.open?"aberta:"+row.os_number:row.os_number,row.open?row.os_id+":"+row.service:row.os_id,JSON.stringify(items),status]);
