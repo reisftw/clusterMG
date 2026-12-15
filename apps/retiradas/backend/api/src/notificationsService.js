@@ -346,12 +346,12 @@ async function listRawNotificationsByIds(ids = []) {
 	return result.rows;
 }
 
-async function listRawNotificationsForMarkAll() {
+async function listRawNotificationsForMarkAll(key) {
 	const result = await db.query(
 		`select document_id, path, data, updated_at, imported_at
 		   from app_documents
-		  where collection_path = $1`,
-		[COLLECTION],
+		  where collection_path = $1 and nullif(data->'readBy'->>($2::text),'') is null`,
+		[COLLECTION,key],
 	);
 	return result.rows;
 }
@@ -426,7 +426,7 @@ async function markNotificationsRead({ user, ids = [], all = false } = {}) {
 		.map((id) => String(id || "").trim())
 		.filter(Boolean);
 	if (all) {
-		const visibleRows = await listRawNotificationsForMarkAll();
+		const visibleRows = await listRawNotificationsForMarkAll(key);
 		readIds = filterMappedNotifications(visibleRows, { user }).map((item) => item.id);
 	} else if (readIds.length) {
 		const requestedRows = await listRawNotificationsByIds(readIds);
@@ -434,13 +434,23 @@ async function markNotificationsRead({ user, ids = [], all = false } = {}) {
 	}
 	if (!readIds.length) return { ok: true, updated: 0 };
 	const result = await db.query(
-		`update app_documents
-          set data = jsonb_set(coalesce(data, '{}'::jsonb), $3::text[], to_jsonb($4::text), true),
-              updated_at = now()
-        where collection_path = $1
-          and document_id = any($2::text[])`,
+		`with targets as materialized (
+           select path from app_documents
+            where collection_path = $1 and document_id = any($2::text[])
+              and nullif(data#>>$3::text[], '') is null
+            order by path for update
+         )
+         update app_documents d
+            set data=jsonb_set(coalesce(d.data,'{}'::jsonb),'{readBy}',
+                  (case when jsonb_typeof(d.data->'readBy')='object' then d.data->'readBy' else '{}'::jsonb end)
+                  || jsonb_build_object(($3::text[])[2],$4::text),true),
+                updated_at=now()
+           from targets t where t.path=d.path and nullif(d.data#>>$3::text[], '') is null
+           returning d.document_id`,
 		[COLLECTION, readIds, ["readBy", key], readAt],
 	);
+	if(!result.rowCount)return {ok:true,updated:0};
+	readIds=result.rows.map(row=>row.document_id);
 
 	clearCountersCache();
 	broadcastRealtime("notifications", { action: "read", userId: key });

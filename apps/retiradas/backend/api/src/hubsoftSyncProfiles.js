@@ -401,7 +401,7 @@ async function fetchWithTimeout(url, options = {}) {
 	try {
 		return await fetch(url, {
 			...options,
-			signal: controller.signal,
+			signal: options.signal ? AbortSignal.any([options.signal,controller.signal]) : controller.signal,
 		});
 	} catch (error) {
 		if (error?.name === "AbortError") {
@@ -690,7 +690,7 @@ async function refreshAutomationSession(failedSession) {
 async function hubsoftRequest(
 	session,
 	path,
-	{ method = "GET", body, retryAuthentication = true, retryTransient = method === "GET" } = {},
+	{ method = "GET", body, retryAuthentication = true, retryTransient = method === "GET", signal } = {},
 ) {
 	if (!session?.token) {
 		const error = new Error("Sessao HubSoft indisponivel.");
@@ -701,6 +701,7 @@ async function hubsoftRequest(
 	const url = /^https?:\/\//i.test(path) ? path : `${session.baseUrl}${path}`;
 	const response = await fetchHubsoft(url, {
 		method,
+		signal,
 		headers: {
 			Accept: "application/json",
 			Authorization: `${session.tokenType || "Bearer"} ${session.token}`,
@@ -721,6 +722,7 @@ async function hubsoftRequest(
 			body,
 			retryAuthentication: false,
 			retryTransient,
+			signal,
 		});
 	}
 	if (!response.ok) {

@@ -596,6 +596,20 @@ function simplifyNote(item = {}, mac) {
 	};
 }
 
+const equipmentRead=require("./providerRead").readGuard("playground");
+
+function lookup(path, body){
+	// /nota/consulta/serie is a read-only search despite the provider's POST verb.
+	const options=body ? {method:"POST",body:JSON.stringify(body)} : {};
+	return equipmentRead(async()=>{
+		const data=await requestSempre(path,{...options,timeoutMs:6500});
+		if(!Array.isArray(body?data:data?.data)){
+			throw Object.assign(new Error("Resposta inválida do Playground."),{statusCode:502});
+		}
+		return data;
+	},path+":"+ (options.body||""));
+}
+
 async function consultEquipment(macRaw) {
 	const mac = normalizeMac(macRaw);
 	if (!isValidEquipmentMac(mac)) {
@@ -607,13 +621,7 @@ async function consultEquipment(macRaw) {
 	}
 
 	const config = await getSempreConfig();
-	const data = await requestSempre("/nota/consulta/serie", {
-		method: "POST",
-		body: JSON.stringify({
-			series: [mac],
-			sistema_id: config.sistemaId,
-		}),
-	});
+	const data = await lookup("/nota/consulta/serie",{series:[mac],sistema_id:config.sistemaId});
 	const equipment = Array.isArray(data)
 		? data.map(simplifyEquipmentResult)
 		: [];
@@ -626,7 +634,7 @@ async function consultEquipment(macRaw) {
 			limit: "1",
 		});
 		params.append("filter.senior_id", `$eq:${primary.estoqueLocalId}`);
-		const stockData = await requestSempre(
+		const stockData = await lookup(
 			`/estoque_local?${params.toString()}`,
 		);
 		stockLocal =
@@ -661,7 +669,7 @@ async function consultHistory(macRaw, { limit = 20, page = 1 } = {}) {
 	});
 	params.append("filter.itens.serie", `$eq:${mac}`);
 
-	const data = await requestSempre(`/nota?${params.toString()}`);
+	const data = await lookup(`/nota?${params.toString()}`);
 	const notes = Array.isArray(data?.data)
 		? data.data.map((item) => simplifyNote(item, mac))
 		: [];
