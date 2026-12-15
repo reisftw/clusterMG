@@ -8,6 +8,12 @@ test("soma quatro aparelhos, sem insumo ou página repetida",()=>{
  const [r]=associate([order],[row,row,{...row,id:8,tipo_prefixo:"transferencia"}]);
  assert.deepEqual(r.items.map(i=>i.units),[1,2,1]);
 });
+test("retirada direta do cliente em loja ignora metragem e conserva os roteadores",()=>{
+ const delivery={...order,key:"loja:123"};
+ const direct={...row,tipo_prefixo:"retorno_estoque",produtos_tooltip:"CABO DROP (QTD: 60 MT), ROTEADOR AX (QTD: 2 UN)"};
+ const [result]=associate([delivery],[direct,{...direct,id:8,origem:{}}]);
+ assert.deepEqual(result.items,[{product:"ROTEADOR AX",units:2,technology:"AX"}]);
+});
 test("sem entrega ou com duas candidatas não atribui equipamento",()=>{
  assert.deepEqual(associate([], [row]),[]);
  assert.equal(associate([order,{...order,key:"os:2"}],[row])[0].items.length,0);

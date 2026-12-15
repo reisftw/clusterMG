@@ -17,9 +17,10 @@ function products(row){
  const value=String(row.produtos_tooltip||row.produtos_tag||"").replaceAll("<b>","").replaceAll("</b>","");
  const items=[];
  let start=0;
- for(const match of value.matchAll(/\(QTD:\s*(\d+)\s*UN\)/gi)){
+ for(const match of value.matchAll(/\(QTD:\s*([\d.,]+)\s*([A-Z]+)\)/gi)){
   const product=value.slice(start,match.index).trim().replace(/^,\s*/,"");
   start=match.index+match[0].length;
+  if(match[2].toUpperCase()!=="UN" || !Number.isSafeInteger(Number(match[1])) || Number(match[1])<1)continue;
   const name=product.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
   if(!/\b(ONT|ONU|GPON|EPON|XPON|ROTEADOR|ROUTER|CAMERAS?|WEBCAM|SWITCH|MODEM|MESH|UNIFI|ACCESS POINT|REPETIDOR)\b/.test(name))continue;
   if(/^(FONTE|CABO|CONECTOR|CORDAO|SUPORTE|PTO|ADAPTADOR)\b/.test(name))continue;
@@ -33,7 +34,7 @@ function associate(deliveries,rows){
  const seen=new Set();
  for(const row of rows){
   const client=row.origem?.models?.cliente;
-  if(row.tipo_prefixo!=="retirada" || !client?.id_cliente || !row.id || seen.has(row.id))continue;
+  if(!["retirada","retorno_estoque"].includes(row.tipo_prefixo) || !client?.id_cliente || !row.id || seen.has(row.id))continue;
   const candidates=deliveries.filter(d=>d.client===String(client.id_cliente) && d.code===String(client.codigo_cliente));
   if(!candidates.length)continue;
   const at=Date.parse(dayOf(candidates[0].closed)+"T"+row.hora_movimento+"-03:00");
@@ -63,8 +64,8 @@ async function sync(day){
   if(page>=Number(m.last_page))break;
  }
  const records=associate(rows,entries);
- await db.query(`insert into delivery_models_daily(day,records) values($1,$2::jsonb)
- on conflict(day) do update set records=excluded.records,refreshed_at=now()`,[day,JSON.stringify(records)]);
+ await db.query(`insert into delivery_models_daily(day,records,parser_version) values($1,$2::jsonb,2)
+ on conflict(day) do update set records=excluded.records,parser_version=2,refreshed_at=now()`,[day,JSON.stringify(records)]);
 }
 
 async function run(){
@@ -76,7 +77,7 @@ async function run(){
    const {rows}=await client.query(`with days as (select (now() at time zone 'America/Sao_Paulo')::date as today)
     select to_char(today-i,'YYYY-MM-DD') as day from days cross join lateral generate_series(0,today-date '2026-01-01') i
     left join delivery_models_daily d on d.day=today-i
-    where d.day is null or (i<=1 and d.refreshed_at<now()-interval '30 minutes')
+    where d.day is null or d.parser_version<2 or (i<=1 and d.refreshed_at<now()-interval '30 minutes')
     order by i limit 1`);
    if(rows.length)await sync(rows[0].day);
   }finally{await client.query("select pg_advisory_unlock(12640146)");}
