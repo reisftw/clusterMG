@@ -52,14 +52,14 @@ export default function PatrimonioReportsPage() {
   }, [load]);
   if (!balance && loading) return <Spinner fullScreen />;
   return (
-    <div className="space-y-5">
+    <div className="eq-space space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-blue-600">
             Patrimônio
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <FileText className="text-blue-600" /> Relatórios patrimoniais
+            <FileText className="text-blue-600" /> Relatórios
           </h1>
           <p className="text-sm text-gray-500">
             Exportações completas, balanço do período e evolução diária
@@ -194,3 +194,4 @@ export default function PatrimonioReportsPage() {
     </div>
   );
 }
+import "./equipment-workspace.css";
