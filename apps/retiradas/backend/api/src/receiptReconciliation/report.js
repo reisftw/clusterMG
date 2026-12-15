@@ -77,6 +77,8 @@ module.exports=async function report(req,res,next){
   if(official){
    const latest=await db.query("select max(finished) as updated from cad_imports where status in ('Concluído','Com inconsistências')");
    result.rows[0].official=true;
+   result.rows[0].arrivals=(await db.query(`select count(*) total,count(distinct r.serial) macs,count(*) filter(where o.item is null) unlinked
+   from cad_receipts r left join cad_orders o on o.receipt=r.id where r.received between $1 and $2`,[from,to])).rows[0];
    result.rows[0].jobs={history:{done:true},projection:{at:latest.rows[0].updated}};
   }else if(!search.trim() && !channel && !tech && !state){
    result.rows[0].playground=(await db.query(playground,[new Date(start),new Date(end)])).rows[0];

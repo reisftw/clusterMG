@@ -29,6 +29,7 @@ export default function CadReceipts(){
  const [result,setResult]=useState(null);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
+ const [progress,setProgress]=useState(0);
  const [tick,setTick]=useState(0);
  const refresh=()=>setTick(t=>t+1);
  const latest=summary.runs?.[0];
@@ -54,11 +55,22 @@ export default function CadReceipts(){
  function open(name,filter={}){setTab(name);setFilters(filter);setPage(1);setError("");}
  async function send(file){
   if(!file||running||busy)return;
-  if(!/\.xlsx$/i.test(file.name)||file.size>52428800){setError("Selecione um XLSX de até 50 MB.");return;}
+  if(!file.size||!/\.xlsx$/i.test(file.name)||file.size>52428800){setError("Selecione um XLSX de até 50 MB.");return;}
   setBusy(true);setError("");
-  const body=new FormData();
-  body.append("file",file);
-  try{await requestVpsApi(base,{method:"POST",body});open("Importações");refresh();}
+  setProgress(0);
+  try{
+   const step=4*1024*1024;
+   let upload="";
+   for(let offset=0;offset<file.size;offset+=step){
+    const body=new FormData();
+    body.append("file",file.slice(offset,offset+step),file.name);
+    const params=new URLSearchParams({offset,total:file.size,upload});
+    const response=await requestVpsApi(base+"?"+params,{method:"POST",body});
+    upload=response.upload||"";
+    setProgress(Math.min(100,Math.round((offset+step)*100/file.size)));
+   }
+   open("Importações");refresh();
+  }
   catch(e){setError(e.message);}
   finally{setBusy(false);}
  }
@@ -69,7 +81,7 @@ export default function CadReceipts(){
  <h1 className="text-2xl font-bold">Recebimentos em Estoque</h1><p className="text-sm text-slate-600">Planilha oficial · Última atualização: {stamp(summary.updated)}</p></div>
  <div className="flex flex-wrap gap-2"><button type="button" className={btn} title="Atualizar" onClick={refresh}><RefreshCw size={16}/></button>
  {manage&&<label className={btn+" cursor-pointer bg-blue-700 text-white"} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void send(e.dataTransfer.files[0]);}}>
- <UploadCloud size={18}/>{busy?"Enviando…":uploadLabel}
+ <UploadCloud size={18}/>{busy?"Enviando "+progress+"%":uploadLabel}
  <input className="sr-only" type="file" accept=".xlsx" disabled={busy||running} onChange={e=>{void send(e.target.files[0]);e.target.value="";}}/></label>}</div></header>
  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
  <section className="grid grid-cols-2 gap-3 md:grid-cols-4">

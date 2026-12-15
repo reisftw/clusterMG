@@ -2,8 +2,58 @@ const db=require("../db");
 const multer=require("multer");
 const {upload}=require("./service");
 const {tmpdir}=require("node:os");
-const receive=multer({dest:tmpdir(),limits:{fileSize:50*1024*1024,files:1,fields:0,parts:2},
+const {join}=require("node:path");
+const {mkdtemp,rm,appendFile}=require("node:fs/promises");
+const {randomUUID}=require("node:crypto");
+const parts=new Map();
+const receive=multer({storage:multer.memoryStorage(),limits:{fileSize:4*1024*1024+1,files:1,fields:0,parts:2},
  fileFilter:(_,file,cb)=>cb(null,/\.xlsx$/i.test(file.originalname))}).single("file");
+function discard(part){
+ parts.delete(part.id);
+ clearTimeout(part.timer);
+ return rm(part.directory,{recursive:true,force:true}).catch(()=>{});
+}
+async function nextFile(actor,req){
+ if(!actor||parts.size>=3||!Number.isInteger(Number(req.query.total)))return null;
+ const total=Number(req.query.total);
+ if(total<=0||total>50*1024*1024)return null;
+ const directory=await mkdtemp(join(tmpdir(),"revo-cad-"));
+ const part={actor,directory,total,id:randomUUID(),size:0,name:req.file.originalname};
+ part.timer=setTimeout(()=>void discard(part),300000);
+ part.timer.unref();
+ parts.set(part.id,part);
+ return part;
+}
+async function assemble(req,res,next){
+ const actor=req.user?.id||req.user?.email;
+ const part=req.query.upload?parts.get(req.query.upload):await nextFile(actor,req);
+ if(!part||part.actor!==actor||part.busy||part.size!==Number(req.query.offset)||part.name!==req.file.originalname){
+  return res.status(409).json({error:"Envio interrompido ou fora de ordem. Selecione o arquivo novamente."});
+ }
+ part.busy=true;
+ const data=req.file.buffer;
+ if(data.length!==Math.min(4*1024*1024,part.total-part.size)){
+  await discard(part);
+  return res.status(400).json({error:"Tamanho da parte inválido."});
+ }
+ const path=join(part.directory,"base.xlsx");
+ try{
+  await appendFile(path,data,{mode:0o600});
+  part.size+=data.length;
+ }catch(error){await discard(part);throw error;}
+ finally{part.busy=false;}
+ if(part.size<part.total)return res.status(202).json({upload:part.id});
+ parts.delete(part.id);
+ clearTimeout(part.timer);
+ req.file.path=path;
+ next();
+}
+function acceptFile(req,res,next){
+ receive(req,res,error=>{
+  if(error||!req.file)return res.status(400).json({error:"Parte XLSX inválida."});
+  assemble(req,res,next).catch(next);
+ });
+}
 const source=`with orders as (
  select *,bool_and(receipt is not null) over(partition by number) as complete,
  bool_or(receipt is not null) over(partition by number) as linked from cad_orders
@@ -82,5 +132,5 @@ async function summary(req,res,next){
 module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
  router.get("/cad/summary",auth,view,summary);
  router.get("/cad",auth,view,(req,res,next)=>req.query.download||req.query.issues?manage(req,res,next):next(),list);
- router.post("/cad",auth,csrf,manage,(req,res,next)=>receive(req,res,error=>error?res.status(400).json({error:"Envie um XLSX de até 50 MB."}):next()),upload);
+ router.post("/cad",auth,csrf,manage,acceptFile,upload);
 };

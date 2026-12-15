@@ -8,8 +8,9 @@ function extract(order){
   }
  }
  const description=String(order.descricao_fechamento||"");
- const pattern=/\b(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}\b|\b[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}\b|\b[a-f0-9]{12}\b/gi;
- for(const match of description.matchAll(pattern)){
+ const patterns=[/\b(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}\b/gi,/\b[a-f0-9]{4}\.[a-f0-9]{4}\.[a-f0-9]{4}\b/gi,/\b[a-f0-9]{12}\b/gi];
+ const matches=patterns.flatMap(pattern=>Array.from(description.matchAll(pattern)));
+ for(const match of matches){
   const serial=mac(match[0]);
   const before=description.slice(Math.max(0,match.index-40),match.index);
   if(!serial||values.has(serial)||/\b(?:novo|instalad[oa]|troca|não retirado)\b/i.test(before))continue;

@@ -6,7 +6,7 @@ create table if not exists cad_imports(
 );
 create index if not exists cad_digest on cad_imports(digest,status);
 create table if not exists cad_receipts(
- id bigserial primary key, batch bigint not null references cad_imports, cad text not null,
+ id bigserial primary key, created_at timestamptz not null default now(), batch bigint not null references cad_imports, cad text not null,
  serial text not null check(serial ~ '^[A-F0-9]{12}$'), received date not null, source jsonb not null,
  unique(serial,received,cad)
 );

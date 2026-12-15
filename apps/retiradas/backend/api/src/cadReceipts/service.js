@@ -3,6 +3,11 @@ const {fork}=require("node:child_process");
 const fs=require("node:fs/promises");
 const {createHash}=require("node:crypto");
 const {stage,refreshOrders,reconcile}=require("./link");
+async function cleanup(file){
+ await fs.unlink(file).catch(()=>{});
+ const dir=require("node:path").dirname(file);
+ if(require("node:path").basename(dir).startsWith("revo-cad-"))await fs.rmdir(dir).catch(()=>{});
+}
 function parseFile(path){
  return new Promise((resolve,reject)=>{
   const child=fork(require.resolve("./parse"),[],{execArgv:["--max-old-space-size=1024"],env:{NODE_ENV:"production"},stdio:["ignore","ignore","ignore","ipc"]});
@@ -53,7 +58,7 @@ async function run(client,id,file){
   await client.query("update cad_imports set status='Falha',finished=now(),result=$2 where id=$1",[id,{error:e.code?"Erro de persistência": "Verifique as cinco abas, os cabeçalhos e o formato XLSX."}]);
  }finally{
   await unlock(client);
-  await fs.unlink(file).catch(()=>{});
+  await cleanup(file);
  }
 }
 async function lock(){
@@ -92,7 +97,7 @@ async function upload(req,res,next){
   res.status(same?200:202).json(rows[0]);
  }catch(error){next(error);}
  finally{if(!started){if(client){await unlock(client);}
- await fs.unlink(file.path).catch(()=>{});}}
+ await cleanup(file.path);}}
 }
 async function active(){
  return (await db.query("select exists(select from cad_imports where status in ('Concluído','Com inconsistências')) as ok")).rows[0].ok;
