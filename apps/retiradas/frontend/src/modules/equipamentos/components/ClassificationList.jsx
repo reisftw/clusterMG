@@ -35,7 +35,7 @@ function Editor({row,data,done,cancel}){
  {row.items?.length>0&&<button type="button" className={field} disabled={busy} onClick={()=>{if(window.confirm("Voltar à identificação automática?"))void submit([]);}}>Desfazer classificação</button>}</div>
  {error&&<p role="alert">{error}</p>}</form>;
 }
-export default function ClassificationList({from,to,onSaved,missing,pending}){
+export default function ClassificationList({from,to,region,onSaved,missing,pending}){
  const {currentUser}=useAuthContext();
  const [mode,setMode]=useState("");
  const [term,setTerm]=useState("");
@@ -43,7 +43,7 @@ export default function ClassificationList({from,to,onSaved,missing,pending}){
  const [tick,setTick]=useState(0);
  const [result,setResult]=useState(null);
  const [edit,setEdit]=useState("");
- const query=new URLSearchParams({from,to,mode,page,search:term}).toString();
+ const query=new URLSearchParams({from,to,region,mode,page,search:term}).toString();
  useEffect(()=>{
   if(!mode)return;
   let active=true;
@@ -57,13 +57,13 @@ export default function ClassificationList({from,to,onSaved,missing,pending}){
  const data=ready?result.data:null;
  function done(){setEdit("");setPage(1);setTick(n=>n+1);onSaved();}
  return <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
- <div className="flex flex-wrap gap-2">{[["missing","Classificar sem modelo · "+missing],["pending","Aguardando consulta · "+pending],["manual","Classificações manuais"]].map(([k,label])=><button key={k} className={mode===k?action:field} onClick={()=>{setMode(k===mode?"":k);setPage(1);setEdit("");setTerm("");}}>{label}</button>)}</div>
+ <div className="flex flex-wrap gap-2">{[["missing","Classificar sem modelo · "+missing],["pending","Aguardando consulta · "+pending],["contract","Modelos pelo contrato"],["manual","Classificações manuais"]].map(([k,label])=><button key={k} className={mode===k?action:field} onClick={()=>{setMode(k===mode?"":k);setPage(1);setEdit("");setTerm("");}}>{label}</button>)}</div>
  {mode&&<input className={field+" w-full"} aria-label="Buscar entrega" placeholder="Cliente, código, cidade, O.S. ou atendimento" value={term} onChange={e=>{setTerm(e.target.value);setPage(1);}}/>}
  {mode&&!data&&<p>{ready?"Falha ao consultar a lista.":"Consultando…"}</p>}
  {data?.rows.map(row=><article className="border-t border-slate-100 py-3" key={row.key}>
  <div className="flex flex-wrap justify-between gap-2"><div><strong>({row.code}) {row.name}</strong> · {row.city}
  <p>{row.key.replace("os:","O.S. ").replace("loja:","Atendimento ")} · {new Date(row.closed).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>
- <p className="text-slate-500">{mode==="manual"?row.items.map(i=>i.units+" × "+i.product+" · "+i.technology).join(", "):row.reason}</p></div>
+ <p className="text-slate-500">{row.inferred && "Contrato · "+row.inferred+" · "}{mode==="manual"||row.inferred?row.items.map(i=>i.units+" × "+i.product+" · "+i.technology).join(", "):row.reason}</p></div>
  {mode!=="pending"&&<button className={action} onClick={()=>setEdit(row.key)}>{mode==="manual"?"Editar":"Classificar"}</button>}</div>
  {edit===row.key&&<Editor row={row} data={data} done={done} cancel={()=>setEdit("")}/>}</article>)}
  {data&&<div className="flex items-center justify-end gap-3">{data.total} entregas · Página {page}<button className={field} title="Anterior" disabled={page===1} onClick={()=>setPage(page-1)}><ChevronLeft size={16}/></button><button className={field} title="Próxima" disabled={page*20>=data.total} onClick={()=>setPage(page+1)}><ChevronRight size={16}/></button></div>}
