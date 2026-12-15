@@ -24,6 +24,7 @@ const eventLabels = {
   SCHEDULED: "Agendado",
 };
 const sourceLabels = {
+  CAD_XLSX: "Estoque · CAD",
   STOCK_MOVEMENT: "Movimentação de estoque",
   STORE_DELIVERY: "Entrega em loja",
   APPOINTMENT: "Agendamento",
@@ -222,13 +223,14 @@ export default function PatrimonioMovementsPage() {
 				  <td className="p-3"><strong>{item.payload?.clientName || "Cliente não identificado"}</strong><small className="mt-1 block max-w-72 text-gray-500">{item.payload?.product || "Equipamento não identificado"}</small></td>
                   <td className="p-3">
                     {sourceLabels[item.source_type] || item.source_type}
+                    {item.payload?.serial && <small className="block font-mono">MAC: {item.payload.serial}</small>}
                     <div className="text-xs text-gray-500">
                       {item.source_id}
                     </div>
                   </td>
 				  <td className="p-3"><strong>{item.payload?.osNumber ? `O.S. ${item.payload.osNumber}` : "Sem O.S. conciliada"}</strong><small className="mt-1 block text-gray-500">{item.payload?.technician || "Responsável não informado"}</small><details className="mt-1 text-xs text-gray-400"><summary>Identificador técnico</summary><span className="break-all font-mono">{item.asset_identity}</span></details></td>
                   <td className="p-3 text-right">
-                    {money.format(item.reference_value || 0)}
+                    {item.reference_value == null ? "—" : money.format(item.reference_value)}
                   </td>
                   <td className="p-3 text-right">
                     {item.depreciated_value == null
