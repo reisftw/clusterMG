@@ -71,7 +71,7 @@ const source=`with regions as (
  case when r.id is null then 'Aguardando confirmação' else 'Recebido em estoque' end logistics,
  case when o.serial is null then 'Sem MAC'
  when linked and not complete then 'Parcial' when complete then 'Conciliado'
- when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
+ when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is not null and r.id is null then case when exists(select 1 from cad_receipts other where other.serial=o.serial) then 'MAC com outro ciclo de retirada' else 'MAC ausente da planilha' end when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
  r.source->>'line' as line
  from orders o left join cad_receipts r on o.receipt=r.id and r.serial=o.serial
  left join regions g on g.city=lower(trim(o.info->>'city')) left join cad_mac_checks c on c.os=o.number
@@ -143,6 +143,9 @@ async function summary(req,res,next){
   select count(*) filter(where eligible)::int total,count(id)::int matched,
    count(*) filter(where eligible and id is null)::int pending,
    count(*) filter(where eligible and mac is null)::int invalid,
+   count(*) filter(where id is null and mac is not null and reason='MAC ausente da planilha')::int absent,
+   count(*) filter(where id is null and mac is not null and reason<>'MAC ausente da planilha')::int disputed,
+   (select max(received)::text from cad_receipts) last_receipt,
    round(avg(days),1) days,
    count(distinct number) filter(where channel='LOJA')::int stores,
    count(distinct number) filter(where not eligible)::int missing,

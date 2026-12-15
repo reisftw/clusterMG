@@ -145,7 +145,7 @@ function startWorker() {
  async function tick(){
   const cad=require("../cadReceipts/service");
   if(await cad.active()){
-   await locked("cad-macs",()=>require("../cadReceipts/discover").discover(db,require("../hubsoftSyncProfiles").requestHubsoft));
+   void locked("cad-macs",()=>require("../cadReceipts/discover").discover(db,require("../hubsoftSyncProfiles").requestHubsoft)).catch(e=>console.error("[CAD] MAC",e.code||e.name));
    if(Date.now()-previous>=halfHour && await locked("cad",cad.refresh))previous=Date.now();
    return;
   }

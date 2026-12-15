@@ -14,7 +14,7 @@ const defaults={from:today.slice(0,8)+"01",to:today};
 const columns={channel:"Canal",order_state:"Conciliação",number:"O.S. / atendimento",mac:"MAC",model:"Equipamento",logistics:"Situação",closed:"Fechamento",received:"Entrada",cad:"CAD",days:"Prazo",technician:"Técnico",city:"Cidade",regional:"Regional",condition:"Condição",state:"Conciliação",reason:"Observação",contract_mac:"MAC só no contrato",batch:"Carga",line:"Linha"};
 const names=["CAD Betim","CAD Campo Belo","CAD Samonte","CAD Patrocínio","CAD Uberlândia"];
 const pct=(n,d)=>d?(100*n/d).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—";
-const tabs=[["total","Todos",""],["matched","Entregues","Recebido em estoque"],["pending","Aguardando confirmação","Aguardando confirmação"]];
+const tabs=[["total","Todos",""],["matched","Entregues","Recebido em estoque"],["pending","Não conciliados","Aguardando confirmação"]];
 function Charts({s,choose}){
  const entries=Object.entries({...Object.fromEntries(names.map(k=>[k,0])),...s.distribution});
  const max=Math.max(1,...entries.map(([,n])=>n));
@@ -22,7 +22,7 @@ function Charts({s,choose}){
  [ClipboardCheck,"Ordens de retirada fechadas","orders","Ordens distintas no período"],
  [Package,"Equipamentos retirados","total","Vinculados às ordens fechadas"],
  [PackageCheck,"Equipamentos entregues","matched","Conciliados com o estoque"],
- [Clock3,"Aguardando confirmação","pending","Sem recebimento conciliado"]];
+ [Clock3,"Não conciliados","pending","Sem recebimento conciliado"]];
  return <>
  <div className="wr-cards">{cards.map(([Icon,title,k,note])=><button key={k} onClick={()=>choose(k)}>
  <Icon size={20}/><span>{title}</span><strong>{fmt(s[k])}</strong><small>{note}</small></button>)}</div>
@@ -37,6 +37,8 @@ function Charts({s,choose}){
  <section><h2>Entregas por CAD</h2>{entries.map(([cad,n])=><button className="wr-bar" key={cad} onClick={()=>choose("matched",cad)} disabled={!n}><span>{cad}</span><b>{fmt(n)}</b><i><i style={{width:100*n/max+"%"}}/></i></button>)}</section>
  </div>
  <button className="wr-store inline-flex items-center gap-2 font-semibold text-blue-600" onClick={()=>choose("stores")}>Entregas em loja · {fmt(s.stores)} atendimentos</button>
+ <p><strong>{fmt(Number(s.orders)+Number(s.stores))} entregas</strong> · {fmt(s.orders)} O.S. e {fmt(s.stores)} em loja · Último recebimento na planilha: {s.last_receipt?.split("-").reverse().join("/") || "Sem data"}</p>
+ <p>Não conciliados: {fmt(s.invalid)} sem MAC · {fmt(s.absent)} com MAC fora da planilha · {fmt(s.disputed)} com ciclos a revisar</p>
  <details><summary>Conciliação das O.S. · {pct(s.complete,s.orders)} integrais · {fmt(s.partial)} parciais · {fmt(s.unconfirmed)} sem confirmação</summary>
  <p>{fmt(s.complete)} integrais · {fmt(s.unidentified)} O.S. sem MAC identificado · {fmt(s.invalid)} itens pendentes sem MAC válido · {fmt(s.missing)} registros sem equipamento identificado.</p></details>
  </>;
@@ -45,7 +47,7 @@ function cell(row,k){
  const v=row[k];
  if(k==="channel")return v==="LOJA"?"Loja":v==="AA"?"Agente":v==="REGIONAL"?"Regional":"Retirada";
  if(k==="number")return v.replace(/^loja:/,"Loja ");
- if(k==="logistics")return <span className={row.id?"wr-ok":"wr-wait"}>{row.id?"Entregue":row.mac?"Aguardando confirmação":"Pendente · sem MAC"}</span>;
+ if(k==="logistics")return <span className={row.id?"wr-ok":"wr-wait"}>{row.id?"Entregue":row.mac?(row.reason||"Aguardando confirmação"):"Pendente · sem MAC"}</span>;
  if(k==="days"&&v!=null)return v+" d";
  if(["closed","received"].includes(k)&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");
  return v||"—";
