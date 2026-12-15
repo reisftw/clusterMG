@@ -306,7 +306,9 @@ async function reconcilePatrimonialEvents(values) {
 		}
 	await client.query(`update patrimonial_asset_events set event_type='TECHNICIAN_CUSTODY'
 		where source_type='EQUIPMENT_RECOVERY' and event_type='RECOVERED_TECHNICIAN'`);
-	await client.query(`delete from patrimonial_asset_events event
+	let recoveredCount=0;
+ if(!await require("../cadReceipts/service").active()){
+ await client.query(`delete from patrimonial_asset_events event
 		using movimentacoes_estoque movement
 		where event.source_type='STOCK_MOVEMENT' and event.event_type='RECOVERED_STORE' and event.source_id=movement.id
 		  and upper(coalesce(movement.tipo_operacao,'')) not in ('DEVOLUÇÃO DE COMODATO','DEVOLUCAO DE COMODATO')
@@ -429,6 +431,8 @@ async function reconcilePatrimonialEvents(values) {
 	where asset.asset_identity=recovery.asset_identity
 	  and (asset.status is distinct from recovery.event_type or asset.recovered_at is distinct from recovery.occurred_at)
 	returning asset.asset_identity`);
+ recoveredCount=recoveredAssets.rowCount;
+ }
 	await client.query(`insert into patrimonial_asset_events
 		(event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_by)
 		select 'schedule:'||g.id||':'||a.asset_identity,a.asset_identity,'SCHEDULED','APPOINTMENT',g.id,
@@ -443,7 +447,7 @@ async function reconcilePatrimonialEvents(values) {
 	await client.query(`update patrimonial_assets a set status='PENDING',updated_at=now()
 		where a.status='SCHEDULED' and not exists(select 1 from agendamentos g where g.codigo_cliente=a.client_code
 		and upper(coalesce(g.status,'')) not in ('CANCELADO','CANCELADA','CONCLUIDO','CONCLUIDA'))`);
-	if (recoveredAssets.rowCount) broadcastRealtime("patrimonio", { action: "RECOVERIES_RECONCILED", assets: recoveredAssets.rowCount, updatedAt: new Date().toISOString() });
+	if (recoveredCount) broadcastRealtime("patrimonio", { action: "RECOVERIES_RECONCILED", assets: recoveredCount, updatedAt: new Date().toISOString() });
 	await client.query("commit");
 	eventsReconciledAt = Date.now();
 	} catch (error) {
@@ -455,6 +459,10 @@ async function reconcilePatrimonialEvents(values) {
 }
 
 async function recoveredSummary() {
+ if(await require("../cadReceipts/service").active()){
+  const {rows}=await db.query("select count(*)::int total,max(received)::text last from cad_receipts");
+  return {total:rows[0].total,storeTotal:rows[0].total,technicianTotal:0,referenceValue:null,depreciatedValue:null,lastRecoveryAt:rows[0].last,source:"CAD_XLSX"};
+ }
 	const result = await db.query(`with eligible_serials as (
 		select upper(trim(movement.serie)) serial_key,
 			min(coalesce(movement.emitido_em,movement.criado_em)) anchor_at,
@@ -531,7 +539,7 @@ async function deliveryControl() {
 }
 
 async function removeRecoveredStoreAssets(snapshot) {
-	const result = await db.query("select asset_identity from patrimonial_asset_events where event_type='RECOVERED_STORE'");
+	const result = await db.query("select asset_identity from cad_events where event_type='RECOVERED_STORE'");
 	const recovered = new Set(result.rows.map((row) => row.asset_identity));
 	if (!recovered.size) return snapshot;
 	const groups = (snapshot.groups || []).map((group) => ({ ...group, items: (group.items || []).filter((item) => !recovered.has(assetIdentity(item))) })).filter((group) => group.items.length);
@@ -1131,7 +1139,7 @@ async function clientDetails(identifier) {
 	if (!result.rows.length) { const error = new Error("Cliente patrimonial nao encontrado."); error.statusCode = 404; throw error; }
 	const identities = result.rows.map((item) => item.asset_identity);
 	const events = await db.query(`select event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,payload
-		from patrimonial_asset_events where asset_identity=any($1::text[]) order by occurred_at desc limit 100`, [identities]);
+		from cad_events where asset_identity=any($1::text[]) order by occurred_at desc limit 100`, [identities]);
 	const enriched = result.rows.map((item) => ({
 		id: item.asset_identity, assetIdentity: item.asset_identity, clientId: item.client_id, clientCode: item.client_code,
 		clientName: item.client_name, contractId: item.contract_id, serviceId: item.service_id, serviceOrderId: item.service_order_id,
@@ -1486,13 +1494,13 @@ async function refreshAnalytics() {
 async function listMovements(query={}) {
 	const page=Math.max(parseInt(query.page,10)||1,1); const pageSize=Math.min(Math.max(parseInt(query.pageSize,10)||25,10),100);
 	const where=[]; const params=[]; if(query.type){params.push(query.type);where.push(`event.event_type=$${params.length}`);} if(query.start){params.push(query.start);where.push(`event.occurred_at>=$${params.length}::date`);} if(query.end){params.push(query.end);where.push(`event.occurred_at<$${params.length}::date+interval '1 day'`);} const clause=where.length?`where ${where.join(" and ")}`:"";
-	const count=await db.query(`select count(*)::int total from patrimonial_asset_events event ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
+	const count=await db.query(`select count(*)::int total from cad_events event ${clause}`,params); const values=[...params,pageSize,(page-1)*pageSize];
 	const result=await db.query(`select event.id,event.event_key,event.asset_identity,event.event_type,event.source_type,event.source_id,event.occurred_at,
 		event.reference_value,event.depreciated_value,event.valuation_snapshot,
 		event.payload || jsonb_strip_nulls(jsonb_build_object('clientName',coalesce(nullif(event.payload->>'clientName',''),asset.client_name),
 			'product',coalesce(nullif(event.payload->>'product',''),asset.model_name),'osNumber',coalesce(nullif(event.payload->>'osNumber',''),asset.service_order_id),
 			'technician',nullif(event.payload->>'technician',''))) payload,event.created_by
-		from patrimonial_asset_events event left join patrimonial_assets asset on asset.asset_identity=event.asset_identity
+		from cad_events event left join patrimonial_assets asset on asset.asset_identity=event.asset_identity
 		${clause} order by event.occurred_at desc limit $${params.length+1} offset $${params.length+2}`,values);
 	return {items:result.rows,pagination:{page,pageSize,total:number(count.rows[0]?.total),totalPages:Math.max(Math.ceil(number(count.rows[0]?.total)/pageSize),1)}};
 }
@@ -1608,7 +1616,7 @@ async function historicalSnapshots(query={}) {
 async function patrimonialBalance(query={}) {
 	const start=text(query.start)||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10); const end=text(query.end)||new Date().toISOString().slice(0,10);
 	const [events, delivered, importedMovements] = await Promise.all([
-		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from patrimonial_asset_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]),
+		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from cad_events where occurred_at >= $1::date and occurred_at < $2::date+interval '1 day' group by event_type`,[start,end]),
 		db.query(`select count(*)::int technical_deliveries,
 			count(*) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0)::int valued_deliveries,
 			count(*) filter(where equipment_type not in ('FAST','AC','AX') or coalesce(equipment_unit_value,0)<=0)::int without_value,

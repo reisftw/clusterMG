@@ -699,10 +699,14 @@ async function buildDashboardResumo() {
 		db.query(`select count(*)::int as total, max(updated_at) as updated_at
 			from service_order_cancellation_records
 			where data_cancelamento = (now() at time zone 'America/Sao_Paulo')::date`),
-		db.query(`select count(distinct serial)::int as total,
+		db.query(`with official as (select max(finished) as last from cad_imports where status in ('Concluído','Com inconsistências'))
+ select count(*)::int total, (select last from official) updated_at from cad_receipts cross join official where received=(now() at time zone 'America/Sao_Paulo')::date-1 and last is not null
+ having exists(select from official where last is not null)
+ union all select count(distinct serial)::int as total,
 			(select touched_at from receipt_runs where job='projection') as updated_at
 			from receipt_custody where moved_at >= ((now() at time zone 'America/Sao_Paulo')::date-1)::timestamp at time zone 'America/Sao_Paulo'
-			and moved_at < (now() at time zone 'America/Sao_Paulo')::date::timestamp at time zone 'America/Sao_Paulo'`),
+			and moved_at < (now() at time zone 'America/Sao_Paulo')::date::timestamp at time zone 'America/Sao_Paulo' and not exists(select from official where last is not null)
+ having not exists(select from official where last is not null)`),
 		db.query(`select count(*) filter (where equipment_type in ('FAST', 'AC', 'AX'))::int as total,
 			count(*) filter (where equipment_type = 'FAST')::int as fast,
 			count(*) filter (where equipment_type = 'AC')::int as ac,

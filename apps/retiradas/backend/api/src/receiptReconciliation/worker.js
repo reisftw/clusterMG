@@ -141,14 +141,22 @@ async function locked(job,execute) {
  } finally {client?.release();running.delete(job);}
 }
 function startWorker() {
- function tick(){
+ let previous=0;
+ async function tick(){
+  const cad=require("../cadReceipts/service");
+  if(await cad.active()){
+   await locked("cad-macs",()=>require("../cadReceipts/discover").discover(db,require("../hubsoftSyncProfiles").requestHubsoft));
+   if(Date.now()-previous>=halfHour && await locked("cad",cad.refresh))previous=Date.now();
+   return;
+  }
   for(const [job,handler] of Object.entries({recent,history})){
    locked(job,handler).catch(error=>console.error("[receipt]",job,error.code || error.name,error.statusCode,error.stack?.split("\n")[1]?.trim()));
   }
  }
- const timer=setInterval(tick,60000);
+ const check=()=>tick().catch(e=>console.error("[CAD]",e.code||e.name));
+ const timer=setInterval(check,60000);
  timer.unref();
- setTimeout(tick,12000).unref();
+ setTimeout(check,12000).unref();
  return timer;
 }
 module.exports={startWorker};

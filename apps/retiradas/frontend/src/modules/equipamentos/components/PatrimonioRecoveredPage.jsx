@@ -59,9 +59,9 @@ export default function PatrimonioRecoveredPage() {
           <PackageCheck className="text-emerald-600" /> Equipamentos recuperados
         </h1>
         <p className="text-sm text-gray-500">
-          Histórico patrimonial de entradas no estoque. A contagem por série do Playground fica em Modelos.
+          Histórico patrimonial de entradas no estoque. Consulte os MACs e as conciliações na base dos CADs.
         </p>
-        <a className="font-semibold text-blue-700" href="/estoque/patrimonio/modelos">Consultar devoluções por modelo</a>
+        <a className="font-semibold text-blue-700" href="/estoque/recebimentos">Consultar recebimentos em estoque</a>
       </header>
       {error && (
         <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">
