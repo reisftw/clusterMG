@@ -186,7 +186,11 @@ export default function PatrimonioAnalyticsPage() {
       </div>
 				<div className="grid gap-3 sm:grid-cols-3">
 					<Link to="/estoque/patrimonio/movimentacoes">
+                        {data?.recovery?.source==="CAD_XLSX" ?
+                          <Card icon={ShieldCheck} title="Valor conciliado nos CADs" value={data.recovery.referenceValue == null ? "Sem preço" : money.format(data.recovery.referenceValue)}
+                            note={`Estimativa pelo catálogo atual · ${integer.format(data.recovery.unpriced)} sem preço`} tone="green" /> :
 						<Card icon={ShieldCheck} title="Custódia identificada" value={integer.format(data?.recovery?.total || 0)} note="Localização atual conciliada" tone="green" />
+                        }
 					</Link>
 					<Link to="/estoque/patrimonio/movimentacoes?type=RECOVERED_STORE">
 						<Card icon={Building2} title="No estoque" value={integer.format(data?.recovery?.storeTotal || 0)} note="Devolvidos à empresa" tone="green" />

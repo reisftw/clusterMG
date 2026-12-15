@@ -460,8 +460,23 @@ async function reconcilePatrimonialEvents(values) {
 
 async function recoveredSummary() {
  if(await require("../cadReceipts/service").active()){
-  const {rows}=await db.query("select count(*)::int total,max(r.received)::text last from cad_orders o join cad_receipts r on r.id=o.receipt");
-  return {total:rows[0].total,storeTotal:rows[0].total,technicianTotal:0,referenceValue:null,depreciatedValue:null,lastRecoveryAt:rows[0].last,source:"CAD_XLSX"};
+  const [values,{rows}] = await Promise.all([loadValues(),db.query(`
+   select coalesce(nullif(trim(r.source#>>'{metadata,DESCRICAO}'),''),o.info->>'product','') model,
+    o.info->>'technology' technology,count(*)::int quantity,max(r.received)::text last
+   from cad_orders o join cad_receipts r on r.id=o.receipt and r.serial=o.serial group by 1,2`)]);
+  let total=0,unpriced=0,cents=0,last=null;
+  for(const row of rows){
+   const network=normalizeNetworkItem({model:row.model});
+   const technology=DEFAULT_VALUES[network.technology]?network.technology:row.technology||network.technology;
+   const item=effectiveItem({...network,technology},values);
+   const price=defaultConfigFor(item,values[item.catalogKey],values).unitValue || (item.technology==="BRIDGE"?105:0);
+   if(price>0)cents+=Math.round(price*100)*row.quantity;
+   else unpriced+=row.quantity;
+   total+=row.quantity;
+   if(!last||row.last>last)last=row.last;
+  }
+  return {total,storeTotal:total,technicianTotal:0,referenceValue:total>unpriced?cents/100:null,
+   unpriced,depreciatedValue:null,lastRecoveryAt:last,source:"CAD_XLSX"};
  }
 	const result = await db.query(`with eligible_serials as (
 		select upper(trim(movement.serie)) serial_key,
