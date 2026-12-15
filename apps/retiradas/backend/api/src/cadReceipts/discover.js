@@ -82,4 +82,4 @@ async function discover(client,request){
   if(failed>=2)break;
  }
 }
-module.exports={extract,discover};
+module.exports={extract,discover,consult};
