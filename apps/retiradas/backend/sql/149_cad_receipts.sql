@@ -27,13 +27,13 @@ create table if not exists cad_link_history(
  id bigserial primary key, item text not null, previous bigint, current_receipt bigint, changed timestamptz default now(),batch bigint
 );
 create or replace view cad_cases as
- select o.item case_key,o.closed closed_at,o.info||jsonb_build_object(
+ select o.item as case_key,o.closed as closed_at,o.info||jsonb_build_object(
  'orderKey',o.number,'key',o.item,'number',o.number,'closed',o.closed,'serial',o.serial,
  'product',coalesce(nullif(r.source#>>'{metadata,DESCRICAO}',''),o.info->>'product'),
  'state',case when r.id is not null then 'stock' when o.serial is null then 'unknown' when o.reason is not null then 'review' else 'waiting' end,
  'cad',r.cad,'condition',r.source#>>'{metadata,STATUS}','reason',o.reason,
  'received',r.received,'days',case when o.reason is null then r.received-(o.closed at time zone 'America/Sao_Paulo')::date end,'timeline','[]'::jsonb
- ) details from cad_orders o left join cad_receipts r on r.id=o.receipt;
+ ) as details from cad_orders o left join cad_receipts r on r.id=o.receipt;
 create or replace view cad_events as
  select id,event_key,asset_identity,event_type,source_type,source_id,occurred_at,reference_value,depreciated_value,valuation_snapshot,payload,created_at,created_by
  from patrimonial_asset_events where event_type<>'RECOVERED_STORE' or not exists(select from cad_imports where status in ('Concluído','Com inconsistências'))

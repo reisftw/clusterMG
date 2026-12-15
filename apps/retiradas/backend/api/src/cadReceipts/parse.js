@@ -16,7 +16,7 @@ function date(value,epoch=false){
  const iso=parts.map(x=>x.padStart(2,"0")).join("-");
  return /^\d{4}-\d\d-\d\d$/.test(iso)&&Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().startsWith(iso)?iso:null;
 }
-function check(ok){if(!ok)throw Error("Arquivo XLSX incompatível ou acima do limite");}
+function check(ok){if(!ok)throw new Error("Arquivo XLSX incompatível ou acima do limite");}
 // Validate actual decompressed sizes before handing the package to the workbook reader.
 function guard(b){
  const end=b.lastIndexOf(Buffer.from([80,75,5,6]));
@@ -48,28 +48,41 @@ function parse(buffer){
  const names=X.read(buffer,{type:"buffer",bookSheets:true}).SheetNames;
  const selected=sheets.map(cad=>{
   const matches=names.filter(x=>clean(x)===clean(cad));
-  if(matches.length!==1)throw Error("Aba ausente ou repetida: "+cad);
+  if(matches.length!==1)throw new Error("Aba ausente ou repetida: "+cad);
   return matches[0];
  });
  const w=X.read(buffer,{type:"buffer",dense:true,sheets:selected,cellHTML:false,cellFormula:true,cellText:true});
  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
- const rows=[],issues=[],seen=new Map();
- let duplicates=0,total=0;
- for(const [idx,name] of selected.entries()){
+ const result={rows:[],issues:[],duplicates:0,total:0,sheets};
+ for(const [idx,name] of selected.entries())readSheet(w,idx,name,today,result);
+ return result;
+}
+function readSheet(w,idx,name,today,result){
+ const {rows}=result;
+ const seen=new Map();
   const cad=sheets[idx],sheet=w.Sheets[name]["!data"]||w.Sheets[name],header=Array.from(sheet[0]||[],c=>clean(c?.v));
   const col=idx===1?3:1;
-  if(header[col]!=="MAC"||header.indexOf("MAC")!==header.lastIndexOf("MAC")||!(header[0]==="DATA"||idx===1&&header[0]==="F"))throw Error("Confira Data e MAC em "+cad);
+  if(header[col]!=="MAC"||header.indexOf("MAC")!==header.lastIndexOf("MAC")||!(header[0]==="DATA"||idx===1&&header[0]==="F"))throw new Error("Confira Data e MAC em "+cad);
   const count=rows.length;
   for(let i=1;i<sheet.length;i++){
    const cells=sheet[i];
-   if(!cells||!cells.slice(0,10).some(c=>c?.v!=null&&c.v!==""))continue;
-   if(++total>200000)throw Error("Acima de 200 mil linhas");
+   if(!cells?.slice(0,10).some(c=>c?.v!=null&&c.v!==""))continue;
+   if(++result.total>200000)throw new Error("Acima de 200 mil linhas");
+   readRow({cells,cad,col,header,today,line:i+1,epoch:w.Workbook?.WBProps?.date1904},result,seen);
+  }
+  if(rows.length===count)throw new Error("Nenhum recebimento válido em "+cad);
+}
+function readRow({cells,cad,col,header,today,line,epoch},result,seen){
+ const {rows,issues}=result;
    const get=j=>String(cells[j]?.v??"").trim().slice(0,1500);
-   const raw=get(col),serial=mac(raw),day=date(cells[0]?.v,w.Workbook?.WBProps?.date1904);
-   const source={cad,line:i+1,raw,rawDate:get(0)};
+   const raw=get(col),serial=mac(raw),day=date(cells[0]?.v,epoch);
+   const source={cad,line,raw,rawDate:get(0)};
    if(!serial||!day||day>today||day<"2000-01-01"||cells[0]?.f||cells[col]?.f){
-    issues.push({...source,error:!serial?"MAC inválido":cells[col]?.f||cells[0]?.f?"Fórmula na identificação":"Data inválida"});
-    continue;
+    let error="Data inválida";
+    if(!serial)error="MAC inválido";
+    else if(cells[col]?.f||cells[0]?.f)error="Fórmula na identificação";
+    issues.push({...source,error});
+    return;
    }
    const metadata={};
    for(const [n,label] of header.entries())if(n&&label&&n!==col&&n<18)metadata[label]=get(n);
@@ -77,17 +90,14 @@ function parse(buffer){
    const key=[cad,serial,day].join("|");
    const signature=JSON.stringify(metadata);
    if(seen.has(key)){
-    duplicates++;
+    result.duplicates++;
     if(seen.get(key)!==signature)issues.push({...source,error:"Duplicado com informações divergentes",metadata});
    }else{
     seen.set(key,signature);
     rows.push(item);
    }
   }
-  if(rows.length===count)throw Error("Nenhum recebimento válido em "+cad);
- }
- return {rows,issues,duplicates,total,sheets};
-}
+
 module.exports={parse,mac,date};
 if(require.main===module){
  process.on("message",file=>{

@@ -15,7 +15,7 @@ const stages={
 const translations={transmitido:"Transmitida",rejeitado:"Rejeitada",cancelado:"Cancelada",em_fila:"Na fila",aguardando_intervencao_manual:"Aguardando revisão"};
 const number=value=>Number(value).toLocaleString("pt-BR");
 const money=value=>value==null?"—":Number(value).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-const date=value=>typeof value==="string"&&value.length===10?value.split("-").reverse().join("/"):value?new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}):"—";
+const date=value=>{if(typeof value==="string"&&value.length===10)return value.split("-").reverse().join("/");return value?new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}):"—";};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
 const reference=item=>(item.channel==="LOJA"?"Atendimento ":"O.S. ")+item.number;
 

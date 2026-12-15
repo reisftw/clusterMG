@@ -9,6 +9,9 @@ function pair(events){
   if(!runs.length||runs.at(-1)[0].kind!==e.kind)runs.push([]);
   runs.at(-1).push(e);
  }
+ return decisionsFor(runs);
+}
+function decisionsFor(runs){
  const result=[];
  for(const [index,group] of runs.entries()){
   if(group[0].kind!==0)continue;
@@ -26,7 +29,7 @@ const source=`with closed as (
  from equipment_recovery_snapshots where closed_at<=now() and os_number<>'' and closed_at>='2026-01-01 00:00-03'
 ), ids as (
  select os_numero as number,serie as raw from movimentacoes_estoque where os_numero<>'' and serie<>''
- union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i
+ union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field'<>'contrato'
  union all select s.os_number,m.serie from equipment_recovery_movement_allocations a join equipment_recovery_snapshots s on s.id=a.recovery_id
  join movimentacoes_estoque m on m.id=a.movement_id where nullif(m.os_numero,'') is null
  union all select num_os,mac_addr from ordens_servico where mac_addr<>''
@@ -41,14 +44,14 @@ function expand(order){
  return Array.from(unique,serial=>({item:order.number+":"+(serial||"?"),serial,number:order.number,closed:order.closed,info:order.info}));
 }
 async function stage(db,table,rows){
- if(!["incoming","pending_orders","decisions"].includes(table))throw Error("Tabela inválida");
+ if(!["incoming","pending_orders","decisions"].includes(table))throw new Error("Tabela inválida");
  for(let i=0;i<rows.length;i+=1000){
   await db.query("insert into "+table+" select * from jsonb_populate_recordset(null::"+table+",$1)",[JSON.stringify(rows.slice(i,i+1000))]);
  }
 }
 async function refreshOrders(db){
  const {rows}=await db.query(source);
- if(!rows.length)throw Error("Base de ordens indisponível");
+ if(!rows.length)throw new Error("Base de ordens indisponível");
  await db.query("create temporary table pending_orders(item text primary key,serial text,number text,closed timestamptz,info jsonb) on commit drop");
  await stage(db,"pending_orders",rows.flatMap(expand));
  await db.query(`insert into affected select distinct o.serial from cad_orders o left join pending_orders p using(item)

@@ -8,8 +8,8 @@ function parseFile(path){
   const child=fork(require.resolve("./parse"),[],{execArgv:["--max-old-space-size=1024"],env:{NODE_ENV:"production"},stdio:["ignore","ignore","ignore","ipc"]});
   const timer=setTimeout(()=>child.kill(),150000);
   child.once("error",reject);
-  child.once("exit",()=>{clearTimeout(timer);reject(Error("Falha de leitura"));});
-  child.once("message",data=>{child.kill();if(data.error)reject(Error("Conteúdo ou cabeçalhos inválidos"));else resolve(data);});
+  child.once("exit",()=>{clearTimeout(timer);reject(new Error("Falha de leitura"));});
+  child.once("message",data=>{child.kill();if(data.error)reject(new Error("Conteúdo ou cabeçalhos inválidos"));else resolve(data);});
   child.send(path);
  });
 }
@@ -91,7 +91,8 @@ async function upload(req,res,next){
   }
   res.status(same?200:202).json(rows[0]);
  }catch(error){next(error);}
- finally{if(!started){if(client)await unlock(client);await fs.unlink(file.path).catch(()=>{});}}
+ finally{if(!started){if(client){await unlock(client);}
+ await fs.unlink(file.path).catch(()=>{});}}
 }
 async function active(){
  return (await db.query("select exists(select from cad_imports where status in ('Concluído','Com inconsistências')) as ok")).rows[0].ok;

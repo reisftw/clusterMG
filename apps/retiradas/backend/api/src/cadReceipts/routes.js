@@ -8,7 +8,7 @@ const source=`with orders as (
  select *,bool_and(receipt is not null) over(partition by number) as complete,
  bool_or(receipt is not null) over(partition by number) as linked from cad_orders
 ), listing as (
- select r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,r.received::text received,
+ select r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(c.items) i where i->>'field'='contrato') contract_mac,r.received::text received,
  coalesce(r.source#>>'{metadata,DESCRICAO}',o.info->>'product') model,r.source#>>'{metadata,STATUS}' condition,
  coalesce(r.source#>>'{metadata,CIDADE ORIGEM}',o.info->>'city') city,
  o.number,o.info->>'tech' technician,(o.closed at time zone 'America/Sao_Paulo')::date::text closed,
@@ -37,7 +37,7 @@ function filters(query){
 }
 function escapeCell(value){
  const s=String(value??"").replaceAll('"','""');
- return '"'+(/^[=+@-]/.test(s.trimStart())||s.charCodeAt(0)<32?"'":"")+s+'"';
+ return '"'+(/^[=+@-]/.test(s.trimStart())||s.codePointAt(0)<32?"'":"")+s+'"';
 }
 async function list(req,res,next){
  try{
@@ -79,7 +79,7 @@ async function summary(req,res,next){
   res.set("Cache-Control","private, no-store").json({...result.rows[0],runs:runs.rows});
  }catch(e){next(e);}
 }
-module.exports=(router,auth,csrf,view,manage)=>{
+module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
  router.get("/cad/summary",auth,view,summary);
  router.get("/cad",auth,view,(req,res,next)=>req.query.download||req.query.issues?manage(req,res,next):next(),list);
  router.post("/cad",auth,csrf,manage,(req,res,next)=>receive(req,res,error=>error?res.status(400).json({error:"Envie um XLSX de até 50 MB."}):next()),upload);

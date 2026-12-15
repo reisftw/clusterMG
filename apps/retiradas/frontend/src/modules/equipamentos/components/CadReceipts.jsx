@@ -9,7 +9,7 @@ const btn="inline-flex items-center justify-center gap-2 rounded-lg border borde
 const field="min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-sm";
 const fmt=n=>Number(n||0).toLocaleString("pt-BR");
 const stamp=x=>x?new Date(x).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"Sem importação";
-const columns={mac:"MAC",model:"Modelo",logistics:"Recebimento",cad:"CAD",received:"Entrada",condition:"Condição",number:"O.S.",closed:"Retirada",technician:"Técnico",city:"Cidade",days:"Dias",state:"Conciliação",reason:"Observação",batch:"Carga",line:"Linha"};
+const columns={mac:"MAC",contract_mac:"MAC apenas no contrato",model:"Modelo",logistics:"Recebimento",cad:"CAD",received:"Entrada",condition:"Condição",number:"O.S.",closed:"Retirada",technician:"Técnico",city:"Cidade",days:"Dias",state:"Conciliação",reason:"Observação",batch:"Carga",line:"Linha"};
 function History({runs,select}){
  return <div className="grid gap-2">{runs.map(r=><details className="bg-white rounded-lg border p-4 text-sm" key={r.id}>
  <summary className="cursor-pointer break-words font-semibold">#{r.id} · {r.status} · {stamp(r.started)} · {r.filename}</summary>
@@ -33,6 +33,7 @@ export default function CadReceipts(){
  const refresh=()=>setTick(t=>t+1);
  const latest=summary.runs?.[0];
  const running=latest&&!latest.finished;
+ const uploadLabel=running?latest.status:"Importar planilha · XLSX";
  const issues=tab==="Inconsistências";
  const history=tab==="Importações";
  const query=new URLSearchParams({...filters,page,...(issues?{issues:1}:{})}).toString();
@@ -68,7 +69,7 @@ export default function CadReceipts(){
  <h1 className="text-2xl font-bold">Recebimentos em Estoque</h1><p className="text-sm text-slate-600">Planilha oficial · Última atualização: {stamp(summary.updated)}</p></div>
  <div className="flex flex-wrap gap-2"><button type="button" className={btn} title="Atualizar" onClick={refresh}><RefreshCw size={16}/></button>
  {manage&&<label className={btn+" cursor-pointer bg-blue-700 text-white"} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void send(e.dataTransfer.files[0]);}}>
- <UploadCloud size={18}/>{busy?"Enviando…":running?latest.status:"Importar planilha · XLSX"}
+ <UploadCloud size={18}/>{busy?"Enviando…":uploadLabel}
  <input className="sr-only" type="file" accept=".xlsx" disabled={busy||running} onChange={e=>{void send(e.target.files[0]);e.target.value="";}}/></label>}</div></header>
  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
  <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
