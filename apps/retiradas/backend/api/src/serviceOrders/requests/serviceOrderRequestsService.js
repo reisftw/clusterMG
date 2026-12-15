@@ -46,7 +46,14 @@ let metadataCache = null;
 let metadataPromise = null;
 let metadataExpiresAt = 0;
 let keepAliveStarted = false;
-let orderLookupTail = Promise.resolve();
+const orderRead=require("../../providerRead").readGuard("hubsoft-open-orders");
+const lookupTails=new Map();
+function queryOpenOrders(session,path,options){
+	// Only the read-only paginated query is eligible. No enqueue or order mutation here.
+	return orderRead(()=>hubsoftSyncProfiles.automationRequest(session,path,{
+		...options,signal:AbortSignal.timeout(9000),retryTransient:false,
+	}));
+}
 let liveOpenOrdersCache = null;
 let liveOpenOrdersPromise = null;
 
@@ -488,7 +495,7 @@ async function loadTodayOpenWithdrawalOrders(session, metadata) {
 		const types = ALLOWED_SOURCE_ORDER_TYPES.map((name) =>
 			metadataOrderType(metadata, name),
 		).filter(Boolean);
-		const payload = await hubsoftSyncProfiles.automationRequest(
+		const payload = await queryOpenOrders(
 			session,
 			"/api/v1/ordem_servico/consultar/paginado/1000?page=1",
 			{
@@ -540,7 +547,7 @@ async function findOpenOrderUnlocked(session, metadata, code, preferred = {}) {
 			itens_por_pagina: 1000,
 		};
 		for (let attempt = 1; attempt <= 3; attempt += 1) {
-			const payload = await hubsoftSyncProfiles.automationRequest(
+			const payload = await queryOpenOrders(
 				session,
 				"/api/v1/ordem_servico/consultar/paginado/1000?page=1",
 				{ method: "POST", body },
@@ -582,7 +589,7 @@ async function findOpenOrderUnlocked(session, metadata, code, preferred = {}) {
 		const today = saoPauloDateParts().iso;
 		const start = `${today.slice(0, 4)}-01-01`;
 		for (let page = 1; page <= 30; page += 1) {
-			const payload = await hubsoftSyncProfiles.automationRequest(
+			const payload = await queryOpenOrders(
 				session,
 				`/api/v1/ordem_servico/consultar/paginado/1000?page=${page}`,
 				{
@@ -611,17 +618,11 @@ async function findOpenOrderUnlocked(session, metadata, code, preferred = {}) {
 }
 
 async function findOpenOrder(session, metadata, code, preferred = {}) {
-	const previousLookup = orderLookupTail;
-	let releaseLookup;
-	orderLookupTail = new Promise((resolve) => {
-		releaseLookup = resolve;
-	});
-	await previousLookup.catch(() => {});
-	try {
-		return await findOpenOrderUnlocked(session, metadata, code, preferred);
-	} finally {
-		releaseLookup();
-	}
+	const previous=lookupTails.get(code) || Promise.resolve();
+	const current=previous.catch(()=>{}).then(()=>findOpenOrderUnlocked(session,metadata,code,preferred));
+	lookupTails.set(code,current);
+	try{return await current;}
+	finally{if(lookupTails.get(code)===current)lookupTails.delete(code);}
 }
 
 function findTargetType(metadata = {}) {
