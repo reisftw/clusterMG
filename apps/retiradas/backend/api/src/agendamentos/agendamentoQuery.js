@@ -33,7 +33,7 @@ async function list(query = {}, user = {}) {
 	const where = [];
 	const params = [];
 	const regional = scopedRegional(user);
-	if (regional) addFilter(where, params, "lower(regional)=lower(?)", regional);
+	if (regional) addFilter(where, params, "lower(regional_resolvida)=lower(?)", regional);
 	if (query.status) addFilter(where, params, "status=?", query.status);
 	if (query.technician) addFilter(where, params, "tecnico_nome=?", query.technician);
 	if ([true, "1", "true"].includes(query.unassigned)) where.push("responsavel_id is null");
@@ -61,23 +61,23 @@ async function list(query = {}, user = {}) {
 	const sort = ["recontacts", "waiting_customer"].includes(query.period)
 		? "coalesce(sla_limite_em,recontato_em,ultimo_contato_em,criado_em,created_at) asc"
 		: "data asc, coalesce(hora,'23:59'::time) asc, created_at asc";
-	const source = `from (select * from agendamentos ${clause}) a
+	const source = `from (select * from ${regionalStats.BASE} resolved ${clause}) a
 		left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id`;
 	const regionalQueue = query.status === "Enviado ao tecnico";
 	const ranking = regionalQueue ? regionalStats.ranking((await db.query(
-		`select a.id, a.os, a.regional, ${regionalStats.COUNT} as envios_regionais,
+		`select a.id, a.os, a.regional_resolvida as regional, ${regionalStats.COUNT} as envios_regionais,
 		 h.motivo_regional, h.ultimo_envio < now()-interval '24 hours' as atrasado ${source}`, params,
 	)).rows) : [];
 	const filters = [];
 	const filteredParams = [...params];
 	if (regionalQueue && query.regional) addFilter(filters, filteredParams,
-		"coalesce(nullif(upper(btrim(a.regional)),''),'SEM REGIONAL')=?", query.regional);
+		"coalesce(nullif(upper(btrim(a.regional_resolvida)),''),'SEM REGIONAL')=?", query.regional);
 	if (regionalQueue && ["2","3","4"].includes(query.minAttempts)) {
 		addFilter(filters, filteredParams, regionalStats.COUNT + ">=?", Number(query.minAttempts));
 	}
 	if (regionalQueue && query.overdue === "1") filters.push("h.ultimo_envio < now()-interval '24 hours'");
 	const filtered = filters.length ? source + " where " + filters.join(" and ") : source;
-	const count = await db.query(`select count(*)::int total ${filters.length ? filtered : "from agendamentos " + clause}`, filteredParams);
+	const count = await db.query(`select count(*)::int total ${filters.length ? filtered : `from ${regionalStats.BASE} resolved ` + clause}`, filteredParams);
 	const dataParams = [...filteredParams, limit, (page - 1) * limit];
 	const result = await db.query(
 		`select a.*, ${regionalStats.FIELDS}, case when sla_limite_em is not null and sla_limite_em<now() then true else false end as sla_excedido
@@ -85,10 +85,10 @@ async function list(query = {}, user = {}) {
 		dataParams,
 	);
 	const facetWhere = regional
-		? "where lower(regional)=lower($1) and tecnico_nome is not null and btrim(tecnico_nome)<>''"
+		? "where lower(regional_resolvida)=lower($1) and tecnico_nome is not null and btrim(tecnico_nome)<>''"
 		: "where tecnico_nome is not null and btrim(tecnico_nome)<>''";
 	const facets = await db.query(
-		`select distinct tecnico_nome from agendamentos ${facetWhere} order by tecnico_nome`,
+		`select distinct tecnico_nome from ${regionalStats.BASE} resolved ${facetWhere} order by tecnico_nome`,
 		regional ? [regional] : [],
 	);
 	return {
@@ -106,7 +106,7 @@ async function summary(user = {}, query = {}) {
 	const regional = scopedRegional(user);
 	const params = [];
 	const conditions = [];
-	if (regional) addFilter(conditions, params, "lower(regional)=lower(?)", regional);
+	if (regional) addFilter(conditions, params, "lower(regional_resolvida)=lower(?)", regional);
 	if (wantsMine(query)) {
 		const identities = userIdentities(user);
 		if (!identities.length) conditions.push("false");
@@ -126,7 +126,7 @@ async function summary(user = {}, query = {}) {
 		 count(*) filter (where status in ('Entregue','Concluido','Multa'))::int concluidos,
 		 count(*) filter (where status='Multa')::int multas,
 		 count(*) filter (where status='Aguardando recontato' and sla_limite_em<now())::int sla_excedido
-		 from agendamentos ${where}`,
+		 from ${regionalStats.BASE} resolved ${where}`,
 		params,
 	);
 	return result.rows[0] || {};
@@ -135,7 +135,7 @@ async function summary(user = {}, query = {}) {
 async function metrics(user = {}) {
 	const regional = scopedRegional(user);
 	const params = regional ? [regional] : [];
-	const where = regional ? "where lower(regional)=lower($1)" : "";
+	const where = regional ? "where lower(regional_resolvida)=lower($1)" : "";
 	const result = await db.query(
 		`select
 		 count(*) filter (where status='Aguardando recontato')::int fila_recontato,
@@ -145,7 +145,7 @@ async function metrics(user = {}) {
 		 count(*) filter (where status in ('Entregue','Concluido','Multa'))::int concluidos,
 		 count(*) filter (where status='Multa')::int multas,
 		 count(*) filter (where status='Nao recolhido' or tentativa_retirada>1)::int tentativas_adicionais
-		 from agendamentos ${where}`,
+		 from ${regionalStats.BASE} resolved ${where}`,
 		params,
 	);
 	return result.rows[0] || {};
