@@ -388,7 +388,8 @@ export default function AgendamentosV2Page() {
 							<p className="mt-1 text-xs text-gray-500"><strong><Clock size={13}/>{appointmentTime(item)}</strong> · {item.regional || "Sem regional"} · {item.envios_regionais ?? 0} envio(s)</p>
 							<p className="mt-1 text-xs font-semibold text-gray-700">{item.cidade || "Cidade não informada"}</p>
 						</div>
-						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">Status
+						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">
+							<span className="block">Status</span>
 							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) changeStatus(item, nextStatus); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
 								<option value={item.status}>{rotuloStatusAgendamento(item)}</option>
 								{transitions.map((statusOption) => <option key={statusOption} value={statusOption}>{rotuloStatusAgendamento(statusOption)}</option>)}
