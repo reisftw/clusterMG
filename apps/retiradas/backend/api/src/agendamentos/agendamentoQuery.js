@@ -1,3 +1,4 @@
+const regionalStats = require("./regionalAttempts");
 const db = require("../db");
 const { getUserRegional } = require("../security/regionalScope");
 
@@ -60,11 +61,27 @@ async function list(query = {}, user = {}) {
 	const sort = ["recontacts", "waiting_customer"].includes(query.period)
 		? "coalesce(sla_limite_em,recontato_em,ultimo_contato_em,criado_em,created_at) asc"
 		: "data asc, coalesce(hora,'23:59'::time) asc, created_at asc";
-	const count = await db.query(`select count(*)::int total from agendamentos ${clause}`, params);
-	const dataParams = [...params, limit, (page - 1) * limit];
+	const source = `from (select * from agendamentos ${clause}) a
+		left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id`;
+	const regionalQueue = query.status === "Enviado ao tecnico";
+	const ranking = regionalQueue ? regionalStats.ranking((await db.query(
+		`select a.id, a.os, a.regional, ${regionalStats.COUNT} as envios_regionais,
+		 h.motivo_regional, h.ultimo_envio < now()-interval '24 hours' as atrasado ${source}`, params,
+	)).rows) : [];
+	const filters = [];
+	const filteredParams = [...params];
+	if (regionalQueue && query.regional) addFilter(filters, filteredParams,
+		"coalesce(nullif(upper(btrim(a.regional)),''),'SEM REGIONAL')=?", query.regional);
+	if (regionalQueue && ["2","3","4"].includes(query.minAttempts)) {
+		addFilter(filters, filteredParams, regionalStats.COUNT + ">=?", Number(query.minAttempts));
+	}
+	if (regionalQueue && query.overdue === "1") filters.push("h.ultimo_envio < now()-interval '24 hours'");
+	const filtered = filters.length ? source + " where " + filters.join(" and ") : source;
+	const count = await db.query(`select count(*)::int total ${filters.length ? filtered : "from agendamentos " + clause}`, filteredParams);
+	const dataParams = [...filteredParams, limit, (page - 1) * limit];
 	const result = await db.query(
-		`select *, case when sla_limite_em is not null and sla_limite_em<now() then true else false end as sla_excedido
-		 from agendamentos ${clause} order by ${sort} limit $${params.length + 1} offset $${params.length + 2}`,
+		`select a.*, ${regionalStats.FIELDS}, case when sla_limite_em is not null and sla_limite_em<now() then true else false end as sla_excedido
+		 ${filtered} order by ${regionalQueue ? regionalStats.COUNT + " desc, h.ultimo_envio asc, " : ""}${sort}, a.id limit $${filteredParams.length + 1} offset $${filteredParams.length + 2}`,
 		dataParams,
 	);
 	const facetWhere = regional
@@ -76,6 +93,7 @@ async function list(query = {}, user = {}) {
 	);
 	return {
 		items: result.rows,
+		ranking,
 		total: count.rows[0]?.total || 0,
 		page,
 		limit,

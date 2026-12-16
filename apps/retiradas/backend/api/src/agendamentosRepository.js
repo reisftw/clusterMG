@@ -248,6 +248,7 @@ function mapAppointment(row = {}) {
 		mergeTimestampFields(
 			{
 				database_id: row.id || "",
+				envios_regionais: row.envios_regionais,
 				codigo_cliente: row.codigo_cliente || "",
 				cliente_nome: row.cliente_nome || "",
 				telefone: row.telefone || "",
@@ -776,8 +777,9 @@ async function listAppointmentDocuments({
 	const offsetParam = params.length;
 	const config = CONFIG[COLLECTIONS.appointments];
 	const result = await db.query(
-		`select a.*, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
+		`select a.*, ${require("./agendamentos/regionalAttempts").COUNT} as envios_regionais, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
 		 from ${config.table} a
+		 left join (${require("./agendamentos/regionalAttempts").HISTORY}) h on h.agendamento_id=a.id
 		 left join (
 			select agendamento_id,
 			       jsonb_agg(jsonb_build_object(

@@ -21,7 +21,7 @@ import {
 	buscarConfiguracaoRecontato, salvarConfiguracaoRecontato,
 	buscarStatusDespachosBackoffice, atualizarStatusDespachoBackoffice, buscarHistoricoDespachosBackoffice,
 } from "../services/agendamentosService";
-import { registrarNaoRecolhido, registrarRecolhido } from "../services/agendamentoCommandsService";
+import { Justificativa, RegionalRanking, Tentativas, MotivosRegionais } from "./RegionalAttempts";
 import { buscarRegionais } from "../../regionais/services/regionaisService";
 import { buscarAgentes } from "../../regionais/services/agentesService";
 import AgendamentoModal from "./AgendamentoModal";
@@ -134,6 +134,11 @@ export default function AgendamentosV2Page() {
 	const [selectedDay, setSelectedDay] = useState("");
 	const [modal, setModal] = useState(null);
 	const [action, setAction] = useState(null);
+	const [filters, setFilters] = useState({});
+	function changeStatus(item, target, resend = false) {
+		setError("");
+		setAction({ type: "transition", item, target, resend });
+	}
 	const [history, setHistory] = useState([]);
 	const [generalHistory, setGeneralHistory] = useState({ items: [], page: 1, totalPages: 1, total: 0 });
 	const [generalHistorySearch, setGeneralHistorySearch] = useState("");
@@ -145,19 +150,19 @@ export default function AgendamentosV2Page() {
 	const [dispatchPhase, setDispatchPhase] = useState("");
 
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
-	useEffect(() => setPage(1), [period, status, technician, unassignedOnly, debouncedSearch]);
+	useEffect(() => setPage(1), [period, status, technician, unassignedOnly, debouncedSearch, filters, mineOnly]);
 
 	const load = useCallback(async () => {
 		setLoading(true); setError("");
 		try {
 			const [list, totals, management, worker] = await Promise.all([
-				buscarAgendamentosPaginados({ page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", unassigned: !mineOnly && unassignedOnly ? 1 : "", status, technician, search: debouncedSearch }),
+				buscarAgendamentosPaginados({ ...(period === "all" && status === STATUS_ENVIO_REGIONAL ? filters : {}), page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", unassigned: !mineOnly && unassignedOnly ? 1 : "", status, technician, search: debouncedSearch }),
 				buscarResumoAgendamentos({ mine: mineOnly }), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
 			]);
 			setData(list); setSummary(totals); setMetrics(management); setReconciliation(worker);
 		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar os agendamentos."); }
 		finally { setLoading(false); }
-	}, [page, period, mineOnly, unassignedOnly, status, technician, debouncedSearch]);
+	}, [page, period, unassignedOnly, status, technician, debouncedSearch, filters, mineOnly]);
 
 	useEffect(() => { load(); }, [load]);
 	useEffect(() => {
@@ -316,7 +321,8 @@ export default function AgendamentosV2Page() {
 					<h2>{mineOnly ? "Minhas responsabilidades" : "Fila de trabalho"}</h2>
 					<span>{data.total || 0} registros</span>
 				</div>
-			<div className="ag-periods">{quickFilters.map(([key,label]) => <button key={key} aria-pressed={activeQueue === key} type="button" onClick={() => { setPeriod(key === "regional" ? "all" : key); setStatus(key === "regional" ? STATUS_ENVIO_REGIONAL : ""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeQueue === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
+			<div className="ag-periods">{quickFilters.map(([key,label]) => <button key={key} aria-pressed={activeQueue === key} type="button" onClick={() => { setFilters({}); setPeriod(key === "regional" ? "all" : key); setStatus(key === "regional" ? STATUS_ENVIO_REGIONAL : ""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeQueue === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
+			{activeQueue === "regional" && <RegionalRanking rows={data.ranking || []} filters={filters} onChange={setFilters}/>}
 				<div className="ag-fields">
 				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input aria-label="Pesquisar agendamentos" value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" title="Cliente, código, contrato, O.S., cidade ou técnico" placeholder="Buscar cliente, O.S. ou cidade"/></label>
 				<select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item} value={item}>{rotuloStatusAgendamento(item)}</option>)}</select>
@@ -334,19 +340,24 @@ export default function AgendamentosV2Page() {
 				const sla = slaPresentation(item);
 				return <article key={item.id} className={`ag-entry rounded-2xl border bg-white p-4 shadow-sm ${appointmentCardBorder(recontact, waitingCustomer)}`}>
 					<div className="ag-client"><div className="min-w-0"><p className="font-bold text-gray-950">{item.cliente_nome || `Cliente ${item.codigo_cliente || "-"}`}</p><p className="text-xs text-gray-500">Código {item.codigo_cliente || "-"} · O.S. {item.os || "-"} · Contrato {item.contrato || "-"}</p></div><StatusBadge status={item.status}/></div>
-					<div className="ag-info"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Tentativa:</b> {item.tentativa_retirada || 1}ª</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
+					<div className="ag-info"><span><b>Data:</b> {formatDate(item.data)} {item.hora || item.turno || ""}</span><span><b>Cidade:</b> {item.cidade || "-"}</span><span><b>Técnico:</b> {item.tecnico_nome || "A definir"}</span><span><b>Regional:</b> {item.regional || "Não informada"}</span><span><b>Contatos:</b> {item.tentativas_contato || 0}</span><span className={`font-bold ${sla?.className || ""}`}><b>SLA:</b> {sla?.label || formatDateTime(item.sla_limite_em)}</span></div>
+					<Tentativas item={item} formatDateTime={formatDateTime} onHistory={()=>showHistory(item)} onResend={sent && canManage ? ()=>changeStatus(item, STATUS_ENVIO_REGIONAL, true) : null}/>
 					{item.motivo_nao_recolhimento && <p className="mt-3 rounded-lg bg-orange-50 p-2 text-xs text-orange-800">{item.motivo_nao_recolhimento}</p>}
 					<p className="mt-3 text-xs text-gray-500"><b>Responsável:</b> {formatResponsibleName(item.responsavel_nome)}{item.ultimo_contato_em ? ` · último contato ${formatDateTime(item.ultimo_contato_em)}` : ""}</p>
 					<div className="ag-actions">
-						{sent && canManage && <button type="button" onClick={() => runAction(() => registrarRecolhido({ agendamento: item }))} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
-						{sent && canManage && <button type="button" onClick={() => setAction({ type: "notCollected", item })} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}
+						{canManage && DAILY_STATUS_TRANSITIONS[item.status]?.length > 0 && <select aria-label="Alterar status" className="max-w-full rounded-lg border p-2 text-xs font-semibold" disabled={saving} value="" onChange={e=>changeStatus(item,e.target.value)}>
+							<option value="" disabled>Alterar status</option>
+							{DAILY_STATUS_TRANSITIONS[item.status].map(option=><option value={option} key={option}>{rotuloStatusAgendamento(option)}</option>)}
+						</select>}
+						{sent && canManage && <button type="button" onClick={() => changeStatus(item,"Concluido")} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><PackageCheck size={14}/>Recolhido</button>}
+						{sent && canManage && <button type="button" onClick={() => changeStatus(item,"Aguardando recontato")} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 px-3 py-2 text-xs font-bold text-orange-800"><PackageX size={14}/>Não recolhido</button>}
 						{(recontact || waitingCustomer) && canManage && !item.responsavel_id && <button type="button" onClick={() => runAction(() => assumirTratativa(item.id))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserCheck size={14}/>Assumir</button>}
 						{(recontact || waitingCustomer) && canManage && item.responsavel_id && <button type="button" onClick={() => runAction(() => liberarTratativa(item.id, { targetId: "", targetName: "" }))} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><UserMinus size={14}/>Liberar</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => openWhatsapp(item)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"><MessageCircle size={14}/>WhatsApp</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "contact", item })} className="rounded-lg border border-yellow-300 px-3 py-2 text-xs font-bold text-yellow-800">Confirmar contato</button>}
 						{(recontact || waitingCustomer) && canManage && <button type="button" onClick={() => setAction({ type: "reschedule", item })} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Reagendar</button>}
-						{waitingCustomer && canManage && <button type="button" onClick={() => { if (window.confirm("Cancelar este agendamento?")) void runAction(() => transicionarAgendamento(item.id, { status: "Cancelado", reason: "Cancelado pelo BackOffice." })); }} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700">Cancelar</button>}
-						{canManage && !TERMINAL_STATUS.has(item.status) && <button type="button" onClick={() => { if (window.confirm("Encerrar este agendamento como multa? Ele sairá do recontato e não contará nas metas de entrega.")) void runAction(() => transicionarAgendamento(item.id, { status: "Multa", reason: "Tentativas encerradas com encaminhamento para multa." })); }} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700">Multa</button>}
+						{waitingCustomer && canManage && <button type="button" onClick={() => changeStatus(item,"Cancelado")} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700">Cancelar</button>}
+						{canManage && !TERMINAL_STATUS.has(item.status) && <button type="button" onClick={() => changeStatus(item,"Multa")} className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700">Multa</button>}
 						<button type="button" onClick={() => showHistory(item)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold"><History size={14}/>Histórico</button>
 						{canManage && <button type="button" onClick={() => setModal(item)} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar</button>}
 						{canManage && <button type="button" onClick={() => { if (window.confirm("Excluir este agendamento?")) void runAction(() => excluirAgendamento(item.id)); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"><Trash2 size={14}/>Excluir</button>}
@@ -374,11 +385,11 @@ export default function AgendamentosV2Page() {
 					<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
 						<div className="min-w-0">
 							<p className="font-bold text-gray-950">({item.codigo_cliente || "Sem código"}) {item.cliente_nome || "Cliente sem nome"}</p>
-							<p className="mt-1 text-xs text-gray-500"><strong><Clock size={13}/>{appointmentTime(item)}</strong> · {item.tecnico_nome || "A definir"}</p>
+							<p className="mt-1 text-xs text-gray-500"><strong><Clock size={13}/>{appointmentTime(item)}</strong> · {item.regional || "Sem regional"} · {item.envios_regionais ?? 0} envio(s)</p>
 							<p className="mt-1 text-xs font-semibold text-gray-700">{item.cidade || "Cidade não informada"}</p>
 						</div>
 						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">Status
-							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) void runAction(() => transicionarAgendamento(item.id, { status: nextStatus, reason: `Status alterado pelo Backoffice no calendário diário: ${rotuloStatusAgendamento(item.status)} → ${rotuloStatusAgendamento(nextStatus)}.` })); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
+							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) changeStatus(item, nextStatus); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
 								<option value={item.status}>{rotuloStatusAgendamento(item)}</option>
 								{transitions.map((statusOption) => <option key={statusOption} value={statusOption}>{rotuloStatusAgendamento(statusOption)}</option>)}
 							</select>
@@ -395,7 +406,13 @@ export default function AgendamentosV2Page() {
 			onClose={() => setDispatchPlan(null)}
 			onError={setError}
 		/>}
-		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{String(entry.evento || "Evento").replaceAll("_", " ")}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
+		{action?.type === "transition" && <Overlay layerClass="z-[80]" title={action.resend ? "Reenvio à regional" : "Alterar status"} onClose={() => setAction(null)}>
+			<Justificativa item={action.item} target={action.target} resend={action.resend} saving={saving} error={error}
+				onSave={reason=>runAction(()=>transicionarAgendamento(action.item.id, {
+					status:action.target, reason, resend:action.resend, version:action.item.lock_version,
+				}))}/>
+		</Overlay>}
+		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{entry.evento==="REENVIO_REGIONAL" ? "Reenvio à regional" : String(entry.evento || "Evento").replaceAll("_", " ")}</p><p>{rotuloStatusAgendamento(entry.status_anterior)} → {rotuloStatusAgendamento(entry.status_novo)}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo.replace(/Enviado ao t[eé]cnico/g,"Enviado à regional")}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
 		{action?.type === "generalHistory" && <Overlay title="Histórico geral de movimentações" width="max-w-5xl" onClose={() => setAction(null)}>
 			<div className="mb-4 flex gap-2"><input value={generalHistorySearch} onChange={(event) => setGeneralHistorySearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void showGeneralHistory(1); }} className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm" placeholder="Buscar por cliente, código, O.S., pessoa ou evento..."/><button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">Buscar</button></div>
 			<div className="space-y-2">{generalHistory.items.map((entry) => <article key={`${entry.origem}-${entry.id}`} className="rounded-xl border p-3"><div className="flex flex-col justify-between gap-1 sm:flex-row"><p className="font-bold text-gray-900">{entry.cliente_nome || `Cliente ${entry.codigo_cliente || "-"}`} · O.S. {entry.os || "-"}</p><span className="text-xs text-gray-500">{formatDateTime(entry.criado_em)}</span></div><p className="mt-1 text-sm text-gray-700">{String(entry.evento || "Evento").replaceAll("_", " ")}{entry.status_anterior || entry.status_novo ? ` · ${rotuloStatusAgendamento(entry.status_anterior) || "-"} → ${rotuloStatusAgendamento(entry.status_novo) || "-"}` : ""}</p><p className="mt-1 text-xs text-gray-500">Movimentado por {entry.usuario_nome || "Sistema"}{entry.motivo ? ` · ${entry.motivo.replace(/Enviado ao t[eé]cnico/g, "Enviado à regional")}` : ""}</p></article>)}{!generalHistory.items.length && <p className="py-8 text-center text-sm text-gray-500">Nenhuma movimentação encontrada.</p>}</div>
@@ -403,7 +420,6 @@ export default function AgendamentosV2Page() {
 		</Overlay>}
 		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
 		{action?.type === "reschedule" && <RescheduleModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => reagendarAgendamento(action.item.id, payload))}/>} 
-		{action?.type === "notCollected" && <NotCollectedModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(motivo) => runAction(() => registrarNaoRecolhido({ agendamento: action.item, motivo }))}/>} 
 		{recontactSettings && <RecontactSettingsModal
 			initialMessage={recontactSettings.message}
 			saving={saving}
@@ -529,15 +545,11 @@ function RecontactSettingsModal({ initialMessage, saving, onClose, onSave, onRun
 
 function ContactModal({ item, saving, onClose, onConfirm }) {
 	const [channel, setChannel] = useState("WhatsApp"); const [note, setNote] = useState("");
-	return <Overlay title="Registrar contato" onClose={onClose}><p className="mb-4 text-sm text-gray-600">Registre a tentativa realizada com {item.cliente_nome || "o cliente"} e informe se houve contato confirmado.</p><label className="block text-xs font-bold">Canal<select value={channel} onChange={(e) => setChannel(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>WhatsApp</option><option>Telefone</option><option>Outro</option></select></label><label className="mt-3 block text-xs font-bold">Observação<textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><div className="mt-4 grid gap-2 sm:grid-cols-2"><button type="button" disabled={saving} onClick={() => onConfirm({ confirmed: false, channel, note })} className="rounded-xl border px-4 py-3 text-sm font-bold">Registrar tentativa</button><button type="button" disabled={saving} onClick={() => onConfirm({ confirmed: true, channel, note })} className="btn-primary">Contato confirmado</button></div></Overlay>;
+	return <Overlay title="Registrar contato" onClose={onClose}><p className="mb-4 text-sm text-gray-600">Registre a tentativa realizada com {item.cliente_nome || "o cliente"} e informe se houve contato confirmado.</p><label className="block text-xs font-bold">Canal<select value={channel} onChange={(e) => setChannel(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>WhatsApp</option><option>Telefone</option><option>Outro</option></select></label><label className="mt-3 block text-xs font-bold">Motivo do contato confirmado<textarea maxLength={900} value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><div className="mt-4 grid gap-2 sm:grid-cols-2"><button type="button" disabled={saving} onClick={() => onConfirm({ confirmed: false, channel, note })} className="rounded-xl border px-4 py-3 text-sm font-bold">Registrar tentativa</button><button type="button" disabled={saving || !note.trim()} onClick={() => onConfirm({ confirmed: true, channel, note })} className="btn-primary">Contato confirmado</button></div></Overlay>;
 }
 
-function NotCollectedModal({ item, saving, onClose, onConfirm }) {
-	const [reason, setReason] = useState("");
-	return <Overlay title="Retirada não realizada" onClose={onClose}><p className="mb-4 text-sm text-gray-600">Informe por que o equipamento de {item.cliente_nome || "este cliente"} não foi recolhido.</p><label className="block text-xs font-bold">Motivo<textarea value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={4} placeholder="Descreva o motivo da tentativa sem sucesso."/></label><button type="button" disabled={saving || !reason.trim()} onClick={() => onConfirm(reason.trim())} className="mt-4 w-full rounded-xl bg-orange-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">Enviar para recontato</button></Overlay>;
-}
 
 function RescheduleModal({ item, saving, onClose, onConfirm }) {
 	const [date, setDate] = useState(""); const [time, setTime] = useState(""); const [shift, setShift] = useState("Manha"); const [reason, setReason] = useState(""); const [note, setNote] = useState("");
-	return <Overlay title="Reagendar retirada" onClose={onClose}><div className="rounded-xl bg-gray-50 p-3 text-sm"><p className="font-bold">{item.cliente_nome || item.codigo_cliente}</p><p>Data anterior: {formatDate(item.data)} · Próxima tentativa: {(item.tentativa_retirada || 1) + 1}ª</p><p>Motivo anterior: {item.motivo_nao_recolhimento || "Não informado"}</p></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Nova data<input required type="date" min={todayKey()} value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Horário<input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Período<select value={shift} onChange={(e) => setShift(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>Manha</option><option>Tarde</option><option>Integral</option></select></label><label className="text-xs font-bold">Motivo<select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option value="">Selecione</option><option>Nova data solicitada pelo cliente</option><option>Cliente ausente</option><option>Atendimento não realizado</option><option>Imprevisto operacional</option><option>Técnico não compareceu</option><option>Problema de acesso ao endereço</option><option>Outros</option></select></label></div><label className="mt-3 block text-xs font-bold">Observações<textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><button type="button" disabled={saving || !date || !reason} onClick={() => onConfirm({ date, time, shift, reason, note })} className="btn-primary mt-4 w-full">Confirmar reagendamento</button></Overlay>;
+	return <Overlay title="Reagendar retirada" onClose={onClose}><div className="rounded-xl bg-gray-50 p-3 text-sm"><p className="font-bold">{item.cliente_nome || item.codigo_cliente}</p><p>Data anterior: {formatDate(item.data)} · Próxima tentativa: {(item.envios_regionais || 0) + 1}ª</p><p>Motivo anterior: {item.motivo_nao_recolhimento || "Não informado"}</p></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Nova data<input required type="date" min={todayKey()} value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Horário<input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="mt-1 w-full rounded-xl border p-3"/></label><label className="text-xs font-bold">Período<select value={shift} onChange={(e) => setShift(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option>Manha</option><option>Tarde</option><option>Integral</option></select></label><label className="text-xs font-bold">Motivo<select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-xl border p-3"><option value="">Selecione</option><option>Nova data solicitada pelo cliente</option><MotivosRegionais/><option>Atendimento não realizado</option><option>Imprevisto operacional</option><option>Problema de acesso ao endereço</option><option>Outros</option></select></label></div><label className="mt-3 block text-xs font-bold">Observações (obrigatórias para Outros)<textarea maxLength={900} value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border p-3" rows={3}/></label><button type="button" disabled={saving || !date || !reason || (reason==="Outros" && !note.trim())} onClick={() => onConfirm({ date, time, shift, reason, note })} className="btn-primary mt-4 w-full">Confirmar reagendamento</button></Overlay>;
 }

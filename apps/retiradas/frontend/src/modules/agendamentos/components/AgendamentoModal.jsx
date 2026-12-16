@@ -305,10 +305,11 @@ const AgendamentoModal = ({
 							htmlFor="agendamento-status"
 							className="mb-1.5 block text-xs font-semibold text-gray-600"
 						>
-							Status
+							Status{agendamento ? " · altere pela fila ou pelo calendário" : ""}
 						</label>
 						<select
 							id="agendamento-status"
+							disabled={Boolean(agendamento)}
 							className={inputClass}
 							value={form.status}
 							onChange={(event) => set("status", event.target.value)}
