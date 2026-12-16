@@ -1,7 +1,7 @@
 const cityKey = field => `translate(upper(btrim(${field})), 'ÁÀÃÂÉÊÍÓÔÕÚÇ', 'AAAAEEIOOOUC')`;
 
 // Preserva o vínculo existente e só infere cidades com uma única regional ativa.
-const BASE = `(select t.*, case when coalesce(upper(btrim(t.regional)), '') in ('','SEM REGIONAL','-')
+const RESOLVED = `(select t.*, case when coalesce(upper(btrim(t.regional)), '') in ('','SEM REGIONAL','-')
  then c.nome_regional else btrim(t.regional) end regional_resolvida
  from agendamentos t left join (
    select ${cityKey("rc.nome")} cidade_chave, min(r.nome) nome_regional
@@ -9,11 +9,29 @@ const BASE = `(select t.*, case when coalesce(upper(btrim(t.regional)), '') in (
    group by 1 having count(distinct r.id)=1
  ) c on c.cidade_chave=${cityKey("t.cidade")})`;
 
+// Um sucessor legado usa o id interno do original como documento. Não agrupar
+// apenas por cliente, nem ocultar registros com vínculos ambíguos.
+const LINKS = `with registros as (
+ select id,document_id_original,legacy_path,codigo_cliente,criado_em,os,regional_resolvida from ${RESOLVED} r
+), pares as (
+ select a.id anterior,b.id atual,count(*) over(partition by a.id) filhos
+ from registros a join registros b on b.document_id_original=a.id and a.id<>b.id
+ and b.legacy_path='agendamentos/'||a.id
+ and a.codigo_cliente=b.codigo_cliente and nullif(trim(a.codigo_cliente),'') is not null
+ and a.criado_em=b.criado_em and a.regional_resolvida is not distinct from b.regional_resolvida
+ and nullif(trim(a.os),'') is not distinct from nullif(trim(b.os),'')
+)
+select anterior,atual from pares p where filhos=1
+ and not exists(select 1 from pares x where x.atual=p.anterior or x.anterior=p.atual)`;
+
+const BASE = `(select r.* from ${RESOLVED} r
+ where not exists(select 1 from (${LINKS}) links where links.anterior=r.id))`;
+
 // A data da visita (não o dia do clique) reúne os registros do mesmo encaminhamento.
 const HISTORY = `with base as (
  select id, document_id_original, data, status, regional_resolvida,
- case when nullif(btrim(os),'') is null or btrim(os) in ('0','-') then 'id:'||id
- else 'os:'||btrim(os) end chave from ${BASE} resolved
+ case when nullif(btrim(os),'') is null or btrim(os) in ('0','-') then 'id:'||coalesce(links.atual,id)
+ else 'os:'||btrim(os) end chave from ${RESOLVED} resolved left join (${LINKS}) links on links.anterior=id
 ), identificadores as (
  select ref,min(id) id from (
    select id,id ref from base union all select id,document_id_original from base
@@ -99,7 +117,8 @@ function ranking(rows) {
 		orders.set(key, {
 			count: Math.max(previous?.count || 0, row.envios_regionais),
 			regional: previous?.regional || row.motivo_regional,
-			late: previous?.late || row.atrasado,
+			sent: previous?.sent || row.status !== "Aguardando recontato",
+			late: previous?.late || (row.status !== "Aguardando recontato" && row.atrasado),
 		});
 	}
 	return Array.from(groups, ([regional, orders]) => {
@@ -107,6 +126,7 @@ function ranking(rows) {
 		const repeats = items.filter(item => item.count >= 2);
 		return {
 			regional, total: items.length, reincidentes: repeats.length,
+			recontatos: items.filter(item => !item.sent).length,
 			tres: items.filter(item => item.count >= 3).length,
 			atrasados: items.filter(item => item.late).length,
 			comMotivoRegional: repeats.filter(item => item.regional).length,
@@ -114,4 +134,4 @@ function ranking(rows) {
 	}).sort((a,b) => b.reincidentes - a.reincidentes || b.total - a.total || a.regional.localeCompare(b.regional));
 }
 
-module.exports = { BASE, HISTORY, COUNT, FIELDS, ranking };
+module.exports = { LINKS, BASE, HISTORY, COUNT, FIELDS, ranking };

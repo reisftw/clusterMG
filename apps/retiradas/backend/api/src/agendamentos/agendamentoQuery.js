@@ -34,6 +34,8 @@ async function list(query = {}, user = {}) {
 	const params = [];
 	const regional = scopedRegional(user);
 	if (regional) addFilter(where, params, "lower(regional_resolvida)=lower(?)", regional);
+	const regionalQueue = query.status === "Enviado ao tecnico";
+	const statusIndex = where.length;
 	if (query.status) addFilter(where, params, "status=?", query.status);
 	if (query.technician) addFilter(where, params, "tecnico_nome=?", query.technician);
 	if ([true, "1", "true"].includes(query.unassigned)) where.push("responsavel_id is null");
@@ -63,11 +65,19 @@ async function list(query = {}, user = {}) {
 		: "data asc, coalesce(hora,'23:59'::time) asc, created_at asc";
 	const source = `from (select * from ${regionalStats.BASE} resolved ${clause}) a
 		left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id`;
-	const regionalQueue = query.status === "Enviado ao tecnico";
-	const ranking = regionalQueue ? regionalStats.ranking((await db.query(
-		`select a.id, a.os, a.regional_resolvida as regional, ${regionalStats.COUNT} as envios_regionais,
-		 h.motivo_regional, h.ultimo_envio < now()-interval '24 hours' as atrasado ${source}`, params,
-	)).rows) : [];
+	// Amplia apenas o ranking. A lista continua exclusiva do status selecionado.
+	let ranking = [];
+	if (regionalQueue) {
+		const scope = [...where];
+		scope[statusIndex] = `(${scope[statusIndex]} or status='Aguardando recontato')`;
+		const result = await db.query(
+			`select a.id, a.os, a.status, a.regional_resolvida as regional, ${regionalStats.COUNT} as envios_regionais,
+			 h.motivo_regional, h.ultimo_envio < now()-interval '24 hours' as atrasado
+			 from (select * from ${regionalStats.BASE} resolved where ${scope.join(" and ")}) a
+			 join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id where h.total_envios>0`, params,
+		);
+		ranking = regionalStats.ranking(result.rows);
+	}
 	const filters = [];
 	const filteredParams = [...params];
 	if (regionalQueue && query.regional) addFilter(filters, filteredParams,

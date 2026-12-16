@@ -1,4 +1,5 @@
 const db = require("../db");
+const regionalStats = require("./regionalAttempts");
 const documents = require("../documents");
 const { broadcastRealtime } = require("../realtime");
 const { getUserRegional } = require("../security/regionalScope");
@@ -334,8 +335,12 @@ async function history(id) {
 	const lookupId = String(id || "").trim();
 	const result = await db.query(
 		`select h.* from agendamentos_historico h
-		 join agendamentos a on a.id=h.agendamento_id
-		 where a.id=$1 or a.document_id_original=$1 or a.legacy_path=$2
+		 join (
+		   select id from ${regionalStats.BASE} resolved
+		   where id=$1 or document_id_original=$1 or legacy_path=$2
+		   order by (id=$1) desc, (legacy_path=$2) desc nulls last limit 1
+		 ) a on h.agendamento_id=a.id or h.agendamento_id in
+		   (select anterior from (${regionalStats.LINKS}) links where links.atual=a.id)
 		 order by h.criado_em desc,h.id desc`,
 		[lookupId, `agendamentos/${lookupId}`],
 	);
