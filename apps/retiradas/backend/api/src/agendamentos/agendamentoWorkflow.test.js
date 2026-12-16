@@ -33,8 +33,15 @@ test("ranking separa motivo regional e deduplica O.S.", () => {
 	const result = ranking([row, row, { ...row, os:"002", envios_regionais:2, motivo_regional:true },
 		{ ...row, regional:"Sul", envios_regionais:1 }]);
 	assert.equal(result.length, 2);
-	assert.deepEqual(result[0], { regional:"CENTRO", total:2, reincidentes:2, tres:1, atrasados:0, comMotivoRegional:1 });
+	assert.deepEqual(result[0], { regional:"CENTRO", total:2, recontatos:0, reincidentes:2, tres:1, atrasados:0, comMotivoRegional:1 });
 	assert.equal(result[1].reincidentes, 0);
+});
+
+test("mantém a reincidência no recontato sem inflar a fila nem o atraso", () => {
+	const { ranking } = require("./regionalAttempts");
+	const item = { id:"a", regional:"Sul", status:"Aguardando recontato", envios_regionais:3, atrasado:true };
+	const [row] = ranking([item, item]);
+	assert.deepEqual(row, { regional:"SUL", total:1, recontatos:1, reincidentes:1, tres:1, atrasados:0, comMotivoRegional:0 });
 });
 
 test("valida transicoes operacionais", () => {

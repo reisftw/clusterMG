@@ -242,41 +242,41 @@ function createAgendamentosRouter({
 
 	router.get("/:id/historico", requireView, async (req, res, next) => {
 		try {
-			await appointmentForAction(req);
-			res.json({ items: await getWorkflowService().history(req.params.id) });
+			const current = await appointmentForAction(req);
+			res.json({ items: await getWorkflowService().history(current.database_id) });
 		} catch (error) { next(error); }
 	});
 
 	router.post("/:id/assumir", requireCsrfToken, requireManage, async (req, res, next) => {
-		try { await appointmentForAction(req); res.json({ item: await getWorkflowService().claim(req.params.id, req.user) }); } catch (error) { next(error); }
+		try { const current = await appointmentForAction(req); res.json({ item: await getWorkflowService().claim(current.database_id, req.user) }); } catch (error) { next(error); }
 	});
 
 	router.post("/:id/liberar", requireCsrfToken, requireManage, async (req, res, next) => {
-		try { await appointmentForAction(req); res.json({ item: await getWorkflowService().release(req.params.id, req.user, req.body || {}) }); } catch (error) { next(error); }
+		try { const current = await appointmentForAction(req); res.json({ item: await getWorkflowService().release(current.database_id, req.user, req.body || {}) }); } catch (error) { next(error); }
 	});
 
 	router.post("/:id/whatsapp", requireCsrfToken, requireManage, async (req, res, next) => {
-		try { await appointmentForAction(req); res.json(await getWorkflowService().openWhatsapp(req.params.id, req.user, req.body || {})); } catch (error) { next(error); }
+		try { const current = await appointmentForAction(req); res.json(await getWorkflowService().openWhatsapp(current.database_id, req.user, req.body || {})); } catch (error) { next(error); }
 	});
 
 	router.post("/:id/contatos", requireCsrfToken, requireManage, async (req, res, next) => {
 		try {
-			await appointmentForAction(req);
+			const current = await appointmentForAction(req);
 			const item = req.body?.confirmed
-				? await getWorkflowService().confirmContact(req.params.id, req.user, req.body || {})
-				: await getWorkflowService().recordContactAttempt(req.params.id, req.user, req.body || {});
+				? await getWorkflowService().confirmContact(current.database_id, req.user, req.body || {})
+				: await getWorkflowService().recordContactAttempt(current.database_id, req.user, req.body || {});
 			res.json({ item });
 		} catch (error) { next(error); }
 	});
 
 	router.post("/:id/reagendar", requireCsrfToken, requireManage, async (req, res, next) => {
-		try { await appointmentForAction(req); res.json({ item: await getWorkflowService().reschedule(req.params.id, req.user, req.body || {}) }); } catch (error) { next(error); }
+		try { const current = await appointmentForAction(req); res.json({ item: await getWorkflowService().reschedule(current.database_id, req.user, req.body || {}) }); } catch (error) { next(error); }
 	});
 
 	router.post("/:id/transicao", requireCsrfToken, requireManage, async (req, res, next) => {
 		try {
-			await appointmentForAction(req);
-			res.json({ item: await getWorkflowService().transition(req.params.id, { status: req.body?.status, reason: req.body?.reason, resend: req.body?.resend === true, version: req.body?.version, source: "manual" }, req.user) });
+			const current = await appointmentForAction(req);
+			res.json({ item: await getWorkflowService().transition(current.database_id, { status: req.body?.status, reason: req.body?.reason, resend: req.body?.resend === true, version: req.body?.version, source: "manual" }, req.user) });
 		} catch (error) { next(error); }
 	});
 
