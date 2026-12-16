@@ -6,6 +6,37 @@ const db = require("../db");
 const documents = require("../documents");
 const workflow = require("./agendamentoWorkflow");
 
+test("motivo obrigatório e reenvio com versão única", async t => {
+	for (const reason of [" ", "Outros", null, {}]) assert.throws(() => workflow.requiredReason(reason), { statusCode: 422 });
+	const row = { id: "a", status: workflow.STATUS.SENT, lock_version: 3 };
+	const events = [];
+	t.mock.method(db, "connect", async () => ({
+		release() {},
+		async query(sql, values) {
+			if (sql.includes("update agendamentos set status")) row.lock_version++;
+			if (sql.includes("insert into agendamentos_historico")) events.push(values);
+			return { rows: [row] };
+		},
+	}));
+	const send = { status: row.status, reason: "Regional não retornou", resend: true, version: 3 };
+	await workflow.transition("a", send, { uid: "id" });
+	await assert.rejects(workflow.transition("a", send, {}), { statusCode: 409 });
+	await workflow.transition("a", { ...send, resend: false }, {});
+	assert.equal(events.length, 1);
+	assert.equal(events[0][1], "REENVIO_REGIONAL");
+	assert.equal(events[0][8], send.reason);
+});
+
+test("ranking separa motivo regional e deduplica O.S.", () => {
+	const { ranking } = require("./regionalAttempts");
+	const row = { id:"a", os:"001", regional:"Centro", envios_regionais:3 };
+	const result = ranking([row, row, { ...row, os:"002", envios_regionais:2, motivo_regional:true },
+		{ ...row, regional:"Sul", envios_regionais:1 }]);
+	assert.equal(result.length, 2);
+	assert.deepEqual(result[0], { regional:"CENTRO", total:2, reincidentes:2, tres:1, atrasados:0, comMotivoRegional:1 });
+	assert.equal(result[1].reincidentes, 0);
+});
+
 test("valida transicoes operacionais", () => {
 	assert.doesNotThrow(() => workflow.assertTransition("Nao recolhido", "Aguardando recontato"));
 	assert.doesNotThrow(() => workflow.assertTransition("Aguardando dia", "Aguardando recontato"));
@@ -151,7 +182,7 @@ test("multa encerra e preserva ou atribui o responsavel", async () => {
 	documents.upsertDocument = async () => ({});
 
 	try {
-		const item = await workflow.transition("appointment-2", { status: "Multa" }, { uid: "admin" });
+		const item = await workflow.transition("appointment-2", { status: "Multa", reason: "Tentativas esgotadas" }, { uid: "admin" });
 		const update = queries.find(({ sql }) => sql.includes("update agendamentos set status"));
 		assert.match(update.sql, /responsavel_id=case when \$2=\$8 then coalesce\(responsavel_id,\$9\)/);
 		assert.equal(update.params[7], "Multa");

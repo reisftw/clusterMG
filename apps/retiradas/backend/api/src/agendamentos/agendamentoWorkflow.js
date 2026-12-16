@@ -196,8 +196,24 @@ async function registerDailyFine(row, user) {
 	broadcastRealtime("acompanhamento", { action: "fine", collectionPath: "acompanhamento_diario", documentId: date });
 }
 
-async function transition(id, { status, reason = "", source = "manual", data = {}, automatic = false }, user) {
+function requiredReason(reason, note = "") {
+	const value = typeof reason === "string" ? reason.trim() : "";
+	const detail = typeof note === "string" ? note.trim() : "";
+	if (!value || (value === "Outros" && !detail)) throw httpError(422, "Informe o motivo da alteração e detalhe quando escolher Outros.");
+	if (value.length + detail.length > 1000) throw httpError(422, "Limite a justificativa a 1.000 caracteres.");
+	return value;
+}
+
+async function transition(id, { status, resend = false, version, reason = "", source = "manual", data = {}, automatic = false }, user) {
 	const result = await withLockedAppointment(id, async (client, row) => {
+		if (!automatic) reason = requiredReason(reason);
+		if (resend) {
+			if (row.status !== STATUS.SENT || status !== STATUS.SENT || !Number.isSafeInteger(version) || version !== Number(row.lock_version)) {
+				throw httpError(409, "A ordem mudou. Atualize a fila antes de reenviar.");
+			}
+		} else if (status === row.status) {
+			return { item: row, becameFine: false };
+		}
 		assertTransition(row.status, status);
 		const by = actor(user);
 		const now = new Date().toISOString();
@@ -216,7 +232,7 @@ async function transition(id, { status, reason = "", source = "manual", data = {
 			 lock_version=lock_version+1 where id=$1 returning *`,
 			[row.id, status, recontact, completed, automatic, JSON.stringify(data), slaHours, STATUS.FINE, by.id, by.name],
 		);
-		await addHistory(client, row, { event: "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now } });
+		await addHistory(client, row, { event: resend ? "REENVIO_REGIONAL" : "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now, regional: row.regional, os: row.os } });
 		return { item: result.rows[0], becameFine: status === STATUS.FINE };
 	});
 	if (result.becameFine) await registerDailyFine(result.item, user);
@@ -270,6 +286,7 @@ async function openWhatsapp(id, user, { phone = "" } = {}) {
 
 async function confirmContact(id, user, { channel = "WhatsApp", phone = "", note = "" } = {}) {
 	return withLockedAppointment(id, async (client, row) => {
+		if (row.status !== STATUS.CUSTOMER) note = requiredReason(note);
 		assertTransition(row.status, STATUS.CUSTOMER);
 		const normalized = phone ? normalizePhone(phone) : "";
 		const result = await client.query(
@@ -293,6 +310,7 @@ async function recordContactAttempt(id, user, { channel = "WhatsApp", note = "" 
 }
 
 async function reschedule(id, user, { date, time = "", shift = "", phone = "", reason = "", note = "", technician = "" }) {
+	reason = requiredReason(reason, note);
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) throw httpError(422, "Informe uma nova data válida.");
 	const by = actor(user);
 	const item = await withLockedAppointment(id, async (client, row) => {
@@ -369,4 +387,4 @@ async function generalHistory({ page = 1, limit = 25, search = "" } = {}, user =
 	};
 }
 
-module.exports = { STATUS, TERMINAL, ALLOWED_TRANSITIONS, actor, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history, generalHistory };
+module.exports = { requiredReason, STATUS, TERMINAL, ALLOWED_TRANSITIONS, actor, assertTransition, normalizePhone, formatAppointmentDate, buildWhatsappMessage, getRecontactSettings, saveRecontactSettings, transition, claim, release, openWhatsapp, confirmContact, recordContactAttempt, reschedule, history, generalHistory };

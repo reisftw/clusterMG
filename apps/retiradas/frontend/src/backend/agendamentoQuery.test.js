@@ -17,6 +17,21 @@ afterEach(() => {
 	delete require.cache[scopePath];
 });
 
+it("preserva filtros regionais, paginação e escopo na consulta de reincidência", async () => {
+	const query = vi.fn(async (sql, values) => {
+		const indices = [...sql.matchAll(/\$(\d+)/g)].map(match => Number(match[1]));
+		expect(Math.max(0, ...indices)).toBe(values.length);
+		return { rows: [] };
+	});
+	mockModule(dbPath, { query });
+	mockModule(scopePath, { getUserRegional: () => "Sul" });
+	const service = require("./api/src/agendamentos/agendamentoQuery.js");
+	await service.list({ period:"all", status:"Enviado ao tecnico", regional:"SUL", minAttempts:"3", overdue:"1", page:2 }, { role:"supervisor" });
+	const [sql, values] = query.mock.calls.find(([statement]) => statement.includes("limit $"));
+	expect(sql).toContain("interval '24 hours'");
+	expect(values).toEqual(["Sul", "Enviado ao tecnico", "SUL", 3, 25, 25]);
+});
+
 it("separa pendentes das filas de recontato", async () => {
 	const query = vi.fn(async (sql) => {
 		if (String(sql).includes("distinct tecnico_nome")) return { rows: [] };

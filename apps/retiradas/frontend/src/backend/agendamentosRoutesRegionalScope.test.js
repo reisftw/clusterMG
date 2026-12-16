@@ -155,7 +155,7 @@ describe("IDOR + DTO: PUT/DELETE/POST /api/agendamentos — escopo regional e va
 		const app = buildApp(fakeUser("supervisor", "Metropolitana SUB2"));
 		const response = await request(app)
 			.put("/api/agendamentos/ag-1")
-			.send(validPayload({ status: "Concluido" }));
+			.send(validPayload({ observacao: "Atualização de cadastro" }));
 		expect(response.status).toBe(200);
 		expect(repoMock.updateAppointment).toHaveBeenCalled();
 	});
@@ -321,6 +321,14 @@ describe("Auditoria (Fase D — docs/TECHNICAL-AUDIT.md, achado #5)", () => {
 		);
 	});
 
+	it("PUT não altera status fora do fluxo com justificativa", async () => {
+		repoMock.getAppointment.mockResolvedValue({ id: "ag-1", regional: "Metropolitana SUB2", status: "Aguardando dia" });
+		const app = buildApp(fakeUser("admin", "Metropolitana SUB2"));
+		const result = await request(app).put("/api/agendamentos/ag-1").send(validPayload({ status: "Concluido" }));
+		expect(result.status).toBe(409);
+		expect(repoMock.updateAppointment).not.toHaveBeenCalled();
+	});
+
 	it("PUT registra auditoria de atualização com before/after", async () => {
 		repoMock.getAppointment.mockResolvedValue({
 			id: "ag-1",
@@ -330,7 +338,7 @@ describe("Auditoria (Fase D — docs/TECHNICAL-AUDIT.md, achado #5)", () => {
 		const app = buildApp(fakeUser("admin", "Metropolitana SUB2"));
 		const response = await request(app)
 			.put("/api/agendamentos/ag-1")
-			.send(validPayload({ status: "Concluido" }));
+			.send(validPayload({ observacao: "Atualização de cadastro" }));
 		expect(response.status).toBe(200);
 		expect(auditLogMock.recordAuditLog).toHaveBeenCalledWith(
 			expect.objectContaining({ action: "update", recordId: "ag-1" }),

@@ -276,7 +276,7 @@ function createAgendamentosRouter({
 	router.post("/:id/transicao", requireCsrfToken, requireManage, async (req, res, next) => {
 		try {
 			await appointmentForAction(req);
-			res.json({ item: await getWorkflowService().transition(req.params.id, { status: req.body?.status, reason: req.body?.reason, source: "manual" }, req.user) });
+			res.json({ item: await getWorkflowService().transition(req.params.id, { status: req.body?.status, reason: req.body?.reason, resend: req.body?.resend === true, version: req.body?.version, source: "manual" }, req.user) });
 		} catch (error) { next(error); }
 	});
 
@@ -337,6 +337,9 @@ function createAgendamentosRouter({
 					req.user,
 					stripClientActorFields(req.validated.body),
 				);
+				if (scopedPayload.status && scopedPayload.status !== (current.status || "Aguardando dia")) {
+					return res.status(409).json({ error: "Altere o status na fila ou no calendário e informe o motivo." });
+				}
 				const payload = withUpdateActor(scopedPayload, req.user);
 				const item = await agendamentosRepository.updateAppointment(id, payload);
 				const changedFields = auditLog.calculateChangedFields(current, item);
