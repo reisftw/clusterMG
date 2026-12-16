@@ -101,7 +101,7 @@ function getWorkflowService() {
 function getBackofficeDispatchService() { return require("../backofficeDispatchService"); }
 
 async function appointmentForAction(req) {
-	const current = await agendamentosRepository.getAppointment(req.params.id);
+	const current = await agendamentosRepository.getRegionalAppointment(req.params.id);
 	if (!current) {
 		const error = new Error("Agendamento não encontrado.");
 		error.statusCode = 404;

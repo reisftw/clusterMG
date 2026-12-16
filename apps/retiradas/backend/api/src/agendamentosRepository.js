@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const db = require("./db");
+const regionalStats = require("./agendamentos/regionalAttempts");
 
 const COLLECTIONS = Object.freeze({
 	appointments: "agendamentos",
@@ -777,9 +778,9 @@ async function listAppointmentDocuments({
 	const offsetParam = params.length;
 	const config = CONFIG[COLLECTIONS.appointments];
 	const result = await db.query(
-		`select a.*, ${require("./agendamentos/regionalAttempts").COUNT} as envios_regionais, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
-		 from ${config.table} a
-		 left join (${require("./agendamentos/regionalAttempts").HISTORY}) h on h.agendamento_id=a.id
+		`select a.*, ${regionalStats.FIELDS}, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
+		 from ${regionalStats.BASE} a
+		 left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id
 		 left join (
 			select agendamento_id,
 			       jsonb_agg(jsonb_build_object(
@@ -827,6 +828,19 @@ async function getAppointment(id) {
 	const result = await db.query(
 		`select * from ${config.table} where document_id_original = $1 limit 1`,
 		[documentId],
+	);
+	return result.rows[0] ? dataFromDocument(config.mapper(result.rows[0])) : null;
+}
+
+async function getRegionalAppointment(id) {
+	const documentId = text(id);
+	const path = `${COLLECTIONS.appointments}/${documentId}`;
+	const config = CONFIG[COLLECTIONS.appointments];
+	const result = await db.query(
+		`select a.*, a.regional_resolvida as regional from ${regionalStats.BASE} a
+		 where id=$1 or document_id_original=$1 or legacy_path=$2 or id=$3
+		 order by (id=$1) desc, (legacy_path=$2) desc nulls last limit 1`,
+		[documentId, path, hashPath(path)],
 	);
 	return result.rows[0] ? dataFromDocument(config.mapper(result.rows[0])) : null;
 }
@@ -1091,6 +1105,7 @@ module.exports = {
 	deleteDocument,
 	findClienteByCodigo,
 	getAppointment,
+	getRegionalAppointment,
 	getDocument,
 	getPipelineBlock,
 	getPipelineCatalog,

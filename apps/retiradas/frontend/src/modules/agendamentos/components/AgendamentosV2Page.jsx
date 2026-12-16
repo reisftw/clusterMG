@@ -65,9 +65,9 @@ const calendarDays = (month) => {
 const DAILY_STATUS_TRANSITIONS = {
 	"Aguardando dia": ["Enviado ao tecnico", "Concluido", "Aguardando recontato", "Cancelado", "Multa"],
 	"Enviado ao tecnico": ["Concluido", "Entregue", "Nao recolhido", "Aguardando recontato", "Cancelado", "Multa"],
-	"Nao recolhido": ["Concluido", "Aguardando recontato", "Cancelado", "Multa"],
-	"Aguardando recontato": ["Aguardando cliente", "Aguardando dia", "Concluido", "Cancelado", "Multa"],
-	"Aguardando cliente": ["Aguardando dia", "Aguardando recontato", "Cancelado", "Multa"],
+	"Nao recolhido": [STATUS_ENVIO_REGIONAL, "Concluido", "Aguardando recontato", "Cancelado", "Multa"],
+	"Aguardando recontato": [STATUS_ENVIO_REGIONAL, "Aguardando cliente", "Aguardando dia", "Concluido", "Cancelado", "Multa"],
+	"Aguardando cliente": [STATUS_ENVIO_REGIONAL, "Aguardando dia", "Aguardando recontato", "Cancelado", "Multa"],
 };
 
 const TERMINAL_STATUS = new Set(["Entregue", "Concluido", "Cancelado", "Multa"]);
