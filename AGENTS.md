@@ -47,9 +47,13 @@ new branch or worktree.
    local screenshots, credentials, or production environment files.
 5. Migrations must be additive, idempotent when possible, and documented with
    a rollback plan. Do not run migrations from a development task.
-6. Deployment is never a side effect of a push. A human starts the appropriate
-   manual GitHub Actions release workflow after CI is green and approvals are
-   granted.
+6. Deployment is never a side effect of a push. After CI is green and required
+   approvals are granted, a human starts the manual GitHub Actions release
+   workflow, with one exception: for an explicitly authorized Retiradas
+   production release, Codex should dispatch deploy-retiradas.yml on the
+   approved master revision and verify production without asking the user
+   to click Run workflow. Never bypass GitHub checks or environment approvals.
+   This exception does not apply to other products.
 
 ## Verification
 
