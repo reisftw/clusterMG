@@ -32,9 +32,9 @@ const TERMINAL = new Set([STATUS.DELIVERED, STATUS.COMPLETED, STATUS.CANCELLED, 
 const ALLOWED_TRANSITIONS = Object.freeze({
 	[STATUS.WAITING]: new Set([STATUS.SENT, STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
 	[STATUS.SENT]: new Set([STATUS.COMPLETED, STATUS.DELIVERED, STATUS.NOT_COLLECTED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
-	[STATUS.NOT_COLLECTED]: new Set([STATUS.SENT, STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
-	[STATUS.RECONTACT]: new Set([STATUS.SENT, STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED, STATUS.FINE]),
-	[STATUS.CUSTOMER]: new Set([STATUS.SENT, STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.NOT_COLLECTED]: new Set([STATUS.COMPLETED, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.RECONTACT]: new Set([STATUS.CUSTOMER, STATUS.WAITING, STATUS.COMPLETED, STATUS.CANCELLED, STATUS.FINE]),
+	[STATUS.CUSTOMER]: new Set([STATUS.WAITING, STATUS.RECONTACT, STATUS.CANCELLED, STATUS.FINE]),
 	[STATUS.DELIVERED]: new Set(),
 	[STATUS.COMPLETED]: new Set(),
 	[STATUS.CANCELLED]: new Set(),
@@ -70,7 +70,8 @@ function httpError(statusCode, message, details) {
 	return error;
 }
 
-function assertTransition(from, to) {
+function assertTransition(from, to, manualRegional = false) {
+	if (manualRegional && to === STATUS.SENT && [STATUS.NOT_COLLECTED, STATUS.RECONTACT, STATUS.CUSTOMER].includes(from)) return;
 	if (from === to) return;
 	if (!ALLOWED_TRANSITIONS[from]?.has(to)) {
 		throw httpError(409, `Transição inválida de ${from || "status vazio"} para ${to}.`);
@@ -214,7 +215,7 @@ async function transition(id, { status, resend = false, version, reason = "", so
 		} else if (status === row.status) {
 			return { item: row, becameFine: false };
 		}
-		assertTransition(row.status, status);
+		assertTransition(row.status, status, !automatic && source === "manual");
 		const by = actor(user);
 		const now = new Date().toISOString();
 		const recontact = status === STATUS.RECONTACT;

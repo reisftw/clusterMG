@@ -39,10 +39,11 @@ test("ranking separa motivo regional e deduplica O.S.", () => {
 
 test("valida transicoes operacionais", () => {
 	for (const from of ["Aguardando dia", "Nao recolhido", "Aguardando recontato", "Aguardando cliente"]) {
-		assert.doesNotThrow(() => workflow.assertTransition(from, workflow.STATUS.SENT));
+		assert.doesNotThrow(() => workflow.assertTransition(from, workflow.STATUS.SENT, true));
+		if (from !== "Aguardando dia") assert.throws(() => workflow.assertTransition(from, workflow.STATUS.SENT));
 	}
 	for (const from of workflow.TERMINAL) {
-		assert.throws(() => workflow.assertTransition(from, workflow.STATUS.SENT));
+		assert.throws(() => workflow.assertTransition(from, workflow.STATUS.SENT, true));
 	}
 	assert.doesNotThrow(() => workflow.assertTransition("Nao recolhido", "Aguardando recontato"));
 	assert.doesNotThrow(() => workflow.assertTransition("Aguardando dia", "Aguardando recontato"));
