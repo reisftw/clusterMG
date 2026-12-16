@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../../router/routes";
-import { STATUS_STYLES } from "../constants";
+import { STATUS_STYLES, rotuloStatusAgendamento } from "../constants";
 import { useAgendamentos } from "../hooks/useAgendamentos";
 
 const StatusBadge = ({ status }) => (
@@ -19,7 +19,7 @@ const StatusBadge = ({ status }) => (
 			STATUS_STYLES[status] || "border-gray-200 bg-gray-100 text-gray-600"
 		}`}
 	>
-		{status || "Aguardando dia"}
+		{rotuloStatusAgendamento(status) || "Aguardando dia"}
 	</span>
 );
 

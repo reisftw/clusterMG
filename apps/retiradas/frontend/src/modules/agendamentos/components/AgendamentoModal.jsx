@@ -1,6 +1,6 @@
 import { CalendarClock, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { AGENDAMENTO_STATUS, AGENDAMENTO_TURNOS } from "../constants";
+import { AGENDAMENTO_STATUS, AGENDAMENTO_TURNOS, rotuloStatusAgendamento } from "../constants";
 import { buscarClienteAgendamentoPorCodigo } from "../services/agendamentosService";
 import PatrimonioClientSummary from "../../equipamentos/components/PatrimonioClientSummary";
 
@@ -315,7 +315,7 @@ const AgendamentoModal = ({
 						>
 							{AGENDAMENTO_STATUS.map((status) => (
 								<option key={status} value={status}>
-									{status}
+									{rotuloStatusAgendamento(status)}
 								</option>
 							))}
 						</select>
