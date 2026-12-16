@@ -33,18 +33,20 @@ export function Justificativa({ item, target, resend, saving, error, onSave }) {
 			<p>{item.regional || "Sem regional"} · {item.cidade}</p>
 			<p className="mt-2 font-bold">{resend ? "Registrar novo encaminhamento já realizado" : rotuloStatusAgendamento(item.status)+" → "+rotuloStatusAgendamento(target)}</p>
 		</div>
-		<label className="block text-sm font-semibold">Motivo obrigatório
+		<label className="block text-sm font-semibold">
+			<span className="block">Motivo obrigatório</span>
 			<select required value={reason} onChange={e=>setReason(e.target.value)} className="mt-1 w-full rounded-lg border p-3">
 				<option value="">Selecione o motivo</option>
 				{!resend && choices[target] && <option>{choices[target]}</option>}
 				<MotivosRegionais/><option>Outros</option>
 			</select>
 		</label>
-		<label className="block text-sm font-semibold">Observação {reason==="Outros" && "obrigatória"}
+		<label className="block text-sm font-semibold">
+			<span className="block">{reason === "Outros" ? "Observação obrigatória" : "Observação"}</span>
 			<textarea className="mt-1 w-full rounded-lg border p-3" rows={3} maxLength={900} required={reason==="Outros"} value={detail} onChange={e=>setDetail(e.target.value)}/>
 		</label>
 		{error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-		<button className="btn-primary w-full" disabled={saving || !reason || (reason==="Outros" && !detail.trim())}>{resend ? "Confirmar reenvio realizado" : "Confirmar alteração"}</button>
+		<button type="submit" className="btn-primary w-full" disabled={saving || !reason || (reason==="Outros" && !detail.trim())}>{resend ? "Confirmar reenvio realizado" : "Confirmar alteração"}</button>
 	</form>;
 }
 
