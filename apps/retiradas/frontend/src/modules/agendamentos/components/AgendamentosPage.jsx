@@ -22,7 +22,7 @@ import { useAuthContext } from "../../../context/AuthContext";
 import { useColaboradores } from "../../colaboradores/hooks/useColaboradores";
 import { getConfig } from "../../ferramentas/services/ferramentasService";
 import { buscarRegionais } from "../../regionais/services/regionaisService";
-import { AGENDAMENTO_STATUS, STATUS_STYLES } from "../constants";
+import { AGENDAMENTO_STATUS, STATUS_STYLES, rotuloStatusAgendamento } from "../constants";
 import { useAgendamentos } from "../hooks/useAgendamentos";
 import {
 	buscarLogsAgendamentos,
@@ -207,7 +207,7 @@ const StatusBadge = ({ status }) => (
 			STATUS_STYLES[status] || "border-gray-200 bg-gray-100 text-gray-600"
 		}`}
 	>
-		{status || "Aguardando dia"}
+		{rotuloStatusAgendamento(status) || "Aguardando dia"}
 	</span>
 );
 
@@ -983,7 +983,7 @@ const AgendamentosPage = () => {
 						<option value="todos">Todos os status</option>
 						{AGENDAMENTO_STATUS.map((status) => (
 							<option key={status} value={status}>
-								{status}
+								{rotuloStatusAgendamento(status)}
 							</option>
 						))}
 					</select>
@@ -1127,7 +1127,7 @@ const AgendamentosPage = () => {
 													!["Concluido", "Nao recolhido"].includes(status),
 											).map((status) => (
 												<option key={status} value={status}>
-													{status}
+													{rotuloStatusAgendamento(status)}
 												</option>
 											))}
 										</select>

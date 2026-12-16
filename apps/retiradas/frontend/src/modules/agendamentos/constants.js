@@ -10,6 +10,12 @@
 	"Multa",
 ];
 
+// A API e o histórico usam o identificador original.
+export const STATUS_ENVIO_REGIONAL = "Enviado ao tecnico";
+export function rotuloStatusAgendamento(status) {
+	return status === STATUS_ENVIO_REGIONAL || status === "Enviado ao técnico" ? "Enviado à regional" : status;
+}
+
 export const AGENDAMENTO_TURNOS = ["Manha", "Tarde", "Noite", "Integral"];
 
 export const STATUS_STYLES = {

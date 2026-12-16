@@ -8,7 +8,7 @@ import "./AgendamentosOperacao.css";
 import Spinner from "../../../components/ui/Spinner";
 import { hasPermission } from "../../../constants/roles";
 import { useAuthContext } from "../../../context/AuthContext";
-import { AGENDAMENTO_STATUS, STATUS_STYLES } from "../constants";
+import { AGENDAMENTO_STATUS, STATUS_STYLES, STATUS_ENVIO_REGIONAL, rotuloStatusAgendamento } from "../constants";
 import {
 	abrirWhatsappAgendamento, assumirTratativa, buscarAgendamentosDominio,
 	buscarAgendamentosPaginados, buscarHistoricoAgendamento,
@@ -73,7 +73,7 @@ const DAILY_STATUS_TRANSITIONS = {
 const TERMINAL_STATUS = new Set(["Entregue", "Concluido", "Cancelado", "Multa"]);
 
 function StatusBadge({ status }) {
-	return <span className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[status] || "border-gray-200 bg-gray-50 text-gray-600"}`}>{status || "Aguardando dia"}</span>;
+	return <span className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[status] || "border-gray-200 bg-gray-50 text-gray-600"}`}>{rotuloStatusAgendamento(status) || "Aguardando dia"}</span>;
 }
 
 function appointmentCardBorder(recontact, waitingCustomer) {
@@ -235,8 +235,9 @@ export default function AgendamentosV2Page() {
 		}
 	}
 
+	const activeQueue = period === "all" && status === STATUS_ENVIO_REGIONAL ? "regional" : period;
 	const quickFilters = [
-		["today", "Hoje"], ["upcoming", "Próximos"], ["all", "Todos"],
+		["today", "Hoje"], ["upcoming", "Próximos"], ["all", "Todos"], ["regional", "Enviados à regional"],
 		["recontacts", "Recontatos"], ["waiting_customer", "Aguardando cliente"], ["fines", "Multas"],
 	];
 	const cards = [
@@ -257,8 +258,8 @@ export default function AgendamentosV2Page() {
 			</div>
 		</div>
 		<div className="ag-scope flex flex-wrap gap-2 border-b border-gray-200 pb-3">
-			<button type="button" onClick={() => { setMineOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${!mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
-			<button type="button" onClick={() => { setMineOnly(true); setUnassignedOnly(false); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
+			<button type="button" onClick={() => { setMineOnly(false); if (activeQueue !== "regional") setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${!mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Todos os agendamentos</button>
+			<button type="button" onClick={() => { setMineOnly(true); setUnassignedOnly(false); if (activeQueue !== "regional") setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${mineOnly ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}><UserCheck className="mr-2 inline" size={16}/>Minhas responsabilidades</button>
 			<button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-bold text-gray-700"><History className="mr-2 inline" size={16}/>Histórico geral</button>
 		</div>
 		{mineOnly && <div className="flex flex-col gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-950 sm:flex-row sm:items-center sm:justify-between">
@@ -315,10 +316,10 @@ export default function AgendamentosV2Page() {
 					<h2>{mineOnly ? "Minhas responsabilidades" : "Fila de trabalho"}</h2>
 					<span>{data.total || 0} registros</span>
 				</div>
-			<div className="ag-periods">{quickFilters.map(([key,label]) => <button key={key} aria-pressed={period === key} type="button" onClick={() => { setPeriod(key); setStatus(""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${period === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
+			<div className="ag-periods">{quickFilters.map(([key,label]) => <button key={key} aria-pressed={activeQueue === key} type="button" onClick={() => { setPeriod(key === "regional" ? "all" : key); setStatus(key === "regional" ? STATUS_ENVIO_REGIONAL : ""); }} className={`rounded-xl px-4 py-2 text-sm font-bold ${activeQueue === key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>{label}</button>)}</div>
 				<div className="ag-fields">
 				<label className="relative"><Search className="absolute left-3 top-3 text-gray-400" size={17}/><input aria-label="Pesquisar agendamentos" value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm" title="Cliente, código, contrato, O.S., cidade ou técnico" placeholder="Buscar cliente, O.S. ou cidade"/></label>
-				<select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item}>{item}</option>)}</select>
+				<select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os status</option>{AGENDAMENTO_STATUS.map((item) => <option key={item} value={item}>{rotuloStatusAgendamento(item)}</option>)}</select>
 				<select aria-label="Técnico" value={technician} onChange={(event) => setTechnician(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os técnicos</option>{technicians.map((item) => <option key={item}>{item}</option>)}</select>
 				{!mineOnly && <select aria-label="Responsável" value={unassignedOnly ? "unassigned" : ""} onChange={(event) => setUnassignedOnly(event.target.value === "unassigned")} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option value="">Todos os responsáveis</option><option value="unassigned">Sem responsável</option></select>}
 			</div>
@@ -377,9 +378,9 @@ export default function AgendamentosV2Page() {
 							<p className="mt-1 text-xs font-semibold text-gray-700">{item.cidade || "Cidade não informada"}</p>
 						</div>
 						{canManage && transitions.length ? <label className="text-xs font-bold text-gray-600">Status
-							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) void runAction(() => transicionarAgendamento(item.id, { status: nextStatus, reason: `Status alterado pelo Backoffice no calendário diário: ${item.status} → ${nextStatus}.` })); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
-								<option value={item.status}>{item.status}</option>
-								{transitions.map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+							<select value={item.status} disabled={saving} onChange={(event) => { const nextStatus = event.target.value; if (nextStatus !== item.status) void runAction(() => transicionarAgendamento(item.id, { status: nextStatus, reason: `Status alterado pelo Backoffice no calendário diário: ${rotuloStatusAgendamento(item.status)} → ${rotuloStatusAgendamento(nextStatus)}.` })); }} className="mt-1 block min-w-48 rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs font-bold text-gray-800 disabled:opacity-50">
+								<option value={item.status}>{rotuloStatusAgendamento(item)}</option>
+								{transitions.map((statusOption) => <option key={statusOption} value={statusOption}>{rotuloStatusAgendamento(statusOption)}</option>)}
 							</select>
 						</label> : (
 							<StatusBadge status={item.status}/>
@@ -397,7 +398,7 @@ export default function AgendamentosV2Page() {
 		{action?.type === "history" && <Overlay title={`Histórico · ${action.item.cliente_nome || action.item.codigo_cliente}`} onClose={() => setAction(null)}><div className="space-y-3">{history.map((entry) => <div key={entry.id} className="border-l-2 border-blue-300 pl-3"><p className="text-sm font-bold">{String(entry.evento || "Evento").replaceAll("_", " ")}</p><p className="text-xs text-gray-500">{formatDateTime(entry.criado_em)} · {entry.usuario_nome || "Sistema"}</p>{entry.motivo && <p className="mt-1 text-sm text-gray-700">{entry.motivo}</p>}</div>)}{!history.length && <p className="text-sm text-gray-500">Nenhum evento registrado.</p>}</div></Overlay>}
 		{action?.type === "generalHistory" && <Overlay title="Histórico geral de movimentações" width="max-w-5xl" onClose={() => setAction(null)}>
 			<div className="mb-4 flex gap-2"><input value={generalHistorySearch} onChange={(event) => setGeneralHistorySearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void showGeneralHistory(1); }} className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm" placeholder="Buscar por cliente, código, O.S., pessoa ou evento..."/><button type="button" onClick={() => showGeneralHistory(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">Buscar</button></div>
-			<div className="space-y-2">{generalHistory.items.map((entry) => <article key={`${entry.origem}-${entry.id}`} className="rounded-xl border p-3"><div className="flex flex-col justify-between gap-1 sm:flex-row"><p className="font-bold text-gray-900">{entry.cliente_nome || `Cliente ${entry.codigo_cliente || "-"}`} · O.S. {entry.os || "-"}</p><span className="text-xs text-gray-500">{formatDateTime(entry.criado_em)}</span></div><p className="mt-1 text-sm text-gray-700">{String(entry.evento || "Evento").replaceAll("_", " ")}{entry.status_anterior || entry.status_novo ? ` · ${entry.status_anterior || "-"} → ${entry.status_novo || "-"}` : ""}</p><p className="mt-1 text-xs text-gray-500">Movimentado por {entry.usuario_nome || "Sistema"}{entry.motivo ? ` · ${entry.motivo}` : ""}</p></article>)}{!generalHistory.items.length && <p className="py-8 text-center text-sm text-gray-500">Nenhuma movimentação encontrada.</p>}</div>
+			<div className="space-y-2">{generalHistory.items.map((entry) => <article key={`${entry.origem}-${entry.id}`} className="rounded-xl border p-3"><div className="flex flex-col justify-between gap-1 sm:flex-row"><p className="font-bold text-gray-900">{entry.cliente_nome || `Cliente ${entry.codigo_cliente || "-"}`} · O.S. {entry.os || "-"}</p><span className="text-xs text-gray-500">{formatDateTime(entry.criado_em)}</span></div><p className="mt-1 text-sm text-gray-700">{String(entry.evento || "Evento").replaceAll("_", " ")}{entry.status_anterior || entry.status_novo ? ` · ${rotuloStatusAgendamento(entry.status_anterior) || "-"} → ${rotuloStatusAgendamento(entry.status_novo) || "-"}` : ""}</p><p className="mt-1 text-xs text-gray-500">Movimentado por {entry.usuario_nome || "Sistema"}{entry.motivo ? ` · ${entry.motivo.replace(/Enviado ao t[eé]cnico/g, "Enviado à regional")}` : ""}</p></article>)}{!generalHistory.items.length && <p className="py-8 text-center text-sm text-gray-500">Nenhuma movimentação encontrada.</p>}</div>
 			<div className="mt-4 flex items-center justify-between"><span className="text-xs text-gray-500">{generalHistory.total || 0} movimentação(ões)</span><div className="flex items-center gap-2"><button type="button" disabled={generalHistory.page <= 1 || saving} onClick={() => showGeneralHistory(generalHistory.page - 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronLeft size={16}/></button><b className="text-sm">{generalHistory.page} de {generalHistory.totalPages}</b><button type="button" disabled={generalHistory.page >= generalHistory.totalPages || saving} onClick={() => showGeneralHistory(generalHistory.page + 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronRight size={16}/></button></div></div>
 		</Overlay>}
 		{action?.type === "contact" && <ContactModal item={action.item} saving={saving} onClose={() => setAction(null)} onConfirm={(payload) => runAction(() => registrarContatoAgendamento(action.item.id, payload))}/>} 
