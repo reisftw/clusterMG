@@ -3,7 +3,7 @@ import {
 	Clock, Copy, History, MessageCircle, Phone, Plus, RefreshCw, Search,
 	AlertTriangle, PackageCheck, PackageX, Settings, Trash2, UserCheck, UserMinus, XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./AgendamentosOperacao.css";
 import Spinner from "../../../components/ui/Spinner";
 import { hasPermission } from "../../../constants/roles";
@@ -152,16 +152,25 @@ export default function AgendamentosV2Page() {
 	useEffect(() => { const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
 	useEffect(() => setPage(1), [period, status, technician, unassignedOnly, debouncedSearch, filters, mineOnly]);
 
+	const loadVersion = useRef(0);
 	const load = useCallback(async () => {
+		const version = ++loadVersion.current;
 		setLoading(true); setError("");
-		try {
-			const [list, totals, management, worker] = await Promise.all([
-				buscarAgendamentosPaginados({ ...(period === "all" && status === STATUS_ENVIO_REGIONAL ? filters : {}), page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", unassigned: !mineOnly && unassignedOnly ? 1 : "", status, technician, search: debouncedSearch }),
-				buscarResumoAgendamentos({ mine: mineOnly }), buscarMetricasAgendamentos(), buscarStatusVerificacaoAgendamentos(),
-			]);
-			setData(list); setSummary(totals); setMetrics(management); setReconciliation(worker);
-		} catch (requestError) { setError(requestError?.message || "Não foi possível carregar os agendamentos."); }
-		finally { setLoading(false); }
+		const update = async (request, apply) => {
+			try {
+				const result = await request;
+				if (version === loadVersion.current) apply(result);
+			} catch (requestError) {
+				if (version === loadVersion.current) setError(requestError?.message || "Não foi possível atualizar os agendamentos.");
+			}
+		};
+		await Promise.all([
+			update(buscarAgendamentosPaginados({ ...(period === "all" && status === STATUS_ENVIO_REGIONAL ? filters : {}), page, limit: PAGE_SIZE, period, mine: mineOnly ? 1 : "", unassigned: !mineOnly && unassignedOnly ? 1 : "", status, technician, search: debouncedSearch }), setData),
+			update(buscarResumoAgendamentos({ mine: mineOnly }), setSummary),
+			update(buscarMetricasAgendamentos(), setMetrics),
+			update(buscarStatusVerificacaoAgendamentos(), setReconciliation),
+		]);
+		if (version === loadVersion.current) setLoading(false);
 	}, [page, period, unassignedOnly, status, technician, debouncedSearch, filters, mineOnly]);
 
 	useEffect(() => { load(); }, [load]);
@@ -182,13 +191,20 @@ export default function AgendamentosV2Page() {
 		result[key] ||= { total: 0, completed: 0, recontacts: 0 };
 		result[key].total += 1;
 		if (["Entregue", "Concluido", "Multa"].includes(item.status)) result[key].completed += 1;
-		if (["Aguardando recontato", "Aguardando cliente"].includes(item.status)) result[key].recontacts += 1;
+		if (item.status === "Aguardando recontato") result[key].recontacts += 1;
 		return result;
 	}, {}), [monthItems]);
 
 	async function runAction(callback) {
 		setSaving(true); setError("");
-		try { await callback(); setAction(null); await load(); const bounds = monthBounds(month); setMonthItems(await buscarAgendamentosDominio({ max: 5000, ...bounds })); }
+		try {
+			await callback();
+			setAction(null);
+			await Promise.all([
+				load(),
+				buscarAgendamentosDominio({ max: 5000, ...monthBounds(month) }).then(setMonthItems),
+			]);
+		}
 		catch (requestError) { setError(requestError?.message || "Não foi possível concluir a ação."); }
 		finally { setSaving(false); }
 	}
@@ -309,7 +325,7 @@ export default function AgendamentosV2Page() {
 				<p>Próxima em até 30 min</p>
 				<b>{summary.sla_excedido || 0} fora do SLA</b>
 			</section>
-			<div className="ag-kpis"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{metrics.fila_recontato || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
+			<div className="ag-kpis"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Fila de recontato</p><p className="text-xl font-black">{summary.recontatos || 0}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Tempo médio de recontato</p><p className="text-xl font-black">{metrics.tempo_medio_recontato_horas || 0}h</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-gray-500">Reagendamentos</p><p className="text-xl font-black">{metrics.reagendados || 0}</p></div></div>
 			<details className="ag-daily">
 				<summary>Recolhimentos por dia</summary>
 				<div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"><p className="text-xs text-gray-500">Agendados, concluídos e recontatos no mês selecionado.</p><div className="mt-4 grid gap-2 ">{Object.entries(dailyTotals).sort(([a],[b]) => b.localeCompare(a)).slice(0, 12).map(([day, totals]) => <div key={day} className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-bold">{formatDate(day)}</p><p className="mt-1 text-xs text-gray-600">{totals.total} agendados · {totals.completed} concluídos · {totals.recontacts} recontatos</p></div>)}</div></div>
@@ -408,8 +424,11 @@ export default function AgendamentosV2Page() {
 			onError={setError}
 		/>}
 		{action?.type === "transition" && <Overlay layerClass="z-[80]" title={action.resend ? "Reenvio à regional" : "Alterar status"} onClose={() => setAction(null)}>
+			{action.target === STATUS_ENVIO_REGIONAL && action.item.data && action.item.data < todayKey() && (
+				<p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">A data da visita já passou. Se a O.S. continuar aberta, a próxima verificação poderá devolvê-la para recontato. Para mudar a data, use Reagendar.</p>
+			)}
 			<Justificativa item={action.item} target={action.target} resend={action.resend} saving={saving} error={error}
-				onSave={reason=>runAction(()=>transicionarAgendamento(action.item.id, {
+				onSave={reason=>runAction(()=>transicionarAgendamento(action.item.database_id || action.item.id, {
 					status:action.target, reason, resend:action.resend, version:action.item.lock_version,
 				}))}/>
 		</Overlay>}
