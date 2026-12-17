@@ -71,9 +71,9 @@ const source=`with regions as (
  case when r.id is null then 'Aguardando confirmação' else 'Recebido em estoque' end logistics,
  case when o.serial is null then 'Sem MAC'
  when linked and not complete then 'Parcial' when complete then 'Conciliado'
- when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is not null and r.id is null then case when exists(select 1 from cad_receipts other where other.serial=o.serial) then 'MAC com outro ciclo de retirada' else 'MAC ausente da planilha' end when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
+ when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is not null and r.id is null then case when exists(select 1 from cad_receipts other where othe(r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))) then 'MAC com outro ciclo de retirada' else 'MAC ausente da planilha' end when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
  r.source->>'line' as line
- from orders o left join cad_receipts r on o.receipt=r.id and r.serial=o.serial
+ from orders o left join cad_receipts r on o.receipt=r.id and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))
  left join regions g on g.city=lower(trim(o.info->>'city')) left join cad_mac_checks c on c.os=o.number
  left join cad_mac_checks a on a.os='aberta:'||o.number and a.source_id=(o.info->>'oid')||':'||(o.info->>'service')
 )`;
@@ -166,12 +166,13 @@ async function summary(req,res,next){
 async function history(req,res,next){
  try{
   const runs=await db.query(`select id,actor,filename,started,finished,status,result,
-   (select count(*)::int from cad_orders o join cad_receipts r on r.id=o.receipt and r.serial=o.serial) as accumulated
+   (select count(*)::int from cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))) as accumulated
    from cad_imports order by id desc limit 100`);
   res.set("Cache-Control","private, no-store").json(runs.rows);
  }catch(e){next(e);}
 }
 module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
+ router.get("/cad/review",auth,view,(req,res,next)=>req.query.download?manage(req,res,next):next(),require("./review"));
  router.get("/cad/summary",auth,view,summary);
  router.get("/cad/history",auth,view,manage,history);
  router.get("/cad",auth,view,(req,res,next)=>req.query.download||req.query.issues?manage(req,res,next):next(),list);

@@ -103,7 +103,14 @@ async function refreshOrders(db){
  if(!rows.length)throw new Error("Base de ordens indisponível");
  await db.query("create temporary table pending_orders(item text primary key,serial text,number text,closed timestamptz,info jsonb) on commit drop");
  await stage(db,"pending_orders",rows.flatMap(expand));
- await db.query(`insert into affected select distinct o.serial from cad_orders o left join pending_orders p using(item)
+ await db.query(`update pending_orders p set info=p.info || jsonb_strip_nulls(jsonb_build_object(
+ 'osReport',o.info->'osReport','comparison',o.info->'comparison'))
+ from cad_orders o where o.item=p.item and o.info->>'code'=p.info->>'code'
+ and (o.info?'osReport' or o.info?'comparison');
+ update pending_orders p set info=jsonb_set(p.info,'{osReport}',jsonb_build_object('mac',c.items#>>'{0,serial}','phy',c.items#>>'{0,phy}'))
+ from cad_mac_checks c where c.os='aberta:'||p.number and c.items#>>'{0,field}'='relatorio_os'
+ and c.source_id=(p.info->>'oid')||':'||(p.info->>'service') and c.items#>>'{0,code}'=p.info->>'code' and not p.info?'osReport';
+ insert into affected select distinct o.serial from cad_orders o left join pending_orders p using(item)
  where p.item is null or p.closed<>o.closed;
  insert into affected select distinct p.serial from pending_orders p left join cad_orders o using(item) where o.item is null;
  insert into cad_link_history(item,previous) select item,receipt from cad_orders where receipt is not null and item not in(select item from pending_orders);
@@ -113,6 +120,17 @@ async function refreshOrders(db){
  where (cad_orders.closed,cad_orders.info) is distinct from (excluded.closed,excluded.info)`);
 }
 async function reconcile(db,batch){
+ // An exact O.S. claim always takes precedence over secondary evidence.
+ await db.query(`create temporary table superseded on commit drop as
+ select o.item,o.receipt,r.serial from cad_orders o join cad_receipts r on r.id=o.receipt
+ where o.info#>>'{comparison,accepted}'='true' and (
+ exists(select from cad_orders d where d.serial=r.serial)
+ or exists(select from cad_receipts d where d.serial=o.serial)
+ or exists(select from cad_receipts d where d.serial=r.serial and d.id<>r.id)
+ or exists(select from cad_orders d where d.number=o.number and d.item<>o.item))`);
+ await db.query("insert into cad_link_history(item,previous,batch) select item,receipt,$1 from superseded",[batch]);
+ await db.query("insert into affected select serial from superseded; update cad_orders set receipt=null,info=info-'comparison' where item in(select item from superseded)");
+
  const {rows}=await db.query(`select * from (
  select serial,item as key,(closed at time zone 'America/Sao_Paulo')::date as day,0 as kind,receipt::text as previous from cad_orders where serial in(select serial from affected)
  union all select serial,id::text,received,1,null::text from cad_receipts where serial in(select serial from affected)
@@ -129,6 +147,7 @@ async function reconcile(db,batch){
  where o.receipt is distinct from d.receipt returning current_receipt`,[batch]);
  await db.query(`update cad_orders o set receipt=null from decisions d where o.item=d.item and o.receipt is distinct from d.receipt and o.receipt is not null;
  update cad_orders o set receipt=d.receipt,reason=d.reason from decisions d where o.item=d.item and (o.receipt,o.reason) is distinct from (d.receipt,d.reason)`);
- return updated.rows.filter(r=>r.current_receipt).length;
+ const additional=await require("./comparison").compare(db,batch);
+ return updated.rows.filter(r=>r.current_receipt).length+additional;
 }
 module.exports={stage,refreshOrders,reconcile,pair,expand};

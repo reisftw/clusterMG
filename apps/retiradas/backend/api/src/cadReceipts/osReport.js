@@ -21,7 +21,9 @@ function read(buffer,archive){
     if(result.length>=100000)throw Error("Limite de linhas");
     const [number,code,status,raw]=cols.map(j=>cells[j]?.f?"":String(cells[j]?.v??"").trim());
     if(!number||number==="-")continue;
-    result.push({number,code,status,serial:mac(raw)});
+    const phyCell=cells[labels.indexOf("phy_addr")];
+    const phy=!phyCell?.f&&require("./comparison").identifier(phyCell?.v);
+    result.push({number,code,status,serial:mac(raw),...(phy?{phy}:{})});
    }
   }
  }
@@ -68,7 +70,9 @@ async function processReport(db,report,actor,confirm,closed=false){
  summary.closed=ready.length-summary.open;
  if(confirm){
   if(confirm!==token)throw Object.assign(Error("Prévia desatualizada"),{status:409});
-  const changed=await db.query(update,[JSON.stringify(ready),actor,report.digest]);
+  const phys=new Map(valid.map(r=>[r.number,r.phy]));
+  const input=ready.map(r=>({...r,phy:phys.get(r.os.replace(/^aberta:/,""))}));
+  const changed=await db.query(update,[JSON.stringify(input),actor,report.digest]);
   if(changed.rowCount!==ready.length)throw Object.assign(Error("Base alterada"),{status:409});
  }
  return summary;
@@ -99,9 +103,9 @@ from candidates r join unique_source s on s.n=r.number and r.open=s.opened and r
 join cad_mac_checks c on c.os=(case when r.open then 'aberta:' else '' end)||r.number and c.source_id=s.src
 where not r.open or exists(select from ordens_servico where source_collection='ordens_abertas' and num_os=r.number and codigo_cliente::text=r.code)`;
 const update=`update cad_mac_checks c set items=jsonb_build_array(jsonb_build_object(
- 'field','relatorio_os','serial',v.serial,'code',v.code,'actor',$2::text,'digest',$3::text)),
+ 'field','relatorio_os','serial',v.serial,'phy',v.phy,'code',v.code,'actor',$2::text,'digest',$3::text)),
  checked=now(),retry_at=null,status=case when v.open then 'Aberta com MAC' else 'Consultado' end
- from jsonb_to_recordset($1) v(os text,source_id text,code text,serial text,open boolean)
+ from jsonb_to_recordset($1) v(os text,source_id text,code text,serial text,open boolean,phy text)
  where c.os=v.os and c.source_id=v.source_id and c.items='[]'::jsonb`;
 module.exports={read,classify,processReport};
 if(require.main===module)process.on("message",({path,archive})=>{
