@@ -2919,6 +2919,7 @@ function createApp() {
 		},
 	);
 
+	app.post("/api/equipment-recovery/audit/confirm",requireAuthenticated,requireRoles(FULL_OPERATION_ROLES),requireCsrfToken,require("./orderAudit/report").confirm);
 	app.use(
 		"/api/delivery-removals",
 		require("./deliveryRemovals").router(requireAuthenticated,requireAnyPermission(["manage_metas","destaque.metas.manage"],ADMIN_ROLES),requireCsrfToken),

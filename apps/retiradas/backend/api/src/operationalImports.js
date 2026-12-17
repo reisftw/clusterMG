@@ -3454,6 +3454,8 @@ async function applyHubsoftDay({
 	adjustment = false,
 } = {}) {
 	const isStoreProfile = profile === "LOJA";
+	// Cidades validates the raw source count before applying exclusions.
+	const sourceTotal = records.length;
 	if (!isStoreProfile && records.length) {
 		const excluded = await reader.query("select number from removed_deliveries where number=any($1::text[])", [records.map(r=>String(r.hubsoft_number))]);
 		const skip = new Set(excluded.rows.map(r=>r.number));
@@ -3612,7 +3614,8 @@ async function applyHubsoftDay({
 		generatedAt: nowIso,
 		month,
 		day,
-		total: records.length,
+		total: sourceTotal,
+		countedTotal: records.length,
 		sempreTotal: Number(sempre.totalOS || 0),
 		onnetTotal: Number(onnet.totalOS || 0),
 		combinedTotal,

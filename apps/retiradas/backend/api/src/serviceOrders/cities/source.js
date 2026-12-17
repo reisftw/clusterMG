@@ -7,7 +7,9 @@ const months =
 
 // Read only the latest applied day for each input, not the ten-city ranking.
 const deliveries = `
-with runs as (
+with excluded as (
+ select (closed_at at time zone 'America/Sao_Paulo')::date::text day,count(*)::int n from removed_deliveries group by 1
+), runs as (
  select id, profile, finished_at, unique_rows,
  (result_summary->'operational'->>'total')::integer as applied,
  coalesce(result_summary->>'date',request_summary->>'date') as day,
@@ -31,18 +33,20 @@ with runs as (
    and (l.finished_at >= h.finished_at or l.applied = (s.operation->>'total')::int))
  order by a.item->>'date',s.source,h.finished_at desc
 )
-select l.day,l.source,l.finished_at,l.unique_rows,l.applied,
+select l.day,l.source,l.finished_at,l.unique_rows-coalesce((select n from excluded where day=l.day),0) as unique_rows,
+ l.applied-coalesce((select n from excluded where day=l.day),0) as applied,
  r.source_city as city,r.source_city_id as code,count(*)::int as quantity,
  r.production_channel as channel,r.production_owner_name as owner,false as audited,
  0 as other_orders
  from latest l join runs u on u.day=l.day and u.profile=l.profile
- join counted_delivery_records r on r.sync_run_id=u.id and r.active
+ join counted_hubsoft_sync_records r on r.sync_run_id=u.id and r.active
  group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id,r.production_channel,r.production_owner_name
  union all
- select a.day,a.source,a.finished_at,a.applied,a.applied,r.source_city,r.source_city_id,count(*)::int,
+ select a.day,a.source,a.finished_at,a.applied-coalesce((select n from excluded where day=a.day),0),
+ a.applied-coalesce((select n from excluded where day=a.day),0),r.source_city,r.source_city_id,count(*)::int,
  r.production_channel,r.production_owner_name,true,
  count(*) filter(where r.source_type in ('RETIRADA - OUTROS','CANCELAMENTO - OUTROS'))::int
- from audited a join counted_delivery_records r
+ from audited a join counted_hubsoft_sync_records r
  on r.profile='META_AUDIT_DAILY'
  and r.active and r.source_date >= (a.day::date::timestamp at time zone 'America/Sao_Paulo')
  and r.source_date < ((a.day::date+1)::timestamp at time zone 'America/Sao_Paulo')

@@ -45,8 +45,11 @@ async function collect(db,request){
  }
 }
 function classify(row){
+ if(row.confirmation)return "OK · Manual";
+ if(!row.failed&&row.evidence?.photos>0)return "OK · Com foto";
+ if(row.moves?.length)return "OK · Devolução vinculada";
  if(row.failed)return "Falha na consulta";
  if(!row.evidence)return "Na fila";
- return row.evidence.photos>0?"OK · Com foto":"Revisar · Sem foto";
+ return "Revisar · Sem foto ou devolução";
 }
 module.exports={inspect,read,collect,classify};
