@@ -165,7 +165,9 @@ async function summary(req,res,next){
 }
 async function history(req,res,next){
  try{
-  const runs=await db.query("select id,actor,filename,started,finished,status,result from cad_imports order by id desc limit 100");
+  const runs=await db.query(`select id,actor,filename,started,finished,status,result,
+   (select count(*)::int from cad_orders o join cad_receipts r on r.id=o.receipt and r.serial=o.serial) as accumulated
+   from cad_imports order by id desc limit 100`);
   res.set("Cache-Control","private, no-store").json(runs.rows);
  }catch(e){next(e);}
 }
