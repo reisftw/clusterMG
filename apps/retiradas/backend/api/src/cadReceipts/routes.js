@@ -71,7 +71,7 @@ const source=`with regions as (
  case when r.id is null then 'Aguardando confirmação' else 'Recebido em estoque' end logistics,
  case when o.serial is null then 'Sem MAC'
  when linked and not complete then 'Parcial' when complete then 'Conciliado'
- when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is not null and r.id is null then case when exists(select 1 from cad_receipts other where othe(r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))) then 'MAC com outro ciclo de retirada' else 'MAC ausente da planilha' end when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
+ when o.reason is not null then 'Revisão' else 'Pendente' end state,coalesce(o.reason,case when o.serial is not null and r.id is null then case when exists(select 1 from cad_receipts other where other.serial=o.serial) then 'MAC com outro ciclo de retirada' else 'MAC ausente da planilha' end when o.serial is null and o.item is not null then coalesce(c.status,'Aguardando leitura no HubSoft') end) reason,
  r.source->>'line' as line
  from orders o left join cad_receipts r on o.receipt=r.id and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))
  left join regions g on g.city=lower(trim(o.info->>'city')) left join cad_mac_checks c on c.os=o.number
