@@ -70,7 +70,7 @@ export default function OrderAudit(){
    <button onClick={()=>change({from:today.slice(0,4)+"-01-01",to:today})}>Ano atual</button>
    <label>Pesquisar<input type="search" placeholder="O.S., cliente, cidade ou MAC" value={filters.q} onChange={e=>change({q:e.target.value})}/></label>
    <label>Técnico<select value={filters.tech} onChange={e=>change({tech:e.target.value})}><option value="">Todos os técnicos</option>
-    {[...new Set([filters.tech,...(data?.ranking||[]).map(r=>r.tech)])].filter(Boolean).sort().map(t=><option key={t}>{t}</option>)}</select></label>
+    {[...new Set([filters.tech,...(data?.ranking||[]).map(r=>r.tech)])].filter(Boolean).sort((a,b)=>a.localeCompare(b,"pt-BR")).map(t=><option key={t}>{t}</option>)}</select></label>
   </div>
   {!data?<p role="status">{result?.error||"Consultando fechamentos…"}</p>:<>
    <section className="oa-overview">
