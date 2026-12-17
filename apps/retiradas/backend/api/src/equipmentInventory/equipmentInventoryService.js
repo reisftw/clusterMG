@@ -463,7 +463,7 @@ async function recoveredSummary() {
   const [values,{rows}] = await Promise.all([loadValues(),db.query(`
    select coalesce(nullif(trim(r.source#>>'{metadata,DESCRICAO}'),''),o.info->>'product','') model,
     o.info->>'technology' technology,count(*)::int quantity,max(r.received)::text last
-   from cad_orders o join cad_receipts r on r.id=o.receipt and r.serial=o.serial group by 1,2`)]);
+   from cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial)) group by 1,2`)]);
   let total=0,unpriced=0,cents=0,last=null;
   for(const row of rows){
    const network=normalizeNetworkItem({model:row.model});

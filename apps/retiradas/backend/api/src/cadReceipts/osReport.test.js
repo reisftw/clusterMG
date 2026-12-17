@@ -18,7 +18,7 @@ test("Relatório mantém o zero da O.S., ignora FF e não interpreta PHY como MA
   ["pendente","014326001000039898",base.code,"54:4B:54:22:D5:A1","FF:FF:FF:FF:FF:FF"]
  ]),"OS");
  const result=classify(read(X.write(book,{type:"buffer",bookType:"xlsx"}),false).rows,false);
- assert.deepEqual(result.valid,[{...base,open:true}]);
+ assert.deepEqual(result.valid,[{...base,phy:"TK095422D5A0",open:true}]);
  assert.equal(result.stats.invalid,1);
 });
 test("Não mistura clientes, números repetidos e MACs compartilhados",()=>{

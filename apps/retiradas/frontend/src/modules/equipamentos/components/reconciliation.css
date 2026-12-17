@@ -1,0 +1,35 @@
+.cad-review{--bg:#fff;--edge:#dbe4ef;--muted:#50627c;--accent:#144ad1;--soft:#eef5ff;min-width:0;color:#102445;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font-size:14px}
+.dark .cad-review{--bg:#102340;--edge:#344665;--muted:#bed1ea;--accent:#98bcff;--soft:#172f53;color:#eef6ff}
+.cad-review :is(header,footer,.review-tools,span,button,a){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cad-review header>div{flex:1 1 340px}
+.cad-review h1{font-size:25px;font-weight:800}
+.cad-review :is(p,small){color:var(--muted)}
+.cad-review :is(button,input,select,a,section){background:var(--bg);border:1px solid var(--edge);border-radius:8px}
+.cad-review :is(button,input,select,a){min-height:40px;padding:8px 12px;max-width:100%;min-width:0}
+.cad-review a{background:#1751d4;color:white;font-weight:600}
+.cad-review button:hover{border-color:var(--accent)}
+.cad-review button:disabled{opacity:.4}
+.cad-review .review-tools{align-items:end}
+.cad-review label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+.cad-review input{font-weight:400;width:100%}
+.cad-review .review-query{flex:1 1 260px}
+.cad-review nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr));gap:8px}
+.cad-review nav button{flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;font-weight:600;font-size:13px;padding:12px}
+.cad-review strong{font-size:24px;font-variant-numeric:tabular-nums}
+.cad-review nav button:nth-child(2) strong{color:#b84a00}
+.dark .cad-review nav button:nth-child(2) strong{color:#ffbd86}
+.cad-review nav button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);color:var(--accent)}
+.cad-review .review-table{overflow:auto;max-height:65vh;border-radius:8px}
+.cad-review table{width:100%;min-width:990px;font-size:13px}
+.cad-review :is(td,th){padding:13px 14px;vertical-align:top;border-bottom:1px solid var(--edge);text-align:left;max-width:265px}
+.cad-review th{position:sticky;top:0;background:var(--soft)}
+.cad-review td:first-child{white-space:nowrap}
+.cad-review small{display:block;font-size:12px;margin-top:5px;overflow-wrap:anywhere;white-space:normal}
+.cad-review code{font-weight:700;font-size:14px}
+.cad-review mark,.cad-review .near,.cad-review .alternate{background:#ffedd5;color:#933600}
+.cad-review .case{background:var(--soft);width:fit-content;border-radius:5px;font-size:12px;padding:3px 7px;margin-top:6px}
+.cad-review .case:is(.near,.alternate){background:#ffedd5}
+.cad-review .accepted{background:#d1fae5;color:#065f46}
+.cad-review footer{justify-content:flex-end}
+.cad-review footer,.cad-review section>p{padding:14px}
+@media(max-width:580px){.cad-review nav{grid-template-columns:repeat(2,minmax(0,1fr))}.cad-review .review-tools label:not(.review-query){flex:1 1 45%}}
