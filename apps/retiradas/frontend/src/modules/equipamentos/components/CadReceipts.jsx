@@ -57,7 +57,7 @@ function History({runs,select}){
  <summary className="cursor-pointer break-words font-semibold">#{r.id} · {r.status} · {stamp(r.started)} · {r.filename}</summary>
  <p className="my-3">Responsável: {r.actor} · {r.finished?Math.round((Date.parse(r.finished)-Date.parse(r.started))/1000)+" s":"Processando"}</p>
  <p>{r.result.error}</p>
- <div className="flex flex-wrap gap-4">{Object.entries({total:"Lidas",valid:"Válidas distintas",added:"Novas",existing:"Existentes",duplicates:"Repetidas",issues:"Inconsistências",changes:"Alterações",matched:"Conciliações",unlinked:"Novas sem vínculo",...Object.fromEntries(Object.keys(r.result.distribution||{}).map(c=>[c,c]))}).map(([k,v])=><span key={k}>{v}: <b>{fmt(r.result[k]??r.result.distribution?.[k])}</b></span>)}</div>
+ <div className="flex flex-wrap gap-4">{Object.entries({total:"Lidas",valid:"Válidas distintas",added:"Novas",existing:"Existentes",duplicates:"Repetidas",issues:"Inconsistências",changes:"Alterações",matched:"Vínculos gerados neste lote",unlinked:"Novas sem vínculo",...Object.fromEntries(Object.keys(r.result.distribution||{}).map(c=>[c,c]))}).map(([k,v])=><span key={k}>{v}: <b>{fmt(r.result[k]??r.result.distribution?.[k])}</b></span>)}</div>
  <button type="button" className={btn+" mt-3"} onClick={()=>select(r.id)}>Ver itens conciliados da carga</button>
  </details>)}</div>;
 }
