@@ -7,6 +7,7 @@ const sql=`with orders as materialized (
  s.city_name city,coalesce(nullif(trim(s.technician_name),''),'Sem técnico informado') tech,
  a.evidence,a.failed,a.checked
  from equipment_recovery_snapshots s left join service_order_audit a on a.number=s.os_number and a.closed=s.closed_at and a.source_id=s.os_id::text
+ and (a.failed or a.evidence->>'rule'='photo-presence-v1')
  where s.os_number<>'' and s.closed_at<=now() and s.closed_at>=($1::date::timestamp at time zone 'America/Sao_Paulo')
  and s.closed_at<(($2::date+1)::timestamp at time zone 'America/Sao_Paulo')
 ), movements as (
@@ -29,14 +30,14 @@ function summarize(rows,query){
   const status=classify(row);
   let level="issue";
   if(row.failed)level="error";
-  else if(!row.evidence||status==="Foto em verificação")level="waiting";
-  else if(status==="Evidência suficiente")level="ok";
+  else if(!row.evidence)level="waiting";
+  else if(row.evidence.photos>0)level="ok";
   if(!ranking.has(row.tech))ranking.set(row.tech,{tech:row.tech,total:0,ok:0,issue:0,waiting:0,error:0});
   const tech=ranking.get(row.tech);
   tech.total++;tech[level]++;
   if(query.tech&&row.tech!==query.tech)continue;
   counts.total++;counts[level]++;
-  if(!query.level||level===query.level)items.push({...row,evidence:row.evidence?{...row.evidence,hashes:undefined}:null,status,level});
+  if(!query.level||level===query.level)items.push({...row,status,level});
  }
  return {counts,items,ranking:[...ranking.values()].sort((a,b)=>b.issue-a.issue||b.total-a.total||a.tech.localeCompare(b.tech))};
 }
@@ -48,9 +49,9 @@ function workbook({items,ranking},selected){
   sheet["!cols"]=headers.map(h=>({wch:h==="Relato"||h==="Movimentos"?60:24}));
   X.utils.book_append_sheet(book,sheet,name);
  }
- append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)","Comparar fotos entre O.S."],
- items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString(),(r.conflicts||[]).map(c=>"Foto "+c.photo+" / O.S. "+c.other+" foto "+c.otherPhoto).join("; ")]));
- append("Por técnico",["Técnico","Fechadas","Verificadas","Revisar","Evidência suficiente","Na fila","Falha de consulta","% suficiente do total"],ranking.filter(t=>!selected||t.tech===selected).map(t=>[t.tech,t.total,t.ok+t.issue,t.issue,t.ok,t.waiting,t.error,Math.round(10000*t.ok/t.total)/100]));
+ append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)"],
+ items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString()]));
+ append("Por técnico",["Técnico","Fechadas","Verificadas","Revisar","OK · Com foto","Na fila","Falha de consulta","% com foto"],ranking.filter(t=>!selected||t.tech===selected).map(t=>[t.tech,t.total,t.ok+t.issue,t.issue,t.ok,t.waiting,t.error,Math.round(10000*t.ok/t.total)/100]));
  return X.write(book,{type:"buffer",bookType:"xlsx",compression:true});
 }
 const yes=v=>v?"Sim":"Não";
@@ -61,7 +62,6 @@ async function report(req,res,next){
  if(!valid(from)||!valid(to)||from>to||!/^\d{1,6}$/.test(page)||+page<1)return res.status(400).json({error:"Confira o período e a página."});
  try{
   const {rows}=await db.query(sql,[from,to]);
-  await require("./photos").compare(db,rows);
   const result=summarize(rows,req.query);
   if(download)return res.attachment("auditoria-"+from+"-"+to+".xlsx").send(workbook(result,req.query.tech));
   const start=(page-1)*30;

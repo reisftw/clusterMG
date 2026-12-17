@@ -4,7 +4,7 @@ import {requestVpsApi} from "../../services/vpsApiClient";
 import "./orderAudit.css";
 
 const endpoint="/equipment-recovery/audit";
-const labels={total:"Fechadas",ok:"Evidência suficiente",issue:"Revisar",waiting:"Na fila",error:"Falha de consulta"};
+const labels={total:"Fechadas",ok:"OK · Com foto",issue:"Revisar · Sem foto",waiting:"Na fila",error:"Falha de consulta"};
 const fmt=n=>n.toLocaleString("pt-BR");
 const percent=(n,d)=>d?(100*n/d).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"–";
 const date=t=>t?new Date(t).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"–";
@@ -13,7 +13,6 @@ function Detail({row,close}){
  const dialog=useRef(null);
  const [photos,setPhotos]=useState(null);
  const [message,setMessage]=useState("");
- const [comparison,setComparison]=useState(null);
  useEffect(()=>{dialog.current.showModal();},[]);
  async function openPhotos(){
   setMessage("Consultando fotos…");
@@ -29,16 +28,6 @@ function Detail({row,close}){
   <strong>O.S. {row.number}</strong><h2>{row.client}</h2>
   <p>{row.tech} · {row.closing} · {row.city}</p>
   <b>{row.status}</b>
-  {row.conflicts?.length>0&&<><h3>Possível reutilização de foto</h3>
-   {row.conflicts.map(c=><p key={c.photo+"-"+c.other+"-"+c.otherPhoto}>Foto {c.photo} · O.S. {c.other} · Foto {c.otherPhoto}
-    <button onClick={async()=>{
-     try{
-      const {urls}=await requestVpsApi(endpoint+"/photos?number="+encodeURIComponent(c.other));
-      setComparison({number:c.other,url:urls[c.otherPhoto-1]});
-     }catch{setComparison({number:c.other});}
-    }}>Consultar outra O.S.</button></p>)}
-   {comparison&&(comparison.url?<a href={comparison.url} target="_blank" rel="noreferrer">Abrir foto da O.S. {comparison.number}</a>:<p>Imagem indisponível.</p>)}
-  </>}
   <h3>Relato de fechamento</h3><blockquote>{e?e.text||"Sem relato":row.status}</blockquote>
   {e&&<><p>{e.photos} fotos · {e.attachments} anexos · Assinatura {e.signed?"registrada":"não registrada"}</p>
    {e.photos>0&&<button onClick={openPhotos}><Camera size={16}/> Consultar fotos</button>}
@@ -88,7 +77,7 @@ export default function OrderAudit(){
     <div className="oa-score" data-band={band}><ClipboardCheck size={21}/><strong>{percent(c.ok,c.total)}</strong>{band}</div>
     {Object.entries(labels).map(([k,label])=><button key={k} aria-pressed={k===(filters.level||"total")} onClick={()=>change({level:k==="total"?"":k})}>{label}<strong>{fmt(c[k])}</strong></button>)}
    </section>
-   <p><b>{fmt(c.ok+c.issue)} de {fmt(c.total)} verificadas.</b> Meta acima de 95% das fechadas com evidência suficiente. Foto sem semelhança detectada conta mesmo sem movimentação. Fotos parecidas ou relatos conflitantes exigem revisão. A comparação não comprova o conteúdo da imagem.</p>
+   <p><b>{fmt(c.ok+c.issue)} de {fmt(c.total)} verificadas.</b> Meta: mais de 95% das O.S. fechadas com foto anexada.</p>
    <div className="oa-main">
     <aside><h2>Inconsistências por técnico</h2><p>Para revisar / verificadas</p>
      {data.ranking.map(t=><button key={t.tech} aria-pressed={filters.tech===t.tech} onClick={()=>change({tech:filters.tech===t.tech?"":t.tech,level:"issue"})}>
