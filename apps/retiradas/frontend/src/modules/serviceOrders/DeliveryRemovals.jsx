@@ -13,6 +13,7 @@ function Totals({event}){
   <span>Mês <b>{number(event.before_month)} → {number(event.after_month)}</b></span>
  </div>;
 }
+const countedDay=value=>new Date(value).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"});
 function Confirmation({row,close,saved}){
  const ref=useRef(null);
  const [reason,setReason]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -26,21 +27,42 @@ function Confirmation({row,close,saved}){
    saved(event);
   }catch(err){setError(err.message);setBusy(false);}
  }
+ const action=row.removed?"Confirmar restauração":"Confirmar remoção";
  return <dialog className="oa-detail" ref={ref} onCancel={e=>{e.preventDefault();if(!busy)close();}}>
   <button aria-label="Fechar" disabled={busy} onClick={close}><X size={16}/></button>
   <h2>{row.removed?"Restaurar entrega":"Remover da contagem"}</h2>
-  <p>({row.client_code}) {row.client_name}<br/>O.S. {row.number} · {format(row.closed_at)}</p>
-  <p>Apenas esta entrega será {row.removed?"somada":"descontada"}. A O.S. original será preservada.</p>
+  <p>({row.client_code}) {row.client_name}<br/>O.S. {row.number}</p>
+  <p><strong>{row.city} · {countedDay(row.closed_at)}</strong><br/>{row.removed?"Somar":"Descontar"} 1 entrega na meta deste dia. A O.S. original será preservada.</p>
   <form onSubmit={submit}>
    <label>Motivo obrigatório<textarea required rows={4} minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
    {error&&<p role="alert">{error}</p>}
-   <button disabled={reason.trim().length<5||busy} className={row.removed?"ok":"issue"}>{busy?"Salvando…":row.removed?"Confirmar restauração":"Confirmar remoção"}</button>
+   <button type="submit" disabled={reason.trim().length<5||busy} className={row.removed?"ok":"issue"}>{busy?"Salvando…":action}</button>
   </form>
  </dialog>;
 }
+function Results({result,filter,change,setSelection}){
+ const {history}=filter;
+ if(!result)return <p>Consultando…</p>;
+ if(result.error)return <p role="alert">{result.error}</p>;
+ if(!result.items.length)return <p>{history?"Nenhum ajuste registrado.":"Nenhuma O.S. finalizada encontrada."}</p>;
+ return <>
+    <div className="oa-table"><table><thead><tr><th>Cliente / cidade</th><th>O.S. / dia da meta</th><th>{history?"Alteração / responsável":"Responsável / canal"}</th>
+     {history&&<th>Motivo</th>}<th>{history?"Antes e depois":"Contagem"}</th></tr></thead>
+     <tbody>{result.items.map(r=><tr key={r.id||r.number}>
+      <td><b>({r.client_code}) {r.client_name}</b><small>{r.city}</small></td>
+      <td>{r.number}<small>{countedDay(r.closed_at)}</small></td>
+      {history?<><td><b>{r.removed?"Remoção":"Restauração"}</b><small>{r.actor_name} · {format(r.created_at)}</small></td><td>{r.reason}</td><td><Totals event={r}/></td></>:
+       <><td>{r.technician||"Não informado"}<small>{r.channel}</small></td>
+        <td><button className={r.removed?"ok":"issue"} onClick={()=>setSelection(r)}>{r.removed?<><Undo2 size={16}/>Restaurar</>:<><MinusCircle size={16}/>Remover</>}</button></td></>}
+     </tr>)}</tbody></table></div>
+    <footer><button aria-label="Anterior" disabled={filter.page===1} onClick={()=>change({page:filter.page-1})}><ChevronLeft size={16}/></button>
+     {filter.page} de {Math.ceil(result.total/20)}
+     <button aria-label="Próxima" disabled={filter.page*20>=result.total} onClick={()=>change({page:filter.page+1})}><ChevronRight size={16}/></button></footer>
+   </>;
+}
 export default function DeliveryRemovals(){
  const [input,setInput]=useState(""),[filter,setFilter]=useState({q:"",history:true,page:1});
- const [selection,select]=useState(null),[result,setResult]=useState(null),[event,saved]=useState(null);
+ const [selection,setSelection]=useState(null),[result,setResult]=useState(null),[event,setEvent]=useState(null);
  function change(fields){setResult(null);setFilter(old=>({...old,page:1,...fields}));}
  useEffect(()=>{
   let active=true;
@@ -52,29 +74,16 @@ export default function DeliveryRemovals(){
  return <main className="oa rem">
   <header><div><h1>Remoção de entregas</h1><p>Ordens de serviço · Ajustes na contagem de retiradas</p></div>
    <button onClick={()=>{setInput("");change({q:"",history:true});}}><History size={17}/> Histórico geral</button></header>
-  <form className="oa-tools" onSubmit={e=>{e.preventDefault();saved(null);change({q:input.trim(),history:false});}}>
+  <form className="oa-tools" onSubmit={e=>{e.preventDefault();setEvent(null);change({q:input.trim(),history:false});}}>
    <label>Cliente ou ordem de serviço<input type="search" placeholder="Código do cliente, nome ou número da O.S." maxLength={100} value={input} onChange={e=>setInput(e.target.value)}/></label>
-   <button disabled={input.trim().length<2} aria-pressed="true"><Search size={17}/> Buscar fechamentos</button>
+   <button type="submit" disabled={input.trim().length<2} aria-pressed="true"><Search size={17}/> Buscar fechamentos</button>
    <button type="button" onClick={()=>change({q:input.trim(),history:true})}>Filtrar histórico</button>
   </form>
-  {event&&<section role="status"><strong>O.S. {event.number} · Entrega {event.removed?"removida":"restaurada"}</strong>
+  {event&&<section><output><strong>O.S. {event.number} · Entrega {event.removed?"removida":"restaurada"}</strong></output>
    <Totals event={event}/>{event.refreshPending&&<p>Alteração registrada. Atualização do painel pendente.</p>}</section>}
   <article><h2>{history?"Histórico de ajustes":"Fechamentos"} {filter.q&&" · "+filter.q}</h2>
-   {!result?<p>Consultando…</p>:result.error?<p role="alert">{result.error}</p>:!result.items.length?<p>{history?"Nenhum ajuste registrado.":"Nenhuma O.S. finalizada encontrada."}</p>:<>
-    <div className="oa-table"><table><thead><tr><th>Cliente / cidade</th><th>O.S. / fechamento</th><th>{history?"Alteração / responsável":"Responsável / canal"}</th>
-     {history&&<th>Motivo</th>}<th>{history?"Antes e depois":"Contagem"}</th></tr></thead>
-     <tbody>{result.items.map(r=><tr key={r.id||r.number}>
-      <td><b>({r.client_code}) {r.client_name}</b><small>{r.city}</small></td>
-      <td>{r.number}<small>{format(r.closed_at)}</small></td>
-      {history?<><td><b>{r.removed?"Remoção":"Restauração"}</b><small>{r.actor_name} · {format(r.created_at)}</small></td><td>{r.reason}</td><td><Totals event={r}/></td></>:
-       <><td>{r.technician||"Não informado"}<small>{r.channel}</small></td>
-        <td><button className={r.removed?"ok":"issue"} onClick={()=>select(r)}>{r.removed?<><Undo2 size={16}/>Restaurar</>:<><MinusCircle size={16}/>Remover</>}</button></td></>}
-     </tr>)}</tbody></table></div>
-    <footer><button aria-label="Anterior" disabled={filter.page===1} onClick={()=>change({page:filter.page-1})}><ChevronLeft size={16}/></button>
-     {filter.page} de {Math.ceil(result.total/20)}
-     <button aria-label="Próxima" disabled={filter.page*20>=result.total} onClick={()=>change({page:filter.page+1})}><ChevronRight size={16}/></button></footer>
-   </>}
+   <Results result={result} filter={filter} change={change} setSelection={setSelection}/>
   </article>
-  {selection&&<Confirmation row={selection} close={()=>select(null)} saved={e=>{select(null);saved(e);change({history:true,q:e.number});}}/>}
+  {selection&&<Confirmation row={selection} close={()=>setSelection(null)} saved={e=>{setSelection(null);setEvent(e);change({history:true,q:e.number});}}/>}
  </main>;
 }

@@ -44,7 +44,7 @@ function Detail({row,close,confirmed}){
    row.level!=="ok"&&<details><summary>Confirmar manualmente</summary><form onSubmit={confirmOrder}>
     <label>Motivo da confirmação<textarea rows={3} required minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} style={{display:"block",width:"100%",padding:10,border:"1px solid #c1d2e5",borderRadius:6,marginBlock:10}}/></label>
     {failure&&<p role="alert">{failure}</p>}
-    <button disabled={busy||reason.trim().length<5} className="ok">{busy?"Registrando…":"Confirmar retirada"}</button>
+    <button type="submit" disabled={busy||reason.trim().length<5} className="ok">{busy?"Registrando…":"Confirmar retirada"}</button>
    </form></details>}
   <h3>Relato de fechamento</h3><blockquote>{e?e.text||"Sem relato":row.status}</blockquote>
   {e&&<><p>{e.photos} fotos · {e.attachments} anexos · Assinatura {e.signed?"registrada":"não registrada"}</p>

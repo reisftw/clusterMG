@@ -89,7 +89,7 @@ function router(auth,manage,csrf){
  routes.get("/",async(req,res,next)=>{
   const q=String(req.query.q||"").trim().slice(0,100);
   const history=req.query.history==="1";
-  const page=Math.min(100000,Math.max(1,parseInt(req.query.page,10)||1));
+  const page=Math.min(100000,Math.max(1,Number.parseInt(req.query.page,10)||1));
   if(!history&&q.length<2)return res.status(400).json({error:"Informe pelo menos dois caracteres."});
   const sql=history?"select * from delivery_removal_events":searchSql;
   try{
@@ -101,7 +101,10 @@ function router(auth,manage,csrf){
  });
  routes.post("/",csrf,async(req,res,next)=>{
   try{res.json(await adjust(req.body,req.user));}
-  catch(err){if(err.publicStatus)return res.status(err.publicStatus).json({error:err.message});next(err);}
+  catch(err){
+   if(err.publicStatus)return res.status(err.publicStatus).json({error:err.message});
+   next(err);
+  }
  });
  return routes;
 }
