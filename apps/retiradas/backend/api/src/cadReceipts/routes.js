@@ -7,7 +7,7 @@ const {mkdtemp,rm,appendFile}=require("node:fs/promises");
 const {randomUUID}=require("node:crypto");
 const parts=new Map();
 const receive=multer({storage:multer.memoryStorage(),limits:{fileSize:4*1024*1024+1,files:1,fields:0,parts:2},
- fileFilter:(_,file,cb)=>cb(null,/\.xlsx$/i.test(file.originalname))}).single("file");
+ fileFilter:(req,file,cb)=>cb(null,(req.path.endsWith("/macs")?/\.(xlsx|zip)$/i:/\.xlsx$/i).test(file.originalname))}).single("file");
 function discard(part){
  parts.delete(part.id);
  clearTimeout(part.timer);
@@ -165,7 +165,9 @@ async function summary(req,res,next){
 }
 async function history(req,res,next){
  try{
-  const runs=await db.query("select id,actor,filename,started,finished,status,result from cad_imports order by id desc limit 100");
+  const runs=await db.query(`select id,actor,filename,started,finished,status,result,
+   (select count(*)::int from cad_orders o join cad_receipts r on r.id=o.receipt and r.serial=o.serial) as accumulated
+   from cad_imports order by id desc limit 100`);
   res.set("Cache-Control","private, no-store").json(runs.rows);
  }catch(e){next(e);}
 }
@@ -173,5 +175,6 @@ module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
  router.get("/cad/summary",auth,view,summary);
  router.get("/cad/history",auth,view,manage,history);
  router.get("/cad",auth,view,(req,res,next)=>req.query.download||req.query.issues?manage(req,res,next):next(),list);
+ router.post("/cad/macs",auth,csrf,manage,acceptFile,require("./osUpload"));
  router.post("/cad",auth,csrf,manage,acceptFile,upload);
 };

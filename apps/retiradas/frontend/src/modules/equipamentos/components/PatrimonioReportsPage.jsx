@@ -135,7 +135,8 @@ export default function PatrimonioReportsPage() {
               {label}
             </p>
             <strong className="mt-2 block text-xl">
-              {value == null ? "Não calculável" : money.format(value)}
+              {value == null ? "Não calculável" : label==="ROI" ? value.toLocaleString("pt-BR",{maximumFractionDigits:2})+"%" : money.format(value)}
+              {label==="ROI"&&<small className="block text-xs font-normal">{balance?.roi?.reason}</small>}
             </strong>
           </article>
         ))}

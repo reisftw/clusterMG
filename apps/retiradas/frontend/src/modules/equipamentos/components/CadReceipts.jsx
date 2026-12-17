@@ -57,7 +57,7 @@ function History({runs,select}){
  <summary className="cursor-pointer break-words font-semibold">#{r.id} · {r.status} · {stamp(r.started)} · {r.filename}</summary>
  <p className="my-3">Responsável: {r.actor} · {r.finished?Math.round((Date.parse(r.finished)-Date.parse(r.started))/1000)+" s":"Processando"}</p>
  <p>{r.result.error}</p>
- <div className="flex flex-wrap gap-4">{Object.entries({total:"Lidas",valid:"Válidas distintas",added:"Novas",existing:"Existentes",duplicates:"Repetidas",issues:"Inconsistências",changes:"Alterações",matched:"Conciliações",unlinked:"Novas sem vínculo",...Object.fromEntries(Object.keys(r.result.distribution||{}).map(c=>[c,c]))}).map(([k,v])=><span key={k}>{v}: <b>{fmt(r.result[k]??r.result.distribution?.[k])}</b></span>)}</div>
+ <div className="flex flex-wrap gap-4">{Object.entries({total:"Lidas",valid:"Válidas distintas",added:"Novas",existing:"Existentes",duplicates:"Repetidas",issues:"Inconsistências",changes:"Alterações",matched:"Vínculos gerados neste lote",unlinked:"Novas sem vínculo",...Object.fromEntries(Object.keys(r.result.distribution||{}).map(c=>[c,c]))}).map(([k,v])=><span key={k}>{v}: <b>{fmt(r.result[k]??r.result.distribution?.[k])}</b></span>)}</div>
  <button type="button" className={btn+" mt-3"} onClick={()=>select(r.id)}>Ver itens conciliados da carga</button>
  </details>)}</div>;
 }
@@ -135,6 +135,10 @@ export default function CadReceipts(){
  <input className="sr-only" type="file" accept=".xlsx" disabled={busy||running} onChange={e=>{void send(e.target.files[0]);e.target.value="";}}/></label>}</div></header>
  {manage&&<nav>{["Operação","Importações","Inconsistências"].map(name=><button key={name} aria-pressed={panel===name} onClick={()=>{setPanel(name);setPage(1);setError("");}}>{name}</button>)}</nav>}
  {error&&<p role="alert">{error}</p>}
+ {manage&&runs[0]?.accumulated!=null&&!issues&&<div className="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border bg-white p-4 text-sm text-slate-800">
+  <span>Equipamentos conciliados desde 01/01/2026 · O.S. e loja <strong className="ml-2 text-xl text-emerald-700">{fmt(runs[0].accumulated)}</strong></span>
+  <span>Novos vínculos na última importação <strong className="ml-2 text-xl">{running?"Processando":fmt(runs[0].result?.matched)}</strong></span>
+ </div>}
  {operation&&<>
  <div className="wr-filter">
  {Object.entries({from:"Fechamento de",to:"Até",regional:"Regional",city:"Cidade",technician:"Técnico",number:"O.S.",mac:"MAC"}).map(([k,label])=>{

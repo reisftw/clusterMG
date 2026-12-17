@@ -1633,7 +1633,7 @@ async function patrimonialBalance(query={}) {
 	const start=text(query.start)||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10); const end=text(query.end)||new Date().toISOString().slice(0,10);
 	const [events, delivered, importedMovements] = await Promise.all([
 		db.query(`select event_type,count(*)::int quantity,coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(depreciated_value),0)::numeric depreciated_value from ${operationalEvents} e where (competence at time zone 'America/Sao_Paulo')::date between $1::date and $2::date group by event_type`,[start,end]),
-		db.query(`select count(*)::int technical_deliveries,
+		db.query(`select count(*)::int technical_deliveries,count(distinct nullif(trim(os_number),''))::int withdrawals,
 			count(*) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0)::int valued_deliveries,
 			count(*) filter(where equipment_type not in ('FAST','AC','AX') or coalesce(equipment_unit_value,0)<=0)::int without_value,
 			coalesce(sum(equipment_unit_value) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0),0)::numeric recovered_value
@@ -1641,7 +1641,7 @@ async function patrimonialBalance(query={}) {
 		db.query(`select count(*)::int total from movimentacoes_estoque`),
 	]);
 	const current=await analytics(); const recovery=delivered.rows[0]||{}; const recovered=number(recovery.recovered_value);
-	return {start,end,openingBalance:null,newEntries:null,reactivations:null,recoveries:recovered,writeOffs:null,depreciation:null,revaluations:null,closingBalance:current.summary.currentValue,events:events.rows,recoveryCoverage:{technicalDeliveries:number(recovery.technical_deliveries),valuedDeliveries:number(recovery.valued_deliveries),withoutValue:number(recovery.without_value),storeDeliveries:current.deliveries?.storeTotal||0,importedMovements:number(importedMovements.rows[0]?.total),warehouseCustody:current.recovery?.storeTotal||0,technicianCustody:current.recovery?.technicianTotal||0},costs:{status:"INDISPONIVEL",value:null},economicBenefit:{status:recovered>0?"PARCIAL":"INDISPONIVEL",value:recovered},roi:{status:"INDISPONIVEL",value:null,reason:"Custo operacional confiável não informado."}};
+	return {start,end,openingBalance:null,newEntries:null,reactivations:null,recoveries:recovered,writeOffs:null,depreciation:null,revaluations:null,closingBalance:current.summary.currentValue,events:events.rows,recoveryCoverage:{technicalDeliveries:number(recovery.technical_deliveries),valuedDeliveries:number(recovery.valued_deliveries),withoutValue:number(recovery.without_value),storeDeliveries:current.deliveries?.storeTotal||0,importedMovements:number(importedMovements.rows[0]?.total),warehouseCustody:current.recovery?.storeTotal||0,technicianCustody:current.recovery?.technicianTotal||0},economicBenefit:{status:recovered>0?"PARCIAL":"INDISPONIVEL",value:recovered},...require("./withdrawalRoi")(number(recovery.withdrawals),recovered,number(recovery.valued_deliveries))};
 }
 
 function csvCell(value){const content=String(value??"");return /[";,\n]/.test(content)?`"${content.replaceAll('"','""')}"`:content;}

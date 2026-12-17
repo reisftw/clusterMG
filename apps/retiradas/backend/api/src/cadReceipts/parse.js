@@ -18,7 +18,8 @@ function date(value,epoch=false){
 }
 function check(ok){if(!ok)throw new Error("Arquivo XLSX incompatível ou acima do limite");}
 // Validate actual decompressed sizes before handing the package to the workbook reader.
-function guard(b){
+function guard(b,archive=false){
+ const books=[];
  const end=b.lastIndexOf(Buffer.from([80,75,5,6]));
  check(end>=0&&end+22<=b.length&&b.readUInt32LE(0)===0x04034b50);
  let p=b.readUInt32LE(end+16),remaining=256*1024*1024;
@@ -37,9 +38,14 @@ function guard(b){
   const part=b.subarray(at,at+b.readUInt32LE(p+20));
   const data=method===8?inflateRawSync(part,{maxOutputLength:size+1}):part;
   check(data.length===size&&!data.includes("<!DOCTYPE"));
+  if(archive){
+   check(/^[^/]+\.xlsx$/i.test(name)&&count<=20&&size<=remaining-206*1024*1024);
+   books.push(data);
+  }
   remaining-=size;
   p+=46+len+b.readUInt16LE(p+30)+b.readUInt16LE(p+32);
  }
+ if(archive)return books;
  check(names.has("xl/workbook.xml")&&names.has("[Content_Types].xml"));
 }
 function parse(buffer){
@@ -98,7 +104,7 @@ function readRow({cells,cad,col,header,today,line,epoch},result,seen){
    }
   }
 
-module.exports={parse,mac,date};
+module.exports={parse,mac,date,guard};
 if(require.main===module){
  process.on("message",file=>{
   try{process.send(parse(require("node:fs").readFileSync(file)));}

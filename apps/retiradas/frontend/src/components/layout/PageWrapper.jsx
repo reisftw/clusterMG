@@ -77,6 +77,7 @@ const PAGE_TITLES = {
 	[ROUTES.USUARIOS]: "Usuários",
 	[ROUTES.REGRAS]: "Regras",
 	[ROUTES.ORDENS_SERVICO_SOLICITACAO]: "Solicitação de O.S",
+	[ROUTES.ORDENS_SERVICO_MACS]: "Atualizar MACs",
 	[ROUTES.ORDENS_SERVICO_COMPROVANTE]: "Comprovante de devolução",
 	[ROUTES.ENTREGA_LOJA]: "Entrega em Loja",
 	[ROUTES.LOJA_HISTORICO]: "Histórico de entregas em loja",

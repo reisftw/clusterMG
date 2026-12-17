@@ -168,8 +168,8 @@ export default function PatrimonioMovementsPage() {
             </span>
           </article>
           <article className="rounded-lg border bg-white p-4">
-            <p className="text-xs font-semibold uppercase text-gray-500">ROI</p>
-            <strong className="text-2xl">Indisponível</strong>
+            <p className="text-xs font-semibold uppercase text-gray-500">ROI estimado</p>
+            <strong className="text-2xl">{balance.roi?.value==null?"Indisponível":balance.roi.value.toLocaleString("pt-BR",{maximumFractionDigits:2})+"%"}</strong>
             <span className="block text-xs text-gray-500">
               {balance.roi?.reason}
             </span>

@@ -323,6 +323,12 @@ const NAV_ITEMS = [
 		permission: ["service_orders.requests.create"],
 	},
 	{
+		label: "Atualizar MACs",
+		path: ROUTES.ORDENS_SERVICO_MACS,
+		icon: FileCheck2,
+		permission: ["patrimonio.manage","estoque.equipamentos.manage","manage_equipamentos"],
+	},
+	{
 		label: "Comprovante",
 		path: ROUTES.ORDENS_SERVICO_COMPROVANTE,
 		icon: FileCheck2,
@@ -824,6 +830,7 @@ const MODERN_MENU_ORDER = [
 	ROUTES.EMPRESAS_TECNICOS,
 	ROUTES.AGENDAMENTOS,
 	ROUTES.ORDENS_SERVICO_SOLICITACAO,
+	ROUTES.ORDENS_SERVICO_MACS,
 	ROUTES.ORDENS_SERVICO_COMPROVANTE,
 	ROUTES.ORDENS_SERVICO_CANCELAMENTOS,
 	ROUTES.ORDENS_SERVICO_MULTAS,
@@ -1034,6 +1041,7 @@ const MENU_GROUPS = [
 		paths: [
 			...cityPages.map(page=>page.path),
 			ROUTES.ORDENS_SERVICO_SOLICITACAO,
+			ROUTES.ORDENS_SERVICO_MACS,
 			ROUTES.ORDENS_SERVICO_COMPROVANTE,
 			ROUTES.ORDENS_SERVICO_CANCELAMENTOS,
 			ROUTES.ORDENS_SERVICO_MULTAS,

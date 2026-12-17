@@ -80,6 +80,7 @@ const ServiceOrderRequests = lazy(
 			"../modules/serviceOrders/requests/components/ServiceOrderRequestsPage"
 		),
 );
+const OpenMacs = lazy(() => import("../modules/serviceOrders/OpenMacs"));
 const ReturnReceipts = lazy(
 	() =>
 		import(
@@ -814,6 +815,10 @@ const AppRouter = () => (
 									<ServiceOrderRequests />
 								</ProtectedRoute>
 							}
+						/>
+						<Route
+							path={ROUTES.ORDENS_SERVICO_MACS}
+							element={<ProtectedRoute requiredPermission={["patrimonio.manage","estoque.equipamentos.manage","manage_equipamentos"]}><OpenMacs /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.ORDENS_SERVICO_COMPROVANTE}
