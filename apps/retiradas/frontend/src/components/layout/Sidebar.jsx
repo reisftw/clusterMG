@@ -399,6 +399,18 @@ const NAV_ITEMS = [
 		],
 	},
 	{
+		label: "Auditoria",
+		path: ROUTES.ORDENS_SERVICO_AUDITORIA,
+		icon: ClipboardCheck,
+		permission: [
+			"service_orders.asset_recovery.view",
+			"tecnicos.auditoria_bolsa.view",
+			"tecnicos.auditoria_bolsa.manage",
+			"movimentacoes.view",
+			"movimentacoes.manage",
+		],
+	},
+	{
 		label: "Liberação de Portas",
 		path: ROUTES.ORDENS_SERVICO_LIBERACAO_PORTAS,
 		icon: DoorOpen,
@@ -841,6 +853,7 @@ const MODERN_MENU_ORDER = [
 	ROUTES.ORDENS_SERVICO_CANCELAMENTOS,
 	ROUTES.ORDENS_SERVICO_MULTAS,
 	ROUTES.ORDENS_SERVICO_RECUPERACAO_ATIVOS,
+	ROUTES.ORDENS_SERVICO_AUDITORIA,
 	ROUTES.ENTREGAS_TECNICOS,
 	ROUTES.MOVIMENTACOES,
 	ROUTES.TECNICOS_AUDITORIA_BOLSA,
@@ -1055,6 +1068,7 @@ const MENU_GROUPS = [
 			ROUTES.ORDENS_SERVICO_MULTAS,
 			ROUTES.ORDENS_SERVICO_LIBERACAO_PORTAS,
 			ROUTES.ORDENS_SERVICO_RECUPERACAO_ATIVOS,
+			ROUTES.ORDENS_SERVICO_AUDITORIA,
 		],
 	},
 	{
