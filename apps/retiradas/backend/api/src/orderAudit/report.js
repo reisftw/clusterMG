@@ -29,14 +29,14 @@ function summarize(rows,query){
   const status=classify(row);
   let level="issue";
   if(row.failed)level="error";
-  else if(!row.evidence)level="waiting";
+  else if(!row.evidence||status==="Foto em verificação")level="waiting";
   else if(status==="Evidência suficiente")level="ok";
   if(!ranking.has(row.tech))ranking.set(row.tech,{tech:row.tech,total:0,ok:0,issue:0,waiting:0,error:0});
   const tech=ranking.get(row.tech);
   tech.total++;tech[level]++;
   if(query.tech&&row.tech!==query.tech)continue;
   counts.total++;counts[level]++;
-  if(!query.level||level===query.level)items.push({...row,status,level});
+  if(!query.level||level===query.level)items.push({...row,evidence:row.evidence?{...row.evidence,hashes:undefined}:null,status,level});
  }
  return {counts,items,ranking:[...ranking.values()].sort((a,b)=>b.issue-a.issue||b.total-a.total||a.tech.localeCompare(b.tech))};
 }
@@ -48,8 +48,8 @@ function workbook({items,ranking},selected){
   sheet["!cols"]=headers.map(h=>({wch:h==="Relato"||h==="Movimentos"?60:24}));
   X.utils.book_append_sheet(book,sheet,name);
  }
- append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)"],
- items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString()]));
+ append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)","Comparar fotos entre O.S."],
+ items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString(),(r.conflicts||[]).map(c=>"Foto "+c.photo+" / O.S. "+c.other+" foto "+c.otherPhoto).join("; ")]));
  append("Por técnico",["Técnico","Fechadas","Verificadas","Revisar","Evidência suficiente","Na fila","Falha de consulta","% suficiente do total"],ranking.filter(t=>!selected||t.tech===selected).map(t=>[t.tech,t.total,t.ok+t.issue,t.issue,t.ok,t.waiting,t.error,Math.round(10000*t.ok/t.total)/100]));
  return X.write(book,{type:"buffer",bookType:"xlsx",compression:true});
 }
@@ -60,7 +60,9 @@ async function report(req,res,next){
  res.set("Cache-Control","private, no-store");
  if(!valid(from)||!valid(to)||from>to||!/^\d{1,6}$/.test(page)||+page<1)return res.status(400).json({error:"Confira o período e a página."});
  try{
-  const result=summarize((await db.query(sql,[from,to])).rows,req.query);
+  const {rows}=await db.query(sql,[from,to]);
+  await require("./photos").compare(db,rows);
+  const result=summarize(rows,req.query);
   if(download)return res.attachment("auditoria-"+from+"-"+to+".xlsx").send(workbook(result,req.query.tech));
   const start=(page-1)*30;
   res.json({...result,total:result.items.length,items:result.items.slice(start,start+30)});
@@ -72,7 +74,7 @@ async function photos(req,res,next){
   const row=(await db.query("select os_number as number,os_id::text source_id from equipment_recovery_snapshots where os_number=$1 and closed_at<=now()",[req.query.number])).rows[0];
   if(!row)return res.sendStatus(404);
   const {images}=await read(row,require("../hubsoftSyncProfiles").requestHubsoft);
-  const urls=images.map(f=>f.link).filter(v=>/^https:\/\/hubsoft-erp-customer-content\.s3\.sa-east-1\.amazonaws\.com\//.test(v));
+  const urls=images.map(f=>/^https:\/\/hubsoft-erp-customer-content\.s3\.sa-east-1\.amazonaws\.com\//.test(f.link)?f.link:null);
   res.json({urls});
  }catch(e){if(e.code?.length===5)return next(e);res.status(502).json({error:"Não foi possível consultar os anexos no HubSoft."});}
 }

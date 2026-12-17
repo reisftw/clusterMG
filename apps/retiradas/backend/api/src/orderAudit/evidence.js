@@ -21,6 +21,8 @@ async function collect(db,request){
  on a.number=s.os_number and a.source_id=s.os_id::text and a.closed=s.closed_at
  where s.closed_at<=now() and s.os_number<>'' and (
  a.number is null or (a.failed and a.attempted<now()-interval '30 minutes')
+ or (not a.failed and (a.evidence->>'photos')::int>0 and (not (a.evidence?'hashes')
+ or (a.evidence->'hashes' @> '[null]'::jsonb and a.attempted<now()-interval '30 minutes')))
  or (not a.failed and s.closed_at>now()-interval '1 day' and a.checked<now()-interval '30 minutes'))
  order by (s.closed_at>now()-interval '1 day') desc,a.attempted nulls first,s.closed_at desc limit 40`);
  const start=Date.now();
@@ -28,7 +30,12 @@ async function collect(db,request){
  for(const row of rows){
   if(Date.now()-start>50000||errors>=3)break;
   let evidence=null;
-  try{evidence=(await read(row,request)).evidence;errors=0;}
+  try{
+   const result=await read(row,request);
+   evidence=result.evidence;
+   if(evidence.photos)evidence.hashes=await require("./photos").scan(result.images);
+   errors=0;
+  }
   catch(error){errors++;console.warn("[order-audit] consulta",error.statusCode||error.code||error.name);}
   await db.query(`insert into service_order_audit as a(number,source_id,closed,evidence,checked,failed)
    values($1,$2,$3,$4,case when $4::jsonb is not null then now() end,$4::jsonb is null)
@@ -43,7 +50,14 @@ function classify(row){
  if(!row.evidence)return "Na fila";
  const text=row.evidence.text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
  const negative=/\b(nao (?:foi |houve |realizad[ao] |consegui )?(?:retir|recolh|entreg|localiz|colet)|sem (?:retirada|equipamento|coleta)|cliente (?:ausente|recus)|casa fechada|nao atend)/.test(text);
+ if(row.conflicts?.length)return "Foto semelhante em outra O.S.";
  if(negative)return "Relato conflitante";
+ if(row.evidence.photos){
+  const hashes=row.evidence.hashes;
+  if(!hashes||hashes.length!==row.evidence.photos||hashes.includes(null))return "Foto em verificação";
+  if(hashes.includes("blank"))return "Foto sem detalhe suficiente";
+  return "Evidência suficiente";
+ }
  if(!row.moves.length && !row.exact)return "Sem movimento ou CAD exato";
  if(!row.evidence.photos&&!row.evidence.signed)return "Sem foto e assinatura";
  if(text.replace(/[^a-z0-9]/g,"").length<10)return "Relato insuficiente";
