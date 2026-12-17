@@ -33,10 +33,15 @@ export default function Reconciliation(){
  const [filters,setFilters]=useState({from:today.slice(0,8)+"01",to:today,kind:"all",q:"",page:1});
  const [data,setData]=useState(null),[error,setError]=useState(""),[revision,refresh]=useState(0);
  const params=new URLSearchParams(filters).toString();
- const change=values=>{setData(null);setFilters({...filters,page:1,...values});};
+ const change=values=>{
+  const next={...filters,page:1,...values};
+  if(new URLSearchParams(next).toString()===params)return;
+  setError("");
+  setData(null);
+  setFilters(next);
+ };
  useEffect(()=>{
   let active=true;
-  setError("");
   const timer=setTimeout(()=>requestVpsApi(endpoint+"?"+params).then(r=>{if(active)setData(r);}).catch(e=>{if(active)setError(e.message);}),300);
   return ()=>{active=false;clearTimeout(timer);};
  },[params,revision]);
@@ -46,7 +51,7 @@ export default function Reconciliation(){
  counts.missing=data?.no_mac;
  return <main className="cad-review">
   <header><div><h1>Conciliação</h1><p>O.S. fechadas · Identificação do cliente e recebimento nos CADs</p></div>
-   <button title="Atualizar" aria-label="Atualizar" onClick={()=>{setData(null);refresh(revision+1);}}><RefreshCw size={17}/></button>
+   <button title="Atualizar" aria-label="Atualizar" onClick={()=>{setError("");setData(null);refresh(revision+1);}}><RefreshCw size={17}/></button>
    {manage&&data?.total>0&&<a href={"/api"+endpoint+"?"+params+"&download=1"}><Download size={17}/>Exportar XLSX</a>}</header>
   <div className="review-tools">
    <label>Fechamento de<input type="date" value={filters.from} onChange={e=>change({from:e.target.value})}/></label>
