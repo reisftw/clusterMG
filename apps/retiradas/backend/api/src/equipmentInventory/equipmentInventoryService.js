@@ -354,7 +354,7 @@ async function reconcilePatrimonialEvents(values) {
 		       coalesce(s.movement_at,s.closed_at,s.updated_at), matched.reference_value, matched.current_value,
 		       matched.valuation_snapshot,
 		       jsonb_build_object('osNumber',s.os_number,'technicianId',s.technician_id,'city',s.city_name,'movementId',s.movement_id), 'sistema'
-		from equipment_recovery_snapshots s
+		from counted_recovery_snapshots s
 		join unique_assets matched on matched.service_id=s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'
 		join movimentacoes_estoque movement on movement.id=s.movement_id
 		where s.return_status='MATCHED'
@@ -373,7 +373,7 @@ async function reconcilePatrimonialEvents(values) {
 				(array_agg(recovery.equipment_unit_value order by recovery.closed_at desc nulls last))[1] equipment_unit_value
 			from equipment_recovery_movement_allocations allocation
 			join movimentacoes_estoque movement on movement.id=allocation.movement_id
-			join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
+			join counted_recovery_snapshots recovery on recovery.id=allocation.recovery_id
 			where nullif(trim(movement.serie),'') is not null
 			group by upper(trim(movement.serie))
 		), movement_events as (
@@ -463,7 +463,7 @@ async function recoveredSummary() {
   const [values,{rows}] = await Promise.all([loadValues(),db.query(`
    select coalesce(nullif(trim(r.source#>>'{metadata,DESCRICAO}'),''),o.info->>'product','') model,
     o.info->>'technology' technology,count(*)::int quantity,max(r.received)::text last
-   from cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial)) group by 1,2`)]);
+   from counted_cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial)) group by 1,2`)]);
   let total=0,unpriced=0,cents=0,last=null;
   for(const row of rows){
    const network=normalizeNetworkItem({model:row.model});
@@ -484,7 +484,7 @@ async function recoveredSummary() {
 			(array_agg(recovery.equipment_unit_value order by recovery.closed_at desc nulls last))[1] equipment_unit_value
 		from equipment_recovery_movement_allocations allocation
 		join movimentacoes_estoque movement on movement.id=allocation.movement_id
-		join equipment_recovery_snapshots recovery on recovery.id=allocation.recovery_id
+		join counted_recovery_snapshots recovery on recovery.id=allocation.recovery_id
 		where nullif(trim(movement.serie),'') is not null
 		group by upper(trim(movement.serie))
 	), latest as (
@@ -546,7 +546,7 @@ async function deliveryControl() {
 	const [rows, snapshots] = await Promise.all([
 		documents.listDocuments({ collectionPath: "dashboard", limit: 24, offset: 0 }),
 		db.query(`select extract(month from closed_at at time zone 'America/Sao_Paulo')::int as "monthNumber",count(*)::int total
-			from equipment_recovery_snapshots
+			from counted_recovery_snapshots
 			where extract(year from closed_at at time zone 'America/Sao_Paulo')=extract(year from now() at time zone 'America/Sao_Paulo')
 			group by 1 order by 1`),
 	]);
@@ -1450,7 +1450,7 @@ async function computeAnalytics() {
 		db.query(`with recovered as (
 			select closed_at occurred_at,
 				case when equipment_type in ('FAST','AC','AX') then coalesce(equipment_unit_value,0) else 0 end value
-			from equipment_recovery_snapshots
+			from counted_recovery_snapshots
 			union all
 			select source_date occurred_at,
 				case raw_excerpt->>'equipment_type' when 'FAST' then 105 when 'AC' then 150 when 'AX' then 210 else 0 end value
@@ -1637,7 +1637,7 @@ async function patrimonialBalance(query={}) {
 			count(*) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0)::int valued_deliveries,
 			count(*) filter(where equipment_type not in ('FAST','AC','AX') or coalesce(equipment_unit_value,0)<=0)::int without_value,
 			coalesce(sum(equipment_unit_value) filter(where equipment_type in ('FAST','AC','AX') and coalesce(equipment_unit_value,0)>0),0)::numeric recovered_value
-			from equipment_recovery_snapshots where closed_at >= $1::date and closed_at < $2::date+interval '1 day'`,[start,end]),
+			from counted_recovery_snapshots where closed_at >= $1::date and closed_at < $2::date+interval '1 day'`,[start,end]),
 		db.query(`select count(*)::int total from movimentacoes_estoque`),
 	]);
 	const current=await analytics(); const recovery=delivered.rows[0]||{}; const recovered=number(recovery.recovered_value);

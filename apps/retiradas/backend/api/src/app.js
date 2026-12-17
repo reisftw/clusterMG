@@ -2920,6 +2920,10 @@ function createApp() {
 	);
 
 	app.use(
+		"/api/delivery-removals",
+		require("./deliveryRemovals").router(requireAuthenticated,requireAnyPermission(["manage_metas","destaque.metas.manage"],ADMIN_ROLES),requireCsrfToken),
+	);
+	app.use(
 		"/api/equipment-recovery",
 		createEquipmentRecoveryRouter({
 			equipmentRecoveryService,

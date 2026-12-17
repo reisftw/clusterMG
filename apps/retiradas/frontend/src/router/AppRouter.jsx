@@ -59,6 +59,7 @@ const TecnicosAuditoriaRelatorios = lazy(
 		),
 );
 const OrderAudit = lazy(() => import("../modules/serviceOrders/OrderAudit"));
+const DeliveryRemovals = lazy(() => import("../modules/serviceOrders/DeliveryRemovals"));
 const EquipmentRecovery = lazy(
 	() => import("../modules/equipmentRecovery/components/EquipmentRecoveryPage"),
 );
@@ -911,6 +912,10 @@ const AppRouter = () => (
 									<EquipmentRecovery />
 								</ProtectedRoute>
 							}
+						/>
+						<Route
+							path={ROUTES.ORDENS_SERVICO_REMOCAO}
+							element={<ProtectedRoute requiredPermission={["manage_metas","destaque.metas.manage"]}><DeliveryRemovals /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.ORDENS_SERVICO_AUDITORIA}

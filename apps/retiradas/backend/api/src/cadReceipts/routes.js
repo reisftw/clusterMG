@@ -60,7 +60,7 @@ const source=`with regions as (
  group by 1 having count(distinct r.nome)=1
 ), orders as (
  select *,bool_and(receipt is not null) over(partition by number) as complete,
- bool_or(receipt is not null) over(partition by number) as linked from cad_orders
+ bool_or(receipt is not null) over(partition by number) as linked from counted_cad_orders
 ), listing as (
  select o.item, o.info->>'channel' channel,o.complete,o.linked, (o.serial is not null or nullif(trim(o.info->>'product'),'') is not null) as eligible,
  coalesce(g.regional,'Sem regional') regional, o.info->>'name' client, r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)) i where i->>'field'='contrato') contract_mac,r.received::text received,
@@ -166,7 +166,7 @@ async function summary(req,res,next){
 async function history(req,res,next){
  try{
   const runs=await db.query(`select id,actor,filename,started,finished,status,result,
-   (select count(*)::int from cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))) as accumulated
+   (select count(*)::int from counted_cad_orders o join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))) as accumulated
    from cad_imports order by id desc limit 100`);
   res.set("Cache-Control","private, no-store").json(runs.rows);
  }catch(e){next(e);}

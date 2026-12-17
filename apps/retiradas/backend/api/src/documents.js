@@ -431,6 +431,10 @@ async function listAllDocuments(collectionPath) {
 }
 
 module.exports = {
+	notifyCommitted(record) {
+		invalidateDocumentsCache({collectionPath:record.collectionPath,documentPath:record.path});
+		broadcastDocumentChange("upsert",record);
+	},
 	deleteDocument,
 	deleteDocumentsByCollectionAndSources,
 	getDocument,

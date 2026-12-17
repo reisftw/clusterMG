@@ -36,13 +36,13 @@ select l.day,l.source,l.finished_at,l.unique_rows,l.applied,
  r.production_channel as channel,r.production_owner_name as owner,false as audited,
  0 as other_orders
  from latest l join runs u on u.day=l.day and u.profile=l.profile
- join hubsoft_sync_records r on r.sync_run_id=u.id and r.active
+ join counted_delivery_records r on r.sync_run_id=u.id and r.active
  group by l.day,l.source,l.finished_at,l.unique_rows,l.applied,r.source_city,r.source_city_id,r.production_channel,r.production_owner_name
  union all
  select a.day,a.source,a.finished_at,a.applied,a.applied,r.source_city,r.source_city_id,count(*)::int,
  r.production_channel,r.production_owner_name,true,
  count(*) filter(where r.source_type in ('RETIRADA - OUTROS','CANCELAMENTO - OUTROS'))::int
- from audited a join hubsoft_sync_records r
+ from audited a join counted_delivery_records r
  on r.profile='META_AUDIT_DAILY'
  and r.active and r.source_date >= (a.day::date::timestamp at time zone 'America/Sao_Paulo')
  and r.source_date < ((a.day::date+1)::timestamp at time zone 'America/Sao_Paulo')
