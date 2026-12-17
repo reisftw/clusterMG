@@ -44,6 +44,7 @@ export const ROUTES = {
 	ORDENS_SERVICO_MULTAS: "/ordens-servico/multas",
 	ORDENS_SERVICO_LIBERACAO_PORTAS: "/ordens-servico/liberacao-portas",
 	ORDENS_SERVICO_RECUPERACAO_ATIVOS: "/ordens-servico/recuperacao-ativos",
+	ORDENS_SERVICO_AUDITORIA: "/ordens-servico/auditoria",
 	ENTREGA_LOJA: "/entrega-loja",
 	LOJA_NOVA_ENTREGA: "/loja/nova-entrega",
 	LOJA_MINHAS_ENTREGAS: "/loja/minhas-entregas",

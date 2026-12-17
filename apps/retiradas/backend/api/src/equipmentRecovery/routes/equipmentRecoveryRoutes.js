@@ -12,6 +12,9 @@ function createEquipmentRecoveryRouter({
 		requireRoles(fullOperationRoles || ["admin", "supervisor", "backoffice"]),
 	];
 
+	const audit = require("../../orderAudit/report");
+	router.get("/audit", ...authorize, audit.report);
+	router.get("/audit/photos", ...authorize, audit.photos);
 	router.get("/receipts", ...authorize, require("../../receiptReconciliation/report"));
 	router.get("/impact", ...authorize, async (req, res, next) => {
 		try {

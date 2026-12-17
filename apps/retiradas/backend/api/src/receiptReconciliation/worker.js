@@ -143,6 +143,8 @@ async function locked(job,execute) {
 function startWorker() {
  let previous=0;
  async function tick(){
+  void locked("order-audit",()=>require("../orderAudit/evidence").collect(db,require("../hubsoftSyncProfiles").requestHubsoft))
+   .catch(e=>console.error("[order-audit]",e.code||e.name));
   const cad=require("../cadReceipts/service");
   if(await cad.active()){
    void locked("cad-macs",()=>require("../cadReceipts/discover").discover(db,require("../hubsoftSyncProfiles").requestHubsoft)).catch(e=>console.error("[CAD] MAC",e.code||e.name));

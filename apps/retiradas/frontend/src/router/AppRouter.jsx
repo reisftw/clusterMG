@@ -58,6 +58,7 @@ const TecnicosAuditoriaRelatorios = lazy(
 			"../modules/tecnicosAuditoria/components/TecnicosAuditoriaRelatoriosPage"
 		),
 );
+const OrderAudit = lazy(() => import("../modules/serviceOrders/OrderAudit"));
 const EquipmentRecovery = lazy(
 	() => import("../modules/equipmentRecovery/components/EquipmentRecoveryPage"),
 );
@@ -908,6 +909,22 @@ const AppRouter = () => (
 									]}
 								>
 									<EquipmentRecovery />
+								</ProtectedRoute>
+							}
+						/>
+						<Route
+							path={ROUTES.ORDENS_SERVICO_AUDITORIA}
+							element={
+								<ProtectedRoute
+									requiredPermission={[
+										"service_orders.asset_recovery.view",
+										"tecnicos.auditoria_bolsa.view",
+										"tecnicos.auditoria_bolsa.manage",
+										"movimentacoes.view",
+										"movimentacoes.manage",
+									]}
+								>
+									<OrderAudit />
 								</ProtectedRoute>
 							}
 						/>
