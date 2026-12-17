@@ -7,7 +7,7 @@ const select=`with pending as materialized (
  info#>'{comparison,options}' options,info#>>'{comparison,count}' alternatives,
  case when receipt is not null then 'accepted' when info#>>'{comparison,kind}' is not null then info#>>'{comparison,kind}'
  when serial is null then 'missing' when exists(select from cad_receipts r where r.serial=o.serial) then 'cycle' else 'absent' end kind
- from cad_orders o where number not like 'loja:%' and (receipt is null or info#>>'{comparison,accepted}'='true')
+ from counted_cad_orders o where number not like 'loja:%' and (receipt is null or info#>>'{comparison,accepted}'='true')
  and closed >= ($1::date::timestamp at time zone 'America/Sao_Paulo') and closed < (($2::date+1)::timestamp at time zone 'America/Sao_Paulo')
  and ($3='' or position(lower($3) in lower(concat_ws(' ',number,serial,info#>>'{comparison,onu}',info->>'tech',info->>'code',info->>'city',info->>'name',info#>>'{osReport,phy}',info#>>'{osReport,mac}',info#>>'{comparison,options}')))>0)
 ), selected as (select * from pending where case $4 when 'all' then kind<>'accepted' when 'missing' then serial is null and kind<>'accepted' when 'different' then kind in ('alternate','near') else kind=$4 end)`;

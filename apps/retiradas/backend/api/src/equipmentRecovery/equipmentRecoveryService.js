@@ -1086,7 +1086,7 @@ const RECOVERY_CUSTODY_CTE = `with latest_movement_state as (
 		,case when s.return_status = 'MATCHED' then lm.custody_serial end as custody_serial
 		,case when s.return_status = 'MATCHED' then lm.custody_product_name end as custody_product_name
 		,case when s.return_status = 'MATCHED' then lm.custody_client_name end as custody_client_name
-	from equipment_recovery_snapshots s
+	from counted_recovery_snapshots s
 	left join movimentacoes_estoque matched_movement on matched_movement.id = s.movement_id
 	left join latest_movement_by_serial lm on lm.serial_key = upper(trim(matched_movement.serie))
 )`;
@@ -1158,7 +1158,7 @@ async function getSummary(query = {}) {
 			sum(coalesce(equipment_unit_value, 0)) filter (where return_status <> 'MATCHED' and equipment_type <> 'UNKNOWN')::numeric as valor_pendente,
 			sum(coalesce(equipment_unit_value, 0)) filter (where equipment_type <> 'UNKNOWN')::numeric as valor_classificado,
 			sum(coalesce(equipment_unit_value, 0)) filter (where equipment_type = 'UNKNOWN')::numeric as valor_nao_classificado
-		 from equipment_recovery_snapshots
+		 from counted_recovery_snapshots
 		 where ${base.where}`,
 		base.params,
 	);
@@ -1185,7 +1185,7 @@ async function getSummary(query = {}) {
 	const reasonsResult = await db.query(
 		`select coalesce(raw_snapshot->>'classificationReason', 'UNKNOWN') as reason,
 		        count(*)::int as total
-		   from equipment_recovery_snapshots
+		   from counted_recovery_snapshots
 		  where ${base.where}
 		    and equipment_type = 'UNKNOWN'
 		  group by 1
@@ -1242,7 +1242,7 @@ async function getSummary(query = {}) {
 		 left join lateral (
 			select snapshot.closed_at
 			from equipment_recovery_movement_allocations allocation
-			join equipment_recovery_snapshots snapshot on snapshot.id = allocation.recovery_id
+			join counted_recovery_snapshots snapshot on snapshot.id = allocation.recovery_id
 			where allocation.movement_id = movement.id
 			order by snapshot.closed_at desc nulls last
 			limit 1
@@ -1494,7 +1494,7 @@ async function listWarehouseMovements(query = {}) {
 		left join lateral (
 			select snapshot.closed_at, snapshot.os_number, snapshot.raw_snapshot
 			from equipment_recovery_movement_allocations allocation
-			join equipment_recovery_snapshots snapshot on snapshot.id = allocation.recovery_id
+			join counted_recovery_snapshots snapshot on snapshot.id = allocation.recovery_id
 			where allocation.movement_id = movement.id
 			order by snapshot.closed_at desc nulls last
 			limit 1
@@ -1543,7 +1543,7 @@ async function listRecords(query = {}) {
 	const totalResult = await db.query(
 		custody
 			? `${RECOVERY_CUSTODY_CTE} select count(*)::int as total from recovery_custody where ${where}`
-			: `select count(*)::int as total from equipment_recovery_snapshots where ${where}`,
+			: `select count(*)::int as total from counted_recovery_snapshots where ${where}`,
 		base.params,
 	);
 	const rowsResult = await db.query(
@@ -1577,7 +1577,7 @@ async function getOptions(query = {}) {
 			array_remove(array_agg(distinct jsonb_build_object('id', os_type_id, 'name', os_type)), null) as os_types,
 			array_remove(array_agg(distinct production_channel), null) as channels,
 			array_remove(array_agg(distinct city_name), null) as cities
-		   from equipment_recovery_snapshots
+		   from counted_recovery_snapshots
 		  where ${base.where}`,
 		base.params,
 	);

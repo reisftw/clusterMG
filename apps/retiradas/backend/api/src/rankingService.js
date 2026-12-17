@@ -107,6 +107,7 @@ function buildRecordsWhere(query = {}) {
 	const { startDate, endDate } = normalizeDateRange(query);
 	const clauses = [
 		`profile = any(${params.add(META_PROFILES)}::text[])`,
+		"not exists(select 1 from removed_deliveries x where x.number=hubsoft_number)",
 		"active = true",
 		`source_date >= (${params.add(startDate)}::date::timestamp at time zone '${TIME_ZONE}')`,
 		`source_date < ((${params.add(endDate)}::date + interval '1 day')::timestamp at time zone '${TIME_ZONE}')`,

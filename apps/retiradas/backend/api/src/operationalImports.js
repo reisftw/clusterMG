@@ -2263,18 +2263,18 @@ function shouldUpdateDiarioFromMetas(existing = {}) {
 	return detailedTotal === 0 && total === 0;
 }
 
-async function syncDiarioFromMetaRecord(record = {}, month, year, user = {}, options) {
+async function syncDiarioFromMetaRecord(record = {}, month, year, user = {}, options, store = documents, onlyDate = null) {
 	const rows = Array.isArray(record?.saldoDiario) ? record.saldoDiario : [];
 	const nowIso = new Date().toISOString();
 	for (const row of rows) {
 		const dateKey = metaMonthDateKey(month, year, Number(row?.dia));
 		const total = Number(row?.totalDia || 0);
-		if (!dateKey || total <= 0) continue;
+		if (!dateKey || (onlyDate ? dateKey !== onlyDate : total <= 0)) continue;
 		const path = `acompanhamento_diario/${dateKey}`;
 		const existing =
-			(await documents.getDocument(path).catch(() => null))?.data || null;
+			(await store.getDocument(path).catch(() => null))?.data || null;
 		if (!shouldUpdateDiarioFromMetas(existing)) continue;
-		await documents.upsertDocument({
+		await store.upsertDocument({
 			path,
 			collectionPath: "acompanhamento_diario",
 			documentId: dateKey,
@@ -3439,21 +3439,35 @@ function updateAgentDashboardGroups({
 	return recalculateAgentDashboard(month, year, { ...currentAgents, cidades: cities });
 }
 
-async function persistHubsoftMetaRecords({
+async function persistHubsoftMetaRecords(input = {}) {
+	return require("./deliveryRemovals").serialize(db, () => applyHubsoftDay(input));
+}
+
+async function applyHubsoftDay({
 	profile,
 	date,
 	records = [],
 	user = {},
 	quiet = false,
+	store = documents,
+	reader = db,
+	adjustment = false,
 } = {}) {
 	const isStoreProfile = profile === "LOJA";
+	// Cidades validates the raw source count before applying exclusions.
+	const sourceTotal = records.length;
+	if (!isStoreProfile && records.length) {
+		const excluded = await reader.query("select number from removed_deliveries where number=any($1::text[])", [records.map(r=>String(r.hubsoft_number))]);
+		const skip = new Set(excluded.rows.map(r=>r.number));
+		records = records.filter(r=>!skip.has(String(r.hubsoft_number)));
+	}
 	const day = getMetaDayFromDate(date);
 	const month = getMetaMonthFromDate(date);
 	const year = getMetaYearFromDate(date);
 	const dayCount = getDaysInMetaMonth(month, year);
 	const dayIndex = day - 1;
 	const nowIso = new Date().toISOString();
-	const currentDoc = (await documents.getDocument(monthlyDocuments.path("metas", month, year)).catch(() => null))?.data || {
+	const currentDoc = (await store.getDocument(monthlyDocuments.path("metas", month, year)).catch(() => null))?.data || {
 		mes: month,
 		month,
 		ano: year,
@@ -3461,7 +3475,7 @@ async function persistHubsoftMetaRecords({
 		onnet: { mes: month, month, ano: year, year, origem: "ONNET" },
 	};
 	const currentAgents =
-		(await documents.getDocument(monthlyDocuments.path("dashboardagentes", month, year)).catch(() => null))?.data || {
+		(await store.getDocument(monthlyDocuments.path("dashboardagentes", month, year)).catch(() => null))?.data || {
 			month,
 			cidades: [],
 		};
@@ -3543,12 +3557,12 @@ async function persistHubsoftMetaRecords({
 		? { audit: false, broadcast: false, normalized: false }
 		: undefined;
 
-	await documents.upsertDocument(monthlyDocuments.descriptor("metas", month, year, { ...nextMonth, updatedAt: nowIso }), writeOptions);
-	await documents.upsertDocument(monthlyDocuments.descriptor("dashboard", month, year, buildDashboardPayload(month, nextMonth, nowIso)), writeOptions);
-	await documents.upsertDocument(monthlyDocuments.descriptor("dashboardagentes", month, year, { ...nextAgents, updatedAt: nowIso }), writeOptions);
+	await store.upsertDocument(monthlyDocuments.descriptor("metas", month, year, { ...nextMonth, updatedAt: nowIso }), writeOptions);
+	await store.upsertDocument(monthlyDocuments.descriptor("dashboard", month, year, buildDashboardPayload(month, nextMonth, nowIso)), writeOptions);
+	await store.upsertDocument(monthlyDocuments.descriptor("dashboardagentes", month, year, { ...nextAgents, updatedAt: nowIso }), writeOptions);
 	const config =
-		(await documents.getDocument("config/metas").catch(() => null))?.data || {};
-	await documents.upsertDocument(
+		(await store.getDocument("config/metas").catch(() => null))?.data || {};
+	await store.upsertDocument(
 		{
 			path: "config/metas",
 			collectionPath: "config",
@@ -3558,7 +3572,7 @@ async function persistHubsoftMetaRecords({
 		},
 		writeOptions,
 	);
-	await syncDiarioFromMetaRecord(combined, month, year, user, writeOptions);
+	await syncDiarioFromMetaRecord(combined, month, year, user, writeOptions, store, adjustment ? date : null);
 	const combinedTotal = Number(combined.totalOS || 0);
 	if (!quiet) {
 		const updateKey = [
@@ -3600,7 +3614,8 @@ async function persistHubsoftMetaRecords({
 		generatedAt: nowIso,
 		month,
 		day,
-		total: records.length,
+		total: sourceTotal,
+		countedTotal: records.length,
 		sempreTotal: Number(sempre.totalOS || 0),
 		onnetTotal: Number(onnet.totalOS || 0),
 		combinedTotal,
@@ -4129,6 +4144,7 @@ module.exports = {
 	persistMatchImport,
 	persistHubsoftFineRecords,
 	persistHubsoftMetaRecords,
+	applyHubsoftDay,
 	persistMetasImport,
 	publishAcompanhamentoUpdate,
 	repairMensageriaQueueFromOpenMap,

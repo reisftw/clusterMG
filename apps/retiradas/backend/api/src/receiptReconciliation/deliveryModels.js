@@ -5,7 +5,7 @@ const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:zone});
 const sources=`select 'os:'||os_number as key, closed_at as closed,
  raw_snapshot#>>'{rawExcerpt,id_cliente}' as client,raw_snapshot#>>'{rawExcerpt,codigo_cliente}' as code,
  raw_snapshot#>>'{rawExcerpt,cliente_nome}' as name,city_name as city,os_id::text as "orderId",raw_snapshot#>>'{rawExcerpt,id_cliente_servico}' as service
- from equipment_recovery_snapshots where closed_at >= $1 and closed_at < $2 and os_number<>''
+ from counted_recovery_snapshots where closed_at >= $1 and closed_at < $2 and os_number<>''
  union all
  (select distinct on(hubsoft_number) 'loja:'||hubsoft_number,source_date,
  raw_excerpt->>'id_cliente',raw_excerpt->>'codigo_cliente',raw_excerpt->>'cliente_nome',source_city,null,raw_excerpt->>'id_cliente_servico'

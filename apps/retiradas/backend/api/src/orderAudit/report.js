@@ -5,9 +5,11 @@ const sql=`with orders as materialized (
  to_char(s.closed_at at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') as closing,
  s.raw_snapshot#>>'{rawExcerpt,cliente_nome}' client,s.raw_snapshot#>>'{rawExcerpt,codigo_cliente}' code,
  s.city_name city,coalesce(nullif(trim(s.technician_name),''),'Sem técnico informado') tech,
- a.evidence,a.failed,a.checked
+ a.evidence,a.failed,a.checked,
+ case when h.number is not null then jsonb_build_object('actor',h.actor_name,'reason',h.reason,'at',h.created_at) end confirmation
  from equipment_recovery_snapshots s left join service_order_audit a on a.number=s.os_number and a.closed=s.closed_at and a.source_id=s.os_id::text
  and (a.failed or a.evidence->>'rule'='photo-presence-v1')
+ left join service_order_confirmations h on h.number=s.os_number and h.source_id=s.os_id::text and h.closed_at=s.closed_at
  where s.os_number<>'' and s.closed_at<=now() and s.closed_at>=($1::date::timestamp at time zone 'America/Sao_Paulo')
  and s.closed_at<(($2::date+1)::timestamp at time zone 'America/Sao_Paulo')
 ), movements as (
@@ -29,9 +31,10 @@ function summarize(rows,query){
   if(search&&![row.number,row.code,row.client,row.city,row.macs].some(x=>String(x||"").toLowerCase().includes(search)))continue;
   const status=classify(row);
   let level="issue";
-  if(row.failed)level="error";
+  if(status.startsWith("OK ·"))level="ok";
+  else if(row.failed)level="error";
   else if(!row.evidence)level="waiting";
-  else if(row.evidence.photos>0)level="ok";
+
   if(!ranking.has(row.tech))ranking.set(row.tech,{tech:row.tech,total:0,ok:0,issue:0,waiting:0,error:0});
   const tech=ranking.get(row.tech);
   tech.total++;tech[level]++;
@@ -49,9 +52,9 @@ function workbook({items,ranking},selected){
   sheet["!cols"]=headers.map(h=>({wch:h==="Relato"||h==="Movimentos"?60:24}));
   X.utils.book_append_sheet(book,sheet,name);
  }
- append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)"],
- items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString()]));
- append("Por técnico",["Técnico","Fechadas","Verificadas","Revisar","OK · Com foto","Na fila","Falha de consulta","% com foto"],ranking.filter(t=>!selected||t.tech===selected).map(t=>[t.tech,t.total,t.ok+t.issue,t.issue,t.ok,t.waiting,t.error,Math.round(10000*t.ok/t.total)/100]));
+ append("Ordens",["O.S.","Fechamento","Técnico","Código","Cliente","Cidade","Resultado","Relato","Fotos","Anexos","Assinatura","MAC","CAD exato completo","Movimentos","Consultada em (UTC)","Confirmado por","Justificativa","Confirmação (UTC)"],
+ items.map(r=>[String(r.number),r.closing,r.tech,String(r.code||""),r.client,r.city,r.status,r.evidence?.text,r.evidence?.photos,r.evidence?.attachments,r.evidence?yes(r.evidence.signed):"",r.macs,yes(r.exact),r.moves.map(m=>[m.id,m.product,m.serial,m.date].join(" ")).join("; ").slice(0,32000),r.checked?.toISOString(),r.confirmation?.actor,r.confirmation?.reason,r.confirmation?.at]));
+ append("Por técnico",["Técnico","Fechadas","Verificadas","Revisar","OK","Na fila","Falha de consulta","% OK"],ranking.filter(t=>!selected||t.tech===selected).map(t=>[t.tech,t.total,t.ok+t.issue,t.issue,t.ok,t.waiting,t.error,Math.round(10000*t.ok/t.total)/100]));
  return X.write(book,{type:"buffer",bookType:"xlsx",compression:true});
 }
 const yes=v=>v?"Sim":"Não";
@@ -78,4 +81,21 @@ async function photos(req,res,next){
   res.json({urls});
  }catch(e){if(e.code?.length===5)return next(e);res.status(502).json({error:"Não foi possível consultar os anexos no HubSoft."});}
 }
-module.exports={report,photos,summarize,workbook,sql};
+async function confirm(req,res,next){
+ const {number,reason,source_id,closed_at}=req.body||{};
+ const user=req.user;
+ const actor=user.uid||user.id;
+ if(!actor)return res.sendStatus(403);
+ if(typeof number!=="string"||!/^\d+$/.test(number)||typeof source_id!=="string"||!/^\d+$/.test(source_id)||!Number.isFinite(Date.parse(closed_at))||typeof reason!=="string"||reason.trim().length<5||reason.trim().length>500)
+  return res.status(400).json({error:"Confira a ordem e informe um motivo de 5 a 500 caracteres."});
+ try{
+  const result=await db.query(`insert into service_order_confirmations(number,source_id,closed_at,actor_id,actor_name,reason)
+   select os_number,os_id::text,closed_at,$4,$5,$6 from equipment_recovery_snapshots
+   where os_number=$1 and os_id::text=$2 and closed_at=$3 and closed_at<=now()
+   on conflict do nothing returning actor_name as actor,reason,created_at as at`,
+   [number,source_id,closed_at,actor,user.displayName||user.name||user.nome||user.email||actor,reason.trim()]);
+  if(!result.rowCount)return res.status(409).json({error:"O.S. já confirmada ou alterada. Atualize a consulta."});
+  res.json(result.rows[0]);
+ }catch(error){next(error);}
+}
+module.exports={confirm,report,photos,summarize,workbook,sql};
