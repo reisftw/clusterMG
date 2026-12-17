@@ -57,7 +57,9 @@ export default function OrderAudit(){
  const result=response?.params===params&&response.revision===revision?response:null;
  const data=result?.data,c=data?.counts;
  const pct=c?.total?100*c.ok/c.total:null;
- const band=pct===null?"Sem dados":pct>95?"Retiradas OK":pct>=85?"Em acompanhamento":pct>=70?"Atenção":"Crítico";
+ const tier=value=>value>95?"Retiradas OK":value>=85?"Em acompanhamento":value>=70?"Atenção":"Crítico";
+ const ceiling=c?.total?100*(c.ok+c.waiting+c.error)/c.total:0;
+ const band=pct===null?"Sem dados":tier(pct)===tier(ceiling)?tier(pct):"Em apuração";
  return <main className="oa">
   <header><div><h1>Auditoria de retiradas</h1><p>Fechamentos · Atualização a cada 30 min {data&&" · "+date(result.at)}</p></div>
    <button onClick={refresh} aria-label="Atualizar"><RefreshCw size={16}/></button>
@@ -75,7 +77,7 @@ export default function OrderAudit(){
     <div className="oa-score" data-band={band}><ClipboardCheck size={21}/><strong>{percent(c.ok,c.total)}</strong>{band}</div>
     {Object.entries(labels).map(([k,label])=><button key={k} aria-pressed={k===(filters.level||"total")} onClick={()=>change({level:k==="total"?"":k})}>{label}<strong>{fmt(c[k])}</strong></button>)}
    </section>
-   <p>Meta acima de 95% das fechadas com evidência suficiente. Exige relato sem conflito, foto ou assinatura e movimentação ou CAD exato. A análise não valida o conteúdo das fotos.</p>
+   <p><b>{fmt(c.ok+c.issue)} de {fmt(c.total)} verificadas.</b> Meta acima de 95% das fechadas com evidência suficiente. Exige relato sem conflito, foto ou assinatura e movimentação ou CAD exato. A análise não valida o conteúdo das fotos.</p>
    <div className="oa-main">
     <aside><h2>Inconsistências por técnico</h2><p>Para revisar / verificadas</p>
      {data.ranking.map(t=><button key={t.tech} aria-pressed={filters.tech===t.tech} onClick={()=>change({tech:filters.tech===t.tech?"":t.tech,level:"issue"})}>
