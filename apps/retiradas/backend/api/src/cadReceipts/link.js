@@ -1,6 +1,12 @@
 const {mac}=require("./parse");
 // Pair only isolated withdrawal/receipt runs. Dates have day precision in Sao Paulo.
 function pair(events){
+ // A repeat receipt for the sole order cannot invalidate its existing evidence.
+ const orders=events.filter(e=>e.kind===0);
+ if(orders.length===1&&orders[0].previous){
+  const prior=events.find(e=>e.kind===1&&e.key===orders[0].previous);
+  if(prior)return [{item:orders[0].key,receipt:prior.key,reason:prior.day<orders[0].day?"Recebido antes da baixa":null}];
+ }
  if(events.length===2&&events[0].kind===1&&events[1].kind===0){
   return [{item:events[1].key,receipt:events[0].key,reason:"Recebido antes da baixa"}];
  }
@@ -57,6 +63,7 @@ const source=`with models as materialized (
  union all select s.os_number,i->>'serial' from equipment_recovery_snapshots s
  join cad_mac_checks c on c.os='aberta:'||s.os_number and c.source_id=s.os_id::text||':'||(s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}')
  cross join lateral jsonb_array_elements(c.items) i where i->>'field'='movimento'
+ or (i->>'field'='relatorio_os' and i->>'code'=s.raw_snapshot#>>'{rawExcerpt,codigo_cliente}')
  union all select s.os_number,m.serie from equipment_recovery_movement_allocations a join equipment_recovery_snapshots s on s.id=a.recovery_id
  join movimentacoes_estoque m on m.id=a.movement_id where nullif(m.os_numero,'') is null
  union all select num_os,mac_addr from ordens_servico where mac_addr<>''
@@ -107,8 +114,8 @@ async function refreshOrders(db){
 }
 async function reconcile(db,batch){
  const {rows}=await db.query(`select * from (
- select serial,item as key,(closed at time zone 'America/Sao_Paulo')::date as day,0 as kind from cad_orders where serial in(select serial from affected)
- union all select serial,id::text,received,1 from cad_receipts where serial in(select serial from affected)
+ select serial,item as key,(closed at time zone 'America/Sao_Paulo')::date as day,0 as kind,receipt::text as previous from cad_orders where serial in(select serial from affected)
+ union all select serial,id::text,received,1,null::text from cad_receipts where serial in(select serial from affected)
  ) e order by serial,day,kind,key`);
  const byMac=new Map();
  for(const row of rows){
