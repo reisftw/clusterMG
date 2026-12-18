@@ -30,6 +30,7 @@ export const ROUTES = {
 	PATRIMONIO_RELATORIOS: "/estoque/patrimonio/relatorios",
 	RECEBIMENTOS_CAD: "/estoque/recebimentos",
 	PATRIMONIO_CONCILIACAO: "/estoque/patrimonio/conciliacao",
+	AUDITORIA_MAC: "/estoque/patrimonio/auditoria-macs",
 	PATRIMONIO_MODELOS: "/estoque/patrimonio/modelos",
 	PATRIMONIO_RECUPERADOS: "/estoque/patrimonio/recuperados",
 	ESTOQUE_ONNET: "/estoque/onnet",
