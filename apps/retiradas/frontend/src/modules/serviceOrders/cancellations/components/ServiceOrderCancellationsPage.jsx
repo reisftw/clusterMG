@@ -10,6 +10,7 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import OrderCoverage from "./OrderCoverage";
 import { useAuthContext } from "../../../../context/AuthContext";
 import { getCancellationPerformance } from "../../../dashboard/utils/metasMetrics";
 import { applyMetasBaseConfigToAllData } from "../../../metas/constants/metasBaseConfig";
@@ -797,6 +798,7 @@ export default function ServiceOrderCancellationsPage() {
 								</option>
 							))}
 						</select>
+						<OrderCoverage initial={competencia} options={competenciaOptions} label={competenciaLabel} />
 						<button
 							type="button"
 							onClick={refreshAll}
