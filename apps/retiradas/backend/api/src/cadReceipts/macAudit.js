@@ -8,6 +8,7 @@ const TYPES = [
 ];
 function diagnose(row, mac, candidate, links, stock, cad) {
 	if (!mac) {
+		if (row.review_mac) return { state: "Revisar vínculo", note: "Movimento sem O.S. de retirada confirmada no HubSoft." };
 		let note = row.status || "Sem consulta vinculada.";
 		if (row.stage === "Loja") note = "Atendimento sem identificador vinculado.";
 		if (candidate) note = "Somente no contrato; retirada não confirmada.";
@@ -45,7 +46,7 @@ function summarize(rows, filters = {}, exportAll = false) {
 		const values = (k) => [...new Set(devices.map((d) => d[k]).filter(Boolean))].join(", ");
 		if (
 			q &&
-			![r.name, r.code, r.number, r.city, values("serial"), values("candidate")].some((s) =>
+			![r.name, r.code, r.number, r.city, values("serial"), values("candidate"), r.review_mac].some((s) =>
 				String(s || "")
 					.toLowerCase()
 					.includes(q) || (searchMac && String(s || "").toLowerCase().includes(searchMac)),
@@ -61,6 +62,8 @@ function summarize(rows, filters = {}, exportAll = false) {
 		list.push({
 			number: r.number,
 			code: r.code,
+			service: r.service,
+			reviewMac: r.review_mac,
 			name: r.name,
 			day: r.day,
 			stage: r.stage,
@@ -113,6 +116,10 @@ const sql = `with regions as (
  order by hubsoft_number,updated_at desc
 ), stock as (
  select serial,count(*) occurrences,string_agg(distinct cad,', ' order by cad) locations from cad_receipts group by serial
+), disputed as (
+ select m.os_numero,string_agg(distinct m.serie, ', ') review_mac
+ from movimentacoes_estoque m join cad_mac_checks c on c.os='mov:'||m.movimento_estoque_id
+ where m.os_collection='equipment_recovery_snapshots' and c.status='Revisar vínculo' group by m.os_numero
 ), items as (
  select case when o.number like 'loja:%' then 'Loja' else 'Fechada' end stage,o.number,o.closed as event,coalesce(es.os_type,'ATENDIMENTO DE LOJA') as os_type,
  o.info->>'service' as service, o.info->>'code' code,o.info->>'name' as name,o.info->>'city' city,
@@ -134,12 +141,13 @@ const sql = `with regions as (
  where a.source_date>=($1::date::timestamp at time zone 'America/Sao_Paulo') and a.source_date<least(now(),(($2::date+1)::timestamp at time zone 'America/Sao_Paulo'))
  and not exists(select 1 from cad_orders co where co.number=a.number)
 )
-select stage,os_type,number,(event at time zone 'America/Sao_Paulo')::date::text as day,service,code,name,x.city,tech,channel,product,x.serial,reason,cad,received,line,stock_mac,status,
+select stage,os_type,number,d.review_mac,(event at time zone 'America/Sao_Paulo')::date::text as day,service,code,name,x.city,tech,channel,product,x.serial,reason,cad,received,line,stock_mac,status,
  (checked at time zone 'America/Sao_Paulo')::date::text checked,coalesce(regional,'Sem regional') regional,
  case when stage<>'Aberta' then s.locations end locations,
  (select string_agg(distinct e->>'field',', ') from jsonb_array_elements(evidence) e where e->>'serial'=x.serial) origin,
  (select string_agg(distinct e->>'serial',', ') from jsonb_array_elements(evidence) e where e->>'field'='contrato') candidate
- from items x left join regions g on g.city=lower(trim(x.city)) left join stock s on x.serial=s.serial`;
+ from items x left join disputed d on d.os_numero=x.number and x.stage='Fechada'
+ left join regions g on g.city=lower(trim(x.city)) left join stock s on x.serial=s.serial`;
 function dateOk(value) {
 	return (
 		typeof value === "string" &&

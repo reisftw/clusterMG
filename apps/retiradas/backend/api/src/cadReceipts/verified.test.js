@@ -3,6 +3,15 @@ const assert=require("node:assert/strict");
 const {verify}=require("./verified");
 const {summarize}=require("./macAudit");
 
+test("Vínculo em revisão continua pesquisável mas não entra nas entregas",()=>{
+ const row={number:"123",stage:"Fechada",service:"99",review_mac:"ABC123456789"};
+ const result=summarize([row],{q:"AB:C1:23:45:67:89"});
+ assert.equal(result.rows[0].service,"99");
+ assert.equal(result.rows[0].state,"Revisar vínculo");
+ assert.equal(result.rows[0].links,0);
+ assert.equal(result.rows[0].mac,"");
+});
+
 test("Pesquisa MAC com separadores e distingue comodato de devolução",()=>{
  const serial="7CC38566AB4C";
  const row={stage:"Aberta",serial,candidate:serial,number:"001",day:"2026-12-18"};

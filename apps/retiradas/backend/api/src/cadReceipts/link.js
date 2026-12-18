@@ -61,7 +61,9 @@ const source=`with models as materialized (
  where c.os='mov:'||(i->>'mid') and c.os like 'mov:%'
 ), movements as materialized (
  select m.movimento_estoque_id,m.os_numero,m.serie,m.produto_nome,m.id
- from movimentacoes_estoque m where not exists(select from verified v where v.mid=m.movimento_estoque_id::text
+ from movimentacoes_estoque m where not exists(select from cad_mac_checks r
+ where r.os='mov:'||m.movimento_estoque_id and r.status='Revisar vínculo' and m.os_collection='equipment_recovery_snapshots')
+ and not exists(select from verified v where v.mid=m.movimento_estoque_id::text
  and v.serial=upper(regexp_replace(m.serie,'[.[:space:]:-]','','g')))
 ), ids as materialized (
  select number,serial as raw from verified
