@@ -24,6 +24,8 @@ function createServiceOrderCancellationsRouter({
 		}
 	});
 
+	router.get("/ordens", requireAuthenticated, requireView, require("../orderCoverage").coverage);
+
 	router.get("/resumo", requireAuthenticated, requireView, async (req, res, next) => {
 		try {
 			res.json(await service.getSummary(req.query || {}));
