@@ -6,6 +6,21 @@ const TYPES = [
 	"CANCELAMENTO - OUTROS",
 	"RETIRADA & CANCELAMENTO - SEGUNDA TENTATIVA",
 ];
+function diagnose(row, mac, candidate, links, stock, cad) {
+	if (!mac) {
+		let note = row.status || "Sem consulta vinculada.";
+		if (row.stage === "Loja") note = "Atendimento sem identificador vinculado.";
+		if (candidate) note = "Somente no contrato; retirada não confirmada.";
+		return { state: "Sem MAC", note };
+	}
+	if (row.stage === "Aberta")
+		return { state: "Identificada", note: "Preservar identificador até a retirada." };
+	if (links === row.devices.length) return { state: "Conciliada", note: "Recebimento: " + cad };
+	if (links) return { state: "Parcial", note: "Há itens sem vínculo." };
+	if (stock)
+		return { state: "Revisar vínculo", note: "Identificador localizado, mas sem vínculo seguro." };
+	return { state: "Ausente nos CADs", note: "Sem coincidência na base importada." };
+}
 function summarize(rows, filters = {}) {
 	const groups = new Map();
 	for (const r of rows) {
@@ -14,7 +29,9 @@ function summarize(rows, filters = {}) {
 	}
 	const options = {};
 	for (const key of ["stage", "regional", "tech", "os_type"]) {
-		options[key] = [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
+		options[key] = [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort((a, b) =>
+			a.localeCompare(b, "pt-BR"),
+		);
 	}
 	const q = String(filters.q || "")
 		.trim()
@@ -37,34 +54,8 @@ function summarize(rows, filters = {}) {
 			candidate = values("candidate"),
 			links = devices.filter((d) => d.cad).length;
 		const stock = values("locations"),
-			cad = values("cad"),
-			open = r.stage === "Aberta";
-		const state = !mac
-			? "Sem MAC"
-			: open
-				? "Identificada"
-				: links === devices.length
-					? "Conciliada"
-					: links
-						? "Parcial"
-						: stock
-							? "Revisar vínculo"
-							: "Ausente nos CADs";
-		const note = !mac
-			? candidate
-				? "Somente no contrato; retirada não confirmada."
-				: r.stage === "Loja"
-					? "Atendimento sem identificador vinculado."
-					: r.status || "Sem consulta vinculada."
-			: open
-				? "Preservar identificador até a retirada."
-				: state === "Parcial"
-					? "Há itens sem vínculo."
-					: links
-						? "Recebimento: " + cad
-						: stock
-							? "Identificador localizado, mas sem vínculo seguro."
-							: "Sem coincidência na base importada.";
+			cad = values("cad");
+		const { state, note } = diagnose(r, mac, candidate, links, stock, cad);
 		list.push({
 			number: r.number,
 			code: r.code,

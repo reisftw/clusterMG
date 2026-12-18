@@ -12,19 +12,20 @@ export default function MacAudit() {
 	const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
 		new Date(),
 	);
-	const [f, set] = useState({
+	const [f, setF] = useState({
 		from: today.slice(0, 4) + "-01-01",
 		to: today,
 		stage: "Fechada",
 		page: 1,
 	});
-	const [data, show] = useState(null),
-		[error, fail] = useState(""),
-		[rev, refresh] = useState(0);
+	const [options, setOptions] = useState({});
+	const [data, setData] = useState(null),
+		[error, setError] = useState(""),
+		[rev, setRev] = useState(0);
 	const change = (patch) => {
-		fail("");
-		show(null);
-		set((prev) => ({ ...prev, page: 1, ...patch }));
+		setError("");
+		setData(null);
+		setF((prev) => ({ ...prev, page: 1, ...patch }));
 	};
 	useEffect(() => {
 		let active = true;
@@ -33,13 +34,13 @@ export default function MacAudit() {
 				requestVpsApi("/equipment-inventory/cad/mac-audit?" + new URLSearchParams(f))
 					.then((d) => {
 						if (active) {
-							show(d);
-							save(d.options);
-							fail("");
+							setData(d);
+							setOptions(d.options);
+							setError("");
 						}
 					})
 					.catch((e) => {
-						if (active) fail(e.message);
+						if (active) setError(e.message);
 					}),
 			350,
 		);
@@ -48,7 +49,6 @@ export default function MacAudit() {
 			clearTimeout(timer);
 		};
 	}, [f, rev]);
-	const [options, save] = useState({});
 
 	const open = f.stage === "Aberta";
 	const statuses = open
@@ -70,7 +70,7 @@ export default function MacAudit() {
 					title="Atualizar consulta"
 					aria-label="Atualizar consulta"
 					className={input}
-					onClick={() => refresh(rev + 1)}
+					onClick={() => setRev(rev + 1)}
 				>
 					<RefreshCw size={18} />
 				</button>
@@ -139,11 +139,9 @@ export default function MacAudit() {
 					/>
 				</label>
 			</div>
-			{error ? (
-				<p role="alert">{error}</p>
-			) : !data ? (
-				<p role="status">Consultando registros…</p>
-			) : (
+			{error && <p role="alert">{error}</p>}
+			{!error && !data && <output>Consultando registros…</output>}
+			{!error && data && (
 				<>
 					<div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
 						{["", ...statuses].map((k) => (
@@ -157,11 +155,8 @@ export default function MacAudit() {
 								<strong
 									className={
 										"block text-2xl " +
-										(k === "Sem MAC"
-											? "text-amber-700"
-											: k === "Conciliada"
-												? "text-emerald-700"
-												: "text-blue-800")
+										({ "Sem MAC": "text-amber-700", Conciliada: "text-emerald-700" }[k] ||
+											"text-blue-800")
 									}
 								>
 									{fmt(k ? data.counts[k] : data.total)}
