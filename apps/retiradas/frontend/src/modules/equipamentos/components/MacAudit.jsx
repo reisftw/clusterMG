@@ -230,6 +230,9 @@ export default function MacAudit() {
 										</td>
 										<td className="p-3 font-mono">
 											{r.mac || "—"}
+											{r.reviewMac && (
+												<small className="block text-amber-700">Movimento em revisão: {r.reviewMac}</small>
+											)}
 											{!r.mac && r.candidate && (
 												<small className="block text-amber-700">Contrato: {r.candidate}</small>
 											)}

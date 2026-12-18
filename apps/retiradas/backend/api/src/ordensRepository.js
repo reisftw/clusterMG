@@ -397,8 +397,19 @@ function orderParams(row) {
 }
 
 function orderConflictSql() {
+	const retain = `ordens_servico.num_os=excluded.num_os and ordens_servico.codigo_cliente=excluded.codigo_cliente
+		and ordens_servico.source_payload->>'id_cliente_servico'=excluded.source_payload->>'id_cliente_servico'
+		and nullif(excluded.mac_addr,'') is null and excluded.macs_equipamento='[]'::jsonb`;
 	return ORDER_UPDATE_COLUMNS.map(
-		(column) => `${column} = excluded.${column}`,
+		(column) => {
+			if (column === "mac_addr" || column === "macs_equipamento")
+				return `${column}=case when ${retain} then ordens_servico.${column} else excluded.${column} end`;
+			if (column === "source_payload")
+				return `source_payload=case when ${retain} and ordens_servico.source_payload?'mac_hubsoft'
+					then excluded.source_payload||jsonb_build_object('mac_hubsoft',ordens_servico.source_payload->'mac_hubsoft')
+					else excluded.source_payload end`;
+			return `${column} = excluded.${column}`;
+		},
 	).join(", ");
 }
 
