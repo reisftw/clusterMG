@@ -147,6 +147,8 @@ function startWorker() {
    .catch(e=>console.error("[order-audit]",e.code||e.name));
   const cad=require("../cadReceipts/service");
   if(await cad.active()){
+   void locked("cad-exits",()=>require("../cadReceipts/exits").scan(db,require("../hubsoftSyncProfiles").requestHubsoft))
+    .catch(e=>console.error("[CAD] Saídas",e.code||e.name));
    void locked("cad-macs",()=>require("../cadReceipts/discover").discover(db,require("../hubsoftSyncProfiles").requestHubsoft)).catch(e=>console.error("[CAD] MAC",e.code||e.name));
    if(Date.now()-previous>=halfHour && await locked("cad",cad.refresh))previous=Date.now();
    return;

@@ -21,7 +21,7 @@ function extract(order){
  return Array.from(values,([serial,field])=>({serial,field}));
 }
 async function movementIds(order,request){
- const id=order.cliente_servico?.id_cliente;
+ const id=order.cliente_servico?.id_cliente||order.cliente_servico?.cliente?.id_cliente||order.id_cliente;
  if(!id)return [];
  const base={cliente:{id_cliente:id},tipo_data:"data_movimento",order_by:"data_movimento",order_by_key:"DESC",
   data_inicio:String(order.data_cadastro||"2026-01-01").slice(0,10)+" 00:00:00",
@@ -43,7 +43,9 @@ async function movementIds(order,request){
   if(!date.data_movimento)throw new Error("Data ausente");
   for(const m of await list("detalhes","movimentos",date.data_movimento)){
    const mid=String(m.id||m.id_movimento_estoque);
-   if(/^\d+$/.test(mid)&&/^(retirada|retorno_estoque|devolucao_comodato|entrada)$/i.test(m.tipo_prefixo||m.prefixo))ids.push(mid);
+   const type=m.tipo_prefixo||m.prefixo;
+   if(/^\d+$/.test(mid)&&(/^(retirada|retorno_estoque|devolucao_comodato|entrada)$/i.test(type)||
+    (m.tipo_movimento==="saida"&&!["cliente_comodato","cliente_venda","locacao"].includes(type))))ids.push(mid);
   }
  }
  return ids;
@@ -147,4 +149,4 @@ async function discover(client,request){
   if(failed>=2)break;
  }
 }
-module.exports={extract,discover,consult};
+module.exports={extract,discover,consult,movementIds,serials};
