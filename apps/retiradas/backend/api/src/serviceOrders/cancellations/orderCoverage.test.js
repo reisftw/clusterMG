@@ -12,7 +12,7 @@ test("Atendimento de loja sem ordem e contrato de outro cliente não comprovam a
 		],
 	);
 	assert.equal(data.counts.store, 1);
-	assert.equal(data.counts.missing, 1);
+	assert.equal(data.counts.review, 1);
 	assert.deepEqual(data.items[0].numbers, []);
 });
 test("Não duplica cancelamentos ao finalizar e mudar para liberação", () => {
@@ -34,7 +34,7 @@ test("Não duplica cancelamentos ao finalizar e mudar para liberação", () => {
 });
 test("Ordem anterior isolada fica sinalizada para revisão", () => {
 	const data = summarize([base], [{ ...order, opened: "2026-11-18" }]);
-	assert.equal(data.counts.missing, 1);
+	assert.equal(data.counts.review, 1);
 	assert.equal(data.counts.earlier, 1);
 });
 test("Mantém finalizada e verifica cadastro de outro mês", () => {
@@ -61,4 +61,42 @@ test("Não aceita retorno paginado incompleto", async () => {
 		),
 		/incompleta/,
 	);
+});
+const { resolveHistory, historyFor } = require("./orderCoverage");
+test("Só ausência confirmada entra em Sem O.S.", async () => {
+	const item = { ...base, numbers: [], customer_id: 123 };
+	const open = {
+		numero_ordem_servico: "001",
+		cliente_servico: { cliente: { codigo_cliente: "35" } },
+		id_cliente_servico: "19",
+		data_cadastro: "2026-11-10",
+		id_tipo_ordem_servico: 1490,
+	};
+	const response = async () => ({
+		status: "success",
+		ordens_servico: { current_page: 1, last_page: 1, data: [open], total: 1 },
+	});
+	const orders = await historyFor(item, response, "2026-12-18");
+	const found = resolveHistory(item, orders, [
+		{ number: "001", contract: "19", kind: "registered" },
+	]);
+	assert.match(found.reason, /liberação de portas/);
+	assert.equal(found.kind, "review");
+	assert.equal(resolveHistory(item, [], []).kind, "missing");
+	assert.equal(resolveHistory(item, [], [{ number: "004", contract: "99" }]).kind, "review");
+	assert.equal(resolveHistory(item, [], [{ number: "009", contract: "19" }]).kind, "review");
+	await assert.rejects(historyFor({ ...item, code: "1" }, response, "2026-12-18"));
+});
+test("Não trata resposta vazia ou parcial como ausência confirmada", async () => {
+	for (const total of [0, 5])
+		await assert.rejects(
+			historyFor(
+				{ ...base, customer_id: 5 },
+				async () => ({
+					status: "success",
+					ordens_servico: { current_page: 1, last_page: 1, data: [], total },
+				}),
+				"2026-12-18",
+			),
+		);
 });

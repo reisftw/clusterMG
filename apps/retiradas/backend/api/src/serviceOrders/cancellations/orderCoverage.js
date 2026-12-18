@@ -1,6 +1,6 @@
 const sql = `
 with cancellations as (
- select codigo_cliente::text code, cliente_nome as name, cliente_servico_id::text contract,
+ select cliente_id as customer_id,codigo_cliente::text code, cliente_nome as name, cliente_servico_id::text contract,
  data_cancelamento::text as cancelled, cidade as city
  from service_order_cancellation_records
  where competencia=$1 and classificacao_tecnologia='FTTH'
@@ -23,7 +23,7 @@ with cancellations as (
 select c.*, coalesce(jsonb_agg(jsonb_build_object('kind',e.kind,'number',e.number))
  filter(where e.number is not null),'[]') as evidence
  from cancellations c left join evidence e using(code,contract)
- group by c.code,c.name,c.contract,c.cancelled,c.city
+ group by c.customer_id,c.code,c.name,c.contract,c.cancelled,c.city
  order by c.cancelled desc,c.name`;
 
 const types = new Set([5, 1487, 1488, 1490, 1493, 1495, 1496]);
@@ -84,18 +84,7 @@ function summarize(rows, orders = []) {
 		if (!index.has(key)) index.set(key, []);
 		index.get(key).push(o);
 	}
-	const counts = {
-		total: rows.length,
-		clients: new Set(rows.map((r) => r.code)).size,
-		matched: 0,
-		store: 0,
-		ports: 0,
-		closed: 0,
-		registered: 0,
-		missing: 0,
-		earlier: 0,
-	};
-	const items = rows.map(({ evidence, ...c }) => {
+	const items = rows.map(({ evidence, customer_id: _internal, ...c }) => {
 		const remote = index.get(c.code + ":" + c.contract) || [];
 		const store = evidence.some((e) => e.kind === "store");
 		const byNumber = new Map(
@@ -112,13 +101,10 @@ function summarize(rows, orders = []) {
 		const first = ["ports", "closed", "registered"]
 			.map((k) => all.find((o) => o.kind === k))
 			.find(Boolean);
-		const kind = first?.kind || "missing";
-		counts[kind]++;
-		if (first) counts.matched++;
-		if (store) counts.store++;
+		const kind = first?.kind || "review";
 		const earlier =
 			!first && remote.filter((o) => o.opened && o.opened < c.cancelled).map((o) => o.number);
-		if (earlier?.length) counts.earlier++;
+
 		return {
 			...c,
 			kind,
@@ -127,9 +113,185 @@ function summarize(rows, orders = []) {
 			numbers: first ? all.map((o) => o.number).sort((a, b) => a.localeCompare(b)) : earlier,
 		};
 	});
-	return { counts, items };
+	return tally(items);
 }
 
+const historical = /\b(RETIRADA|CANCELAMENTO|LIBERA[CÇ][AÃ]O DE PORTAS?|CANCEL COM COMODATO)\b/i;
+function relevant(row) {
+	return (
+		types.has(Number(row.id_tipo_ordem_servico)) ||
+		historical.test(row.tipo_ordem_servico?.descricao || "")
+	);
+}
+async function historyFor(client, request, today) {
+	if (!client.customer_id || !client.code || !client.contract)
+		throw new Error("Identificação incompleta");
+	const orders = new Map();
+	let total;
+	for (let page = 1; page <= 30; page++) {
+		const result = await request("/api/v1/ordem_servico/consultar/paginado/200?page=" + page, {
+			method: "POST",
+			body: {
+				data_inicio: "2000-01-01T00:00:00.000Z",
+				data_fim: today + "T23:59:59.000Z",
+				tipo_data: "data_cadastro",
+				codigo_cliente: client.code,
+				id_cliente: client.customer_id,
+				status_ordem_servico: [
+					"aguardando_agendamento",
+					"pendente",
+					"finalizado",
+					"cancelado",
+					"em_execucao",
+					"em_andamento",
+					"agendado",
+				],
+				pagina: page,
+				itens_por_pagina: 200,
+			},
+		});
+		const p = result.ordens_servico;
+		if (
+			result.status !== "success" ||
+			Number(p.current_page) !== page ||
+			!Number.isInteger(Number(p.total))
+		)
+			break;
+		total ??= Number(p.total);
+		if (total !== Number(p.total)) break;
+		for (const row of p.data) {
+			const code = String(row.cliente_servico?.cliente?.codigo_cliente || "");
+			if (code !== client.code || !row.numero_ordem_servico || !row.id_tipo_ordem_servico)
+				throw new Error("Identidade da ordem não validada");
+			orders.set(String(row.numero_ordem_servico), row);
+		}
+		if (page >= p.last_page && orders.size === total && total > 0)
+			return [...orders.values()].filter(relevant);
+		if (page >= p.last_page) break;
+	}
+	throw new Error("Histórico incompleto");
+}
+function resolveHistory(item, orders, local) {
+	const entries = new Map(local.map((o) => [o.number, o]));
+	for (const o of orders) {
+		const number = String(o.numero_ordem_servico);
+		if (!entries.has(number) || Number(o.id_tipo_ordem_servico) === 1490)
+			entries.set(number, {
+				number,
+				contract: String(o.id_cliente_servico || ""),
+				kind: normalize(o)?.kind || "registered",
+				opened: String(o.data_cadastro || "").slice(0, 10),
+			});
+	}
+	if (!entries.size) {
+		if (item.numbers.length)
+			return {
+				...item,
+				kind: "review",
+				reason: "Vínculo anterior não confirmado na leitura individual.",
+			};
+		return {
+			...item,
+			kind: "missing",
+			reason: "Não localizada O.S. de retirada, cancelamento ou liberação desde 2000.",
+		};
+	}
+	const all = [...entries.values()];
+	const same = all.filter((o) => o.contract === item.contract);
+	if (!same.length)
+		return {
+			...item,
+			kind: "review",
+			numbers: all.map((o) => o.number),
+			reason: "O.S. de outro contrato ou sem contrato identificado.",
+		};
+	const current = same.filter((o) => o.opened >= item.cancelled);
+	const relevantOrders = current.length ? current : same;
+	const numbers = relevantOrders.map((o) => o.number);
+	const best = ["ports", "closed", "registered"].find((k) =>
+		relevantOrders.some((o) => o.kind === k),
+	);
+	if (current.length)
+		return {
+			...item,
+			numbers,
+			kind: best,
+			earlier: false,
+			reason: "Abertura no contrato confirmada pelo histórico do cliente.",
+		};
+	const evidence = same.some((o) => o.kind === "ports")
+		? "Inclui liberação de portas."
+		: "Revisar vínculo com o cancelamento.";
+	return {
+		...item,
+		numbers,
+		earlier: true,
+		kind: "review",
+		reason: "O.S. anterior no contrato. " + evidence,
+	};
+}
+const priorSql = `select distinct raw_excerpt->>'codigo_cliente' as code,raw_excerpt->>'id_cliente_servico' as contract,
+hubsoft_number as number, case when source_type like 'LIBERA%' then 'ports' else 'registered' end as kind
+from hubsoft_sync_records where entity_type='order' and raw_excerpt->>'codigo_cliente'=any($1::text[])
+and source_type ~ '^(RETIRADA|CANCELAMENTO|LIBERAÇÃO DE PORTAS)' and hubsoft_number<>''
+union select client_code::text,null,service_order_number,'ports' from service_order_port_release_operations
+where status='SUCCESS' and client_code::text=any($1::text[]) and service_order_number<>''`;
+async function verifyPending(result, rows, job) {
+	const pending = result.items.filter((r) => r.kind === "review");
+	if (!pending.length) return result;
+	const clients = new Map(rows.map((c) => [c.code, c]));
+	const codes = [...new Set(pending.map((c) => c.code))];
+	const previous = (await require("../../db").query(priorSql, [codes])).rows;
+	const hub = require("../../hubsoftSyncProfiles");
+	const session = await hub.createAutomationSession();
+	const request = (path, opts) => hub.automationRequest(session, path, opts);
+	const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
+		new Date(),
+	);
+	Object.assign(job.view, { period: "Histórico individual", pages: codes.length, page: 0 });
+	let failures = 0;
+	for (const code of codes) {
+		const candidates = pending.filter((r) => r.code === code);
+		try {
+			const orders = await historyFor(clients.get(code), request, today);
+			const local = previous.filter((o) => o.code === code);
+			for (const item of candidates) Object.assign(item, resolveHistory(item, orders, local));
+			failures = 0;
+		} catch (error) {
+			console.warn("[cancelamentos/historico]", error.code || error.name);
+			for (const item of candidates) item.reason = "Leitura individual incompleta.";
+			job.partial = true;
+			if (++failures >= 5) break;
+		}
+		job.view.page++;
+		await new Promise((resolve) => setTimeout(resolve, 300));
+	}
+	return tally(result.items);
+}
+function tally(items) {
+	const counts = {
+		clients: new Set(items.map((r) => r.code)).size,
+		total: items.length,
+		matched: 0,
+		ports: 0,
+		registered: 0,
+		closed: 0,
+		missing: 0,
+		earlier: 0,
+		review: 0,
+		store: 0,
+	};
+	for (const r of items) {
+		counts[r.kind]++;
+		if (r.store) counts.store++;
+		if (r.earlier) counts.earlier++;
+	}
+	counts.matched = counts.ports + counts.closed + counts.registered;
+	counts.missingClients = new Set(
+		items.filter((r) => r.kind === "missing").map((r) => r.code),
+	).size;
+	return { items, counts };
+}
 // Compartilha a consulta paginada entre usuários sem ocupar uma conexão do banco durante a leitura.
 const cache = new Map();
 let running = false;
@@ -182,10 +344,11 @@ async function coverage(req, res, next) {
 		const job = { view: { ...summarize(rows), state: "loading" }, expires: Infinity };
 		cache.set(month, job);
 		readPeriods(month, job)
-			.then((orders) => {
+			.then((orders) => verifyPending(summarize(rows, orders), rows, job))
+			.then((result) => {
 				job.view = {
-					...summarize(rows, orders),
-					state: "complete",
+					...result,
+					state: job.partial ? "partial" : "complete",
 					checked: new Date().toISOString(),
 				};
 				job.expires = Date.now() + 30 * 60000;
@@ -204,4 +367,13 @@ async function coverage(req, res, next) {
 		return next(error);
 	}
 }
-module.exports = { coverage, sql, normalize, summarize, fetchOrders };
+module.exports = {
+	historyFor,
+	resolveHistory,
+	tally,
+	coverage,
+	sql,
+	normalize,
+	summarize,
+	fetchOrders,
+};
