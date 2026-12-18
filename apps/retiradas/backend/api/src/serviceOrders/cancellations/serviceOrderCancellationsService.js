@@ -1942,6 +1942,7 @@ async function runAutomaticSyncIfDue() {
 function startAutomaticSyncWorker(app) {
 	if (process.env.NODE_ENV === "test" || process.env.VITEST) return null;
 	if (app?.locals?.cancellationsSyncTimer) return app.locals.cancellationsSyncTimer;
+	require("./orderCoverage").startCoverageWorker();
 	const run = () => runAutomaticSyncIfDue().catch((error) =>
 		console.error("[service-order-cancellations] Falha na automacao:", error?.message || error));
 	const bootstrap = setTimeout(run, 30_000);
