@@ -6,7 +6,8 @@ const labels = {
 	ports: "Liberação de portas",
 	closed: "Finalizada",
 	registered: "Abertura registrada",
-	missing: "Sem O.S.",
+	missing: "Sem O.S. · operação",
+	cleanup: "Sem O.S. · limpeza de base",
 	review: "Em revisão",
 };
 const fmt = (n) => n.toLocaleString("pt-BR");
@@ -18,7 +19,7 @@ const filters = {
 	store: "Entrega em loja",
 };
 function matches(row, filter) {
-	if (filter === "matched") return !["missing", "review"].includes(row.kind);
+	if (filter === "matched") return !["missing", "review", "cleanup"].includes(row.kind);
 	if (filter === "store" || filter === "earlier") return row[filter];
 	return filter === "all" || row.kind === filter;
 }
@@ -31,7 +32,7 @@ function Results({ data, period, pending }) {
 	const rows = items.filter(
 		(r) =>
 			matches(r, filter) &&
-			[r.code, r.contract, r.name, r.city, ...r.numbers].some((s) =>
+			[r.code, r.contract, r.name, r.city, r.motive, r.reason, ...r.numbers].some((s) =>
 				String(s || "")
 					.toLowerCase()
 					.includes(text),
@@ -41,7 +42,7 @@ function Results({ data, period, pending }) {
 	const current = Math.min(last, page);
 	return (
 		<>
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+			<div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
 				{[
 					["all", "Cancelamentos FTTH", fmt(c.total), fmt(c.clients) + " clientes"],
 					[
@@ -51,7 +52,13 @@ function Results({ data, period, pending }) {
 						((c.matched * 100) / c.total).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) +
 							"% de cobertura",
 					],
-					["missing", "Sem O.S.", fmt(c.missing), fmt(c.missingClients) + " clientes"],
+					["missing", "Sem O.S. · operação", fmt(c.missingClients), fmt(c.missing) + " contratos"],
+					[
+						"cleanup",
+						"Sem O.S. · limpeza de base",
+						fmt(new Set(items.filter((i) => i.kind === "cleanup").map((i) => i.code)).size),
+						fmt(c.cleanup) + " contratos",
+					],
 					["review", "Em revisão", fmt(c.review), "Vínculo a conferir"],
 					["store", "Entrega em loja", fmt(c.store), "Atendimentos resolvidos"],
 				].map(([key, title, value, detail]) => (
@@ -84,9 +91,9 @@ function Results({ data, period, pending }) {
 				com abertura registrada sem desfecho confirmado.
 			</p>
 			<p className="text-xs text-slate-600">
-				Sem O.S.: cliente sem retirada, cancelamento ou liberação de portas no histórico consultado.
-				Ordens anteriores, de outro contrato e leituras incompletas ficam em revisão. Loja não
-				comprova abertura.
+				Sem O.S.: clientes únicos em cada grupo. A limpeza de base não entra nas ausências
+				operacionais. Um cliente pode ter contratos nos dois grupos. Ordens anteriores, de outro
+				contrato e leituras incompletas ficam em revisão. Loja não comprova abertura.
 			</p>
 			<div className="my-4 flex flex-wrap gap-2">
 				<label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-3">
@@ -143,12 +150,15 @@ function Results({ data, period, pending }) {
 								<td className="p-3 font-mono">{r.numbers.join(", ") || "—"}</td>
 								<td
 									className={
-										["review", "missing"].includes(r.kind)
+										["review", "missing", "cleanup"].includes(r.kind)
 											? "p-3 font-bold text-amber-700"
 											: "p-3 text-emerald-700"
 									}
 								>
 									{labels[r.kind]}
+									{r.motive && (
+										<small className="block font-normal text-slate-600">{r.motive}</small>
+									)}
 									{r.reason && (
 										<small className="block font-normal text-slate-600">{r.reason}</small>
 									)}
@@ -191,6 +201,7 @@ function aggregate(items) {
 		clients: new Set(items.map((r) => r.code)).size,
 		matched: 0,
 		missing: 0,
+		cleanup: 0,
 		review: 0,
 		registered: 0,
 		ports: 0,

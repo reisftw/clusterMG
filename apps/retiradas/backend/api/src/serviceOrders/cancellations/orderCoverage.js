@@ -1,7 +1,7 @@
 const sql = `
 with cancellations as (
  select cliente_id as customer_id,codigo_cliente::text code, cliente_nome as name, cliente_servico_id::text contract,
- data_cancelamento::text as cancelled, cidade as city
+ data_cancelamento::text as cancelled, cidade as city, motivo_cancelamento as motive, coalesce(motivo_cancelamento ilike '%limpeza de base%',false) as cleanup
  from service_order_cancellation_records
  where competencia=$1 and classificacao_tecnologia='FTTH'
  and empresa_normalizada in ('SEMPRE','ONNET')
@@ -23,7 +23,7 @@ with cancellations as (
 select c.*, coalesce(jsonb_agg(jsonb_build_object('kind',e.kind,'number',e.number))
  filter(where e.number is not null),'[]') as evidence
  from cancellations c left join evidence e using(code,contract)
- group by c.customer_id,c.code,c.name,c.contract,c.cancelled,c.city
+ group by c.customer_id,c.code,c.name,c.contract,c.cancelled,c.city,c.motive,c.cleanup
  order by c.cancelled desc,c.name`;
 
 const types = new Set([5, 1487, 1488, 1490, 1493, 1495, 1496]);
@@ -123,13 +123,113 @@ function relevant(row) {
 		historical.test(row.tipo_ordem_servico?.descricao || "")
 	);
 }
-async function historyFor(client, request, today) {
+function confirmedZero(result, client) {
+	const p = result?.ordens_servico;
+	return (
+		result?.status === "success" &&
+		p?.total === 0 &&
+		p.current_page === 1 &&
+		p.last_page === 1 &&
+		Array.isArray(p.data) &&
+		!p.data.length &&
+		String(result.cliente?.codigo_cliente) === client.code &&
+		String(result.cliente?.id_cliente) === String(client.customer_id)
+	);
+}
+
+async function relatedTickets(client, request, today) {
+	const tickets = new Map();
+	let total;
+	for (let page = 1; page <= 30; page++) {
+		const response = await request("/api/v1/atendimento/consultar/paginado/100?page=" + page, {
+			method: "POST",
+			body: {
+				data_inicio: Number(client.cancelled.slice(0, 4)) - 1 + "-01-01T00:00:00.000Z",
+				data_fim: today + "T23:59:59.000Z",
+				tipo_data: "data_cadastro",
+				codigo_cliente: client.code,
+				id_cliente: client.customer_id,
+				pagina: page,
+				itens_por_pagina: 100,
+			},
+		});
+		const p = response.atendimentos;
+		if (response.status !== "success" || p?.current_page !== page || !Number.isInteger(p.total))
+			break;
+		total ??= p.total;
+		if (total !== p.total) break;
+		for (const row of p.data) {
+			const code = row.cliente_servico?.cliente?.codigo_cliente;
+			if (!row.id_atendimento || (code && String(code) !== client.code))
+				throw new Error("Atendimento inválido");
+			tickets.set(String(row.id_atendimento), row);
+		}
+		if (page === p.last_page && tickets.size === total) return [...tickets.values()];
+	}
+	throw new Error("Atendimentos incompletos");
+}
+
+function classifyAbsence(item, orders, tickets) {
+	const exceptions = orders.filter(
+		(o) =>
+			Number(o.id_tipo_ordem_servico) === 1494 ||
+			/MULTA DE EQUIPAMENTO|DEVOLU|CANCEL SEM|RECOLH|DESCONEXÃO DE CAIXA/i.test(
+				o.tipo_ordem_servico?.descricao || "",
+			),
+	);
+	if (exceptions.length)
+		return {
+			...item,
+			kind: "review",
+			numbers: exceptions.map((o) => String(o.numero_ordem_servico)),
+			reason: "Multa ou ordem histórica a conferir.",
+		};
+	const related = tickets.filter(
+		(a) =>
+			String(a.id_cliente_servico) === item.contract &&
+			/CANCEL|RETIRADA|LIBERAÇÃO DE PORTA|ENTREGA DE EQUIPAMENTO|RECOLHIMENTO|DEVOLUÇÃO/i.test(
+				a.tipo_atendimento?.descricao || "",
+			),
+	);
+	const linked = orders.filter(
+		(o) =>
+			String(o.id_cliente_servico) === item.contract &&
+			related.some((a) => String(a.id_atendimento) === String(o.id_atendimento)),
+	);
+	if (linked.length || related.some((a) => Number(a.ordem_servico_count) > 0)) {
+		const protocols = related
+			.filter(
+				(a) =>
+					Number(a.ordem_servico_count) > 0 ||
+					linked.some((o) => String(o.id_atendimento) === String(a.id_atendimento)),
+			)
+			.map((a) => a.protocolo)
+			.join(", ");
+		return {
+			...item,
+			kind: "review",
+			numbers: linked.map((o) => String(o.numero_ordem_servico)),
+			reason: "O.S. indicada no atendimento " + protocols + ". Conferir tipo e data.",
+		};
+	}
+	return { ...item, kind: item.cleanup ? "cleanup" : "missing" };
+}
+
+async function checkClient(client, candidates, local, request, today) {
+	const all = await historyFor(client, request, today, true);
+	const results = candidates.map((c) => resolveHistory(c, all.filter(relevant), local));
+	if (!results.some((c) => c.kind === "missing")) return results;
+	const tickets = await relatedTickets(client, request, today);
+	return results.map((c) => (c.kind === "missing" ? classifyAbsence(c, all, tickets) : c));
+}
+async function historyFor(client, request, today, includeAll = false) {
 	if (!client.customer_id || !client.code || !client.contract)
 		throw new Error("Identificação incompleta");
 	const orders = new Map();
 	let total;
 	for (let page = 1; page <= 30; page++) {
-		const result = await request("/api/v1/ordem_servico/consultar/paginado/200?page=" + page, {
+		const path = "/api/v1/ordem_servico/consultar/paginado/200?page=" + page;
+		const options = {
 			method: "POST",
 			body: {
 				data_inicio: "2000-01-01T00:00:00.000Z",
@@ -137,19 +237,27 @@ async function historyFor(client, request, today) {
 				tipo_data: "data_cadastro",
 				codigo_cliente: client.code,
 				id_cliente: client.customer_id,
-				status_ordem_servico: [
-					"aguardando_agendamento",
-					"pendente",
-					"finalizado",
-					"cancelado",
-					"em_execucao",
-					"em_andamento",
-					"agendado",
-				],
+				status_ordem_servico: includeAll
+					? undefined
+					: [
+							"aguardando_agendamento",
+							"pendente",
+							"finalizado",
+							"cancelado",
+							"em_execucao",
+							"em_andamento",
+							"agendado",
+						],
 				pagina: page,
 				itens_por_pagina: 200,
 			},
-		});
+		};
+		const result = await request(path, options);
+		if (page === 1 && confirmedZero(result, client)) {
+			const repeat = await request(path, options);
+			if (confirmedZero(repeat, client)) return [];
+			throw new Error("Histórico divergente");
+		}
 		const p = result.ordens_servico;
 		if (
 			result.status !== "success" ||
@@ -166,7 +274,7 @@ async function historyFor(client, request, today) {
 			orders.set(String(row.numero_ordem_servico), row);
 		}
 		if (page >= p.last_page && orders.size === total && total > 0)
-			return [...orders.values()].filter(relevant);
+			return includeAll ? [...orders.values()] : [...orders.values()].filter(relevant);
 		if (page >= p.last_page) break;
 	}
 	throw new Error("Histórico incompleto");
@@ -253,9 +361,9 @@ async function verifyPending(result, rows, job) {
 	for (const code of codes) {
 		const candidates = pending.filter((r) => r.code === code);
 		try {
-			const orders = await historyFor(clients.get(code), request, today);
 			const local = previous.filter((o) => o.code === code);
-			for (const item of candidates) Object.assign(item, resolveHistory(item, orders, local));
+			const checked = await checkClient(clients.get(code), candidates, local, request, today);
+			candidates.forEach((item, i) => Object.assign(item, checked[i]));
 			failures = 0;
 		} catch (error) {
 			console.warn("[cancelamentos/historico]", error.code || error.name);
@@ -277,6 +385,7 @@ function tally(items) {
 		registered: 0,
 		closed: 0,
 		missing: 0,
+		cleanup: 0,
 		earlier: 0,
 		review: 0,
 		store: 0,
@@ -368,6 +477,7 @@ async function coverage(req, res, next) {
 	}
 }
 module.exports = {
+	checkClient,
 	historyFor,
 	resolveHistory,
 	tally,
