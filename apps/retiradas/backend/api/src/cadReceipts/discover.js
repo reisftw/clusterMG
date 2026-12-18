@@ -144,7 +144,11 @@ async function discover(client,request){
    values($1,$2,now(),$3,$4,case when $4='Revisar consulta' then now()+interval '1 hour'
    when $4 in ('Sem MAC após movimentos','Só no contrato','Aberta sem MAC') then now()+interval '7 days' end)
    on conflict(os) do update set source_id=excluded.source_id,checked=now(),status=excluded.status,
-   items=case when excluded.status='Revisar consulta' and cad_mac_checks.source_id=excluded.source_id then cad_mac_checks.items else excluded.items end,
+   items=case when cad_mac_checks.source_id=excluded.source_id then excluded.items||coalesce((
+    select jsonb_agg(old) from jsonb_array_elements(cad_mac_checks.items) old
+    where not exists(select from jsonb_array_elements(excluded.items) fresh
+      where fresh->>'serial'=old->>'serial' and (fresh->>'field'<>'contrato' or old->>'field'='contrato'))
+   ),'[]'::jsonb) else excluded.items end,
    retry_at=excluded.retry_at`,[row.open?"aberta:"+row.os_number:row.os_number,row.open?row.os_id+":"+row.service:row.os_id,JSON.stringify(items),status]);
   if(failed>=2)break;
  }

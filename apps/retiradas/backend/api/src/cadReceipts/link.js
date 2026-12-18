@@ -52,13 +52,26 @@ const source=`with models as materialized (
  from hubsoft_sync_records where active and profile in ('LOJA','META_AUDIT_STORE')
  and source_status='RESOLVIDO' and source_type='ENTREGA DE EQUIPAMENTO EM LOJA' and hubsoft_number<>''
  and source_date between '2026-01-01 00:00-03' and now() order by hubsoft_number,updated_at desc)
+), verified as materialized (
+ select i->>'number' as number,i->>'serial' as serial,i->>'mid' as mid
+ from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i
+ join equipment_recovery_snapshots s on s.os_number=i->>'number' and s.os_id::text=i->>'oid'
+ and s.raw_snapshot#>>'{rawExcerpt,id_cliente_servico}'=i->>'service'
+ and s.raw_snapshot#>>'{rawExcerpt,id_cliente}'=i->>'client'
+ where c.os='mov:'||(i->>'mid') and c.os like 'mov:%'
+), movements as materialized (
+ select m.movimento_estoque_id,m.os_numero,m.serie,m.produto_nome,m.id
+ from movimentacoes_estoque m where not exists(select from verified v where v.mid=m.movimento_estoque_id::text
+ and v.serial=upper(regexp_replace(m.serie,'[.[:space:]:-]','','g')))
 ), ids as materialized (
+ select number,serial as raw from verified
+ union all
  select case when d.k like 'loja:%' then d.k else substr(d.k,4) end as number,m.serie as raw
- from unique_moves d join movimentacoes_estoque m on m.movimento_estoque_id::text=d.mid
+ from unique_moves d join movements m on m.movimento_estoque_id::text=d.mid
  where nullif(m.os_numero,'') is null and d.mid ~ '^[1-9][0-9]*$'
  and upper(trim(m.produto_nome))=upper(trim(d.product))
  union all
- select os_numero as number,serie as raw from movimentacoes_estoque where os_numero<>'' and serie<>''
+ select os_numero as number,serie as raw from movements where os_numero<>'' and serie<>''
  union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field'<>'contrato' and c.os not like 'aberta:%'
  union all
  select d.number,i->>'serial' from closed d
@@ -73,8 +86,8 @@ const source=`with models as materialized (
  cross join lateral jsonb_array_elements(c.items) i where i->>'field'='movimento'
  or (i->>'field'='relatorio_os' and i->>'code'=s.raw_snapshot#>>'{rawExcerpt,codigo_cliente}')
  union all select s.os_number,m.serie from equipment_recovery_movement_allocations a join equipment_recovery_snapshots s on s.id=a.recovery_id
- join movimentacoes_estoque m on m.id=a.movement_id where nullif(m.os_numero,'') is null
- union all select num_os,mac_addr from ordens_servico where mac_addr<>''
+ join movements m on m.id=a.movement_id where nullif(m.os_numero,'') is null and a.match_type in ('ORDER_NUMBER','CLIENT_NAME_WINDOW')
+ union all select num_os,mac_addr from ordens_servico where mac_addr<>'' and not coalesce(source_payload?'mac_hubsoft',false)
  union all select num_os,jsonb_array_elements_text(macs_equipamento) from ordens_servico where jsonb_typeof(macs_equipamento)='array'
  union all select d.service_order_number,i.mac from store_deliveries d join store_delivery_items i on i.delivery_id=d.id where d.confirmed_at is not null
 )
@@ -103,6 +116,7 @@ async function stage(db,table,rows){
  }
 }
 async function refreshOrders(db){
+ await db.query(require("./verified").fillOpen);
  // Keep historical joins set-based only for this source query.
  const {rows:[previous]}=await db.query("show enable_nestloop");
  await db.query("set local enable_nestloop=off");

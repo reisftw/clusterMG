@@ -204,10 +204,8 @@ async function reconcileClosedOrdersFromRecovery() {
 		  where snapshot.movement_id = movement.id
 		    and snapshot.return_status = 'MATCHED'
 		    and coalesce(snapshot.os_number, '') <> ''
-		    and (
-		      movement.status_match <> 'casada'
-		      or coalesce(movement.os_numero, '') <> snapshot.os_number
-		    )
+		    and coalesce(movement.os_numero, '') = ''
+		    and snapshot.match_type in ('ORDER_NUMBER','CLIENT_NAME_WINDOW')
 		 returning movement.id, movement.os_numero`,
 	);
 	const siblings = await db.query(

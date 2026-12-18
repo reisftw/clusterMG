@@ -31,6 +31,8 @@ test("concilia movimentacao com O.S. encerrada preservada no patrimonio", async 
 	assert.equal(result.items[0].os_numero, "014326263000720635");
 	assert.match(capturedSql[0], /snapshot\.movement_id = movement\.id/);
 	assert.match(capturedSql[0], /snapshot\.return_status = 'MATCHED'/);
+	assert.match(capturedSql[0], /coalesce\(movement\.os_numero, ''\) = ''/);
+	assert.doesNotMatch(capturedSql[0], /<> snapshot\.os_number/);
 	assert.match(capturedSql[0], /os_collection = 'equipment_recovery_snapshots'/);
 	assert.match(capturedSql[1], /from matched_note matched/);
 	assert.match(capturedSql[1], /movement\.movimento_estoque_id/);

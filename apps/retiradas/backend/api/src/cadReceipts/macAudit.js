@@ -14,7 +14,7 @@ function diagnose(row, mac, candidate, links, stock, cad) {
 		return { state: "Sem MAC", note };
 	}
 	if (row.stage === "Aberta")
-		return { state: "Identificada", note: "Preservar identificador até a retirada." };
+		return { state: "Identificada", note: candidate ? "MAC do contrato no HubSoft. Retirada não confirmada." : "Preservar identificador até a retirada." };
 	if (links === row.devices.length) return { state: "Conciliada", note: "Recebimento: " + cad };
 	if (links) return { state: "Parcial", note: "Há itens sem vínculo." };
 	if (stock)
@@ -36,6 +36,8 @@ function summarize(rows, filters = {}, exportAll = false) {
 	const q = String(filters.q || "")
 		.trim()
 		.toLowerCase();
+	const compact = q.replace(/[:.-]/g, "");
+	const searchMac = /^[a-f0-9]{12}$/.test(compact) ? compact : "";
 	const list = [];
 	for (const r of groups.values()) {
 		const devices = r.devices;
@@ -46,7 +48,7 @@ function summarize(rows, filters = {}, exportAll = false) {
 			![r.name, r.code, r.number, r.city, values("serial"), values("candidate")].some((s) =>
 				String(s || "")
 					.toLowerCase()
-					.includes(q),
+					.includes(q) || (searchMac && String(s || "").toLowerCase().includes(searchMac)),
 			)
 		)
 			continue;
