@@ -222,6 +222,12 @@ export default function CityPage({ page }) {
 		[error, setError] = useState(""),
 		[reload, refresh] = useState(0);
 	const data = result?.url === url ? result.data : null;
+	const checking = data && result.attempt > 0 && result.attempt <= 4;
+	useEffect(() => {
+		if (!checking) return;
+		const timer = setTimeout(() => refresh((n) => n + 1), 5000);
+		return () => clearTimeout(timer);
+	}, [checking, result]);
 	function change(key, value) {
 		const next = new URLSearchParams(params);
 		next.delete("detalhe");
@@ -238,7 +244,12 @@ export default function CityPage({ page }) {
 			try {
 				const value = await requestVpsApi(url);
 				if (active) {
-					setResult({ url, data: value });
+					// O lote de entregas e a meta podem ficar disponíveis em instantes diferentes.
+					const recheck = value.ready && value.missingProduction > 0 && !value.missingChurn;
+					setResult((previous) => {
+						const attempt = previous?.url === url ? previous.attempt : 0;
+						return { url, data: value, attempt: recheck ? attempt + 1 : 0 };
+					});
 					setError("");
 				}
 			} catch (e) {
@@ -334,7 +345,13 @@ export default function CityPage({ page }) {
 						</span>
 						{data.closed && <b>Competência fechada</b>}
 					</div>
-					{data.incomplete && (
+					{checking && (
+						<p role="status" className="ci-warning">
+							<RefreshCw size={17} />
+							Conferindo vínculos municipais das entregas. Totais provisórios.
+						</p>
+					)}
+					{data.incomplete && !checking && (
 						<p className="ci-warning">
 							<TriangleAlert size={17} />
 							<span>
@@ -342,7 +359,7 @@ export default function CityPage({ page }) {
 								{!data.ready && "Base de cancelamentos do mês anterior ausente ou incompleta. "}
 								{data.missingProduction > 0 && "Há entregas sem vínculo municipal confirmado. "}
 								{data.missingChurn > 0 && "Há cancelamentos sem vínculo municipal confirmado. "}
-								{data.official == null && "Produção oficial indisponível."}
+								{data.permissions.quality && data.official == null && "Produção oficial indisponível."}
 							</span>
 						</p>
 					)}
