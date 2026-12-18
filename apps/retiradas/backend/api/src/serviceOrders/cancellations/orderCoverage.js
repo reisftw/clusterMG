@@ -258,6 +258,7 @@ async function verifyPending(result, rows, job) {
 			for (const item of candidates) Object.assign(item, resolveHistory(item, orders, local));
 			failures = 0;
 		} catch (error) {
+			console.warn("[cancelamentos/historico]", error.code || error.name);
 			for (const item of candidates) item.reason = "Leitura individual incompleta.";
 			job.partial = true;
 			if (++failures >= 5) break;
