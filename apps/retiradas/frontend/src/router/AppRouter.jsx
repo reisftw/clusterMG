@@ -83,6 +83,7 @@ const ServiceOrderRequests = lazy(
 		),
 );
 const Reconciliation = lazy(()=>import("../modules/equipamentos/components/Reconciliation"));
+const MacAudit = lazy(()=>import("../modules/equipamentos/components/MacAudit"));
 const OpenMacs = lazy(() => import("../modules/serviceOrders/OpenMacs"));
 const ReturnReceipts = lazy(
 	() =>
@@ -739,6 +740,10 @@ const AppRouter = () => (
 						<Route
 							path={ROUTES.RECEBIMENTOS_CAD}
 							element={<ProtectedRoute requiredPermission={["view_estoque_integrado", "estoque.equipamentos.view", "estoque.equipamentos.manage"]}><CadReceipts /></ProtectedRoute>}
+						/>
+						<Route
+							path={ROUTES.AUDITORIA_MAC}
+							element={<ProtectedRoute requiredPermission={["patrimonio.view","estoque.equipamentos.view","estoque.equipamentos.manage","manage_equipamentos"]}><MacAudit /></ProtectedRoute>}
 						/>
 						<Route
 							path={ROUTES.PATRIMONIO_CONCILIACAO}
