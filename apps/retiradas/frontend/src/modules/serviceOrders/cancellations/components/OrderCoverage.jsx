@@ -219,6 +219,7 @@ function aggregate(items) {
 	return { counts, items };
 }
 function Report({ periods }) {
+	const [checked, setChecked] = useState("");
 	const [data, setData] = useState(null);
 	const [progress, setProgress] = useState("Consultando…");
 	const [error, setError] = useState("");
@@ -250,6 +251,9 @@ function Report({ periods }) {
 					return;
 				}
 				if (next.state === "partial") partial = true;
+				if (next.checked && index === 0) {
+					setChecked(month + ": " + new Date(next.checked).toLocaleString("pt-BR", {timeZone:"America/Sao_Paulo"}));
+				}
 				if (next.items) items.push(...next.items);
 				index++;
 				setData(aggregate(items.slice()));
@@ -282,6 +286,7 @@ function Report({ periods }) {
 			)}
 			<output className="mb-3 block text-sm font-bold text-blue-800">
 				{progress || (!error && "Conferência concluída")}
+				{checked && <span className="block text-xs font-normal">Conferência de {checked}</span>}
 			</output>
 			{data?.items.length > 0 && (
 				<Results
@@ -295,7 +300,7 @@ function Report({ periods }) {
 	);
 }
 function Period({ initial, options, label, available }) {
-	const [mode, setMode] = useState(initial);
+	const [mode, setMode] = useState(available.length ? "all" : initial);
 	const [start, setStart] = useState(initial);
 	const [end, setEnd] = useState(initial);
 	const months = [...new Set(available)].sort((a, b) => b.localeCompare(a));

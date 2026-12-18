@@ -402,8 +402,7 @@ function tally(items) {
 	return { items, counts };
 }
 // Compartilha a consulta paginada entre usuários sem ocupar uma conexão do banco durante a leitura.
-const cache = new Map();
-let running = false;
+let running;
 async function readPeriods(month, job) {
 	const next = new Date(month + "-01T00:00:00Z");
 	next.setUTCMonth(next.getUTCMonth() + 1);
@@ -426,57 +425,90 @@ async function readPeriods(month, job) {
 	}
 	return orders;
 }
+const store = "ftth_order_coverage";
+// One final read after month-end, then freeze the historical competence.
+const due = `(c.retry_after is null or c.retry_after <= now())
+ and (c.lease_until is null or c.lease_until <= now())
+ and (c.checked_at is null or
+   (c.checked_at < ((c.month||'-01')::date + interval '1 month') at time zone 'America/Sao_Paulo'
+    and c.checked_at <= now()-interval '1 hour'))`;
+async function refresh(month) {
+	if(running) return;
+	const db=require("../../db");
+	const lease_id=require("node:crypto").randomUUID();
+	const job={month,view:{state:"waiting"}};
+	running=job;
+	let heartbeat;
+	try {
+		const lock=await db.query(`insert into ${store} as c(month,lease_id,lease_until)
+			values($1,$2,now()+interval '5 minutes')
+			on conflict(month) do update set lease_id=excluded.lease_id,lease_until=excluded.lease_until
+			where ${due} returning month`,[month,lease_id]);
+		if(!lock.rowCount)return;
+		heartbeat=setInterval(()=>db.query(`update ${store} set lease_until=now()+interval '5 minutes'
+			where month=$1 and lease_id=$2`,[month,lease_id]).catch(err=>console.error("[cancelamentos/lease]",err.code)),60000);
+		heartbeat.unref();
+		const rows=(await db.query(sql,[month])).rows;
+		if(!rows.length) throw new Error("Competência vazia");
+		job.view={...summarize(rows),state:"loading"};
+		const orders=await readPeriods(month,job);
+		const result=await verifyPending(summarize(rows,orders),rows,job);
+		const view={...result,state:job.partial?"partial":"complete",checked:new Date().toISOString()};
+		await db.query(`update ${store} set lease_id=null,lease_until=null,
+			report=case when $4 and checked_at is not null then report else $3::jsonb end,
+			checked_at=case when $4 then checked_at else now() end,
+			retry_after=case when $4 then now()+interval '1 hour' end
+			where month=$1 and lease_id=$2`,[month,lease_id,JSON.stringify(view),Boolean(job.partial)]);
+	} catch(error){
+		console.error("[cancelamentos/os]",month,error.code||error.name);
+		await db.query(`update ${store} set lease_id=null,lease_until=null,retry_after=now()+interval '1 hour'
+			where month=$1 and lease_id=$2`,[month,lease_id]);
+	} finally {
+		clearInterval(heartbeat);
+		running=null;
+	}
+}
+async function tick(){
+	if(running)return;
+	const {rows}=await require("../../db").query(`select m.competencia from
+		(select distinct competencia from service_order_cancellation_records
+		 where classificacao_tecnologia='FTTH' and empresa_normalizada in ('SEMPRE','ONNET')
+		 and competencia ~ '^20[0-9]{2}-(0[1-9]|1[012])$'
+		 and competencia <= to_char(now() at time zone 'America/Sao_Paulo','YYYY-MM')) m
+		 left join ${store} c on c.month=m.competencia where ${due}
+		 order by m.competencia desc limit 1`);
+	if(rows.length)await refresh(rows[0].competencia);
+}
+function startCoverageWorker(){
+	const timer=setInterval(()=>tick().catch(e=>console.error("[cancelamentos/histórico]",e.code||e.name)),60000);
+	timer.unref();
+}
 async function coverage(req, res, next) {
 	res.set("Cache-Control", "private, no-store");
 	const month = req.query.competencia;
 	if (typeof month !== "string" || !/^20\d\d-(0[1-9]|1[0-2])$/.test(month))
 		return res.status(400).json({ error: "Competência inválida." });
-	const now = Date.now();
-	for (const [key, value] of cache) {
-		if (value.expires <= now) cache.delete(key);
-	}
-	const previous = cache.get(month);
-	if (previous) {
-		const { state, page, pages, period } = previous.view;
-		if (req.query.poll === "1" && state === "loading")
-			return res.json({ state: "progress", page, pages, period });
-		return res.json(previous.view);
-	}
-	if (running) return res.json({ state: "waiting" });
-	running = true;
 	try {
-		const rows = (await require("../../db").query(sql, [month])).rows;
-		if (!rows.length) {
-			running = false;
-			return res.json({ state: "empty" });
-		}
-		const job = { view: { ...summarize(rows), state: "loading" }, expires: Infinity };
-		cache.set(month, job);
-		readPeriods(month, job)
-			.then((orders) => verifyPending(summarize(rows, orders), rows, job))
-			.then((result) => {
-				job.view = {
-					...result,
-					state: job.partial ? "partial" : "complete",
-					checked: new Date().toISOString(),
-				};
-				job.expires = Date.now() + 30 * 60000;
-			})
-			.catch((error) => {
-				console.error("[cancelamentos/os]", month, error.code || error.name);
-				job.view.state = "partial";
-				job.expires = Date.now() + 60000;
-			})
-			.finally(() => {
-				running = false;
-			});
-		return res.json(job.view);
+		const {rows:[entry]}=await require("../../db").query(`select c.report, ${due} as due,
+			c.retry_after>now() as failed from (select $1::text as month) m
+			left join ${store} c using(month)
+			where exists(select from service_order_cancellation_records where competencia=$1
+			and classificacao_tecnologia='FTTH' and empresa_normalizada in ('SEMPRE','ONNET'))`,[month]);
+		if(!entry)return res.json({state:"empty"});
+		if(entry.due&&!running)void refresh(month).catch(e=>console.error("[cancelamentos/os]",e.code));
+		if(entry.report)return res.json(entry.failed?{...entry.report,state:"partial"}:entry.report);
+		if(entry.failed)return res.status(503).json({error:"Consulta indisponível. Nova tentativa em até uma hora."});
+		if(running?.month!==month)return res.json({state:"waiting"});
+		const {state,page,pages,period}=running.view;
+		if(req.query.poll==="1"&&state==="loading")return res.json({state:"progress",page,pages,period});
+		return res.json(running.view);
 	} catch (error) {
-		running = false;
 		return next(error);
 	}
 }
 module.exports = {
+	startCoverageWorker,
+	tick,
 	checkClient,
 	historyFor,
 	resolveHistory,
