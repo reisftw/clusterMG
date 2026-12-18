@@ -21,16 +21,22 @@ export default function MacAudit() {
 	const [data, show] = useState(null),
 		[error, fail] = useState(""),
 		[rev, refresh] = useState(0);
-	const change = (patch) => set((prev) => ({ ...prev, page: 1, ...patch }));
-	useEffect(() => {
-		let active = true;
+	const change = (patch) => {
 		fail("");
 		show(null);
+		set((prev) => ({ ...prev, page: 1, ...patch }));
+	};
+	useEffect(() => {
+		let active = true;
 		const timer = setTimeout(
 			() =>
 				requestVpsApi("/equipment-inventory/cad/mac-audit?" + new URLSearchParams(f))
 					.then((d) => {
-						if (active) show(d);
+						if (active) {
+							show(d);
+							save(d.options);
+							fail("");
+						}
 					})
 					.catch((e) => {
 						if (active) fail(e.message);
@@ -43,9 +49,7 @@ export default function MacAudit() {
 		};
 	}, [f, rev]);
 	const [options, save] = useState({});
-	useEffect(() => {
-		if (data) save(data.options);
-	}, [data]);
+
 	const open = f.stage === "Aberta";
 	const statuses = open
 		? ["Sem MAC", "Identificada"]
