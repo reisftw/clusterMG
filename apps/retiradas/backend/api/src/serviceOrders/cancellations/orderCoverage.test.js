@@ -100,3 +100,62 @@ test("Não trata resposta vazia ou parcial como ausência confirmada", async () 
 			),
 		);
 });
+test("Distingue limpeza, ausência operacional e ordem genérica do atendimento", async () => {
+	const { checkClient } = require("./orderCoverage");
+	const c = { ...base, customer_id: 123, numbers: [] };
+	const request = async (path) => {
+		const page = { current_page: 1, last_page: 1, total: 1 };
+		return path.includes("/atendimento/")
+			? {
+					status: "success",
+					atendimentos: {
+						...page,
+						data: [
+							{
+								id_atendimento: 2,
+								id_cliente_servico: 19,
+								tipo_atendimento: { descricao: "CANCELAMENTO" },
+								ordem_servico_count: 1,
+								protocolo: "1234",
+							},
+						],
+					},
+				}
+			: {
+					status: "success",
+					ordens_servico: {
+						...page,
+						data: [
+							{
+								id_atendimento: 2,
+								numero_ordem_servico: "001",
+								id_tipo_ordem_servico: 500,
+								id_cliente_servico: 19,
+								cliente_servico: { cliente: { codigo_cliente: "35" } },
+							},
+						],
+					},
+				};
+	};
+	const [linked, clean, missing] = await checkClient(
+		c,
+		[c, { ...c, cleanup: true, contract: "20" }, { ...c, contract: "21" }],
+		[],
+		request,
+		"2026-12-18",
+	);
+	assert.deepEqual(linked.numbers, ["001"]);
+	assert.equal(linked.kind, "review");
+	assert.match(linked.reason, /1234/);
+	assert.equal(clean.kind, "cleanup");
+	assert.equal(missing.kind, "missing");
+	await assert.rejects(
+		checkClient(
+			c,
+			[c],
+			[],
+			async (p) => (p.includes("/atendimento/") ? { status: "error" } : request(p)),
+			"2026-12-18",
+		),
+	);
+});

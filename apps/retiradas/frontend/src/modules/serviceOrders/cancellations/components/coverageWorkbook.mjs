@@ -14,7 +14,8 @@ const labels = {
 	registered: "Abertura registrada",
 	closed: "Finalizada",
 	ports: "Liberação de portas",
-	missing: "Sem O.S. localizada",
+	missing: "Sem O.S. · operação",
+	cleanup: "Sem O.S. · limpeza de base",
 	review: "Em revisão",
 };
 const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb: "FF" + argb } });
@@ -65,9 +66,9 @@ function info(r) {
 	return "Mesmo cliente e contrato.";
 }
 function details(book, rows, title, subtitle) {
-	const s = tab(book, "Contratos", [16, 39, 22, 18, 20, 25, 32, 16, 55], palette.blue, 4);
-	band(s, 1, 1, 9, "REVO    /    " + title, palette.navy, palette.white, 16);
-	band(s, 2, 1, 9, subtitle, "EAF2FF", palette.blue);
+	const s = tab(book, "Contratos", [16, 39, 22, 18, 20, 25, 32, 16, 55, 48], palette.blue, 4);
+	band(s, 1, 1, 10, "REVO    /    " + title, palette.navy, palette.white, 16);
+	band(s, 2, 1, 10, subtitle, "EAF2FF", palette.blue);
 	header(s, 4, [
 		"Cliente",
 		"Nome",
@@ -78,6 +79,7 @@ function details(book, rows, title, subtitle) {
 		"O.S. localizadas",
 		"Loja",
 		"Evidência",
+		"Motivo do cancelamento",
 	]);
 	const clear = fill("FFFFFF"),
 		tint = fill("F1F6FC"),
@@ -99,6 +101,7 @@ function details(book, rows, title, subtitle) {
 			r.numbers.join("\n") || "—",
 			r.store ? "Sim" : "Não",
 			info(r),
+			r.motive || "—",
 		]);
 		row.height = Math.max(
 			38,
@@ -114,7 +117,7 @@ function details(book, rows, title, subtitle) {
 		row.getCell(5).numFmt = "dd/mm/yyyy";
 		row.getCell(6).font = colors[r.kind] || colors.ok;
 	});
-	s.autoFilter = "A4:I" + (4 + rows.length);
+	s.autoFilter = "A4:J" + (4 + rows.length);
 	s.pageSetup.printTitlesRow = "1:4";
 }
 export async function buildCoverageBook(rows, period, scope) {
@@ -124,7 +127,7 @@ export async function buildCoverageBook(rows, period, scope) {
 	const date = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 	const note =
 		period + "    |    " + scope + "    |    Gerado em " + date + " (Brasília)    |    Uso interno";
-	const s = tab(book, "Resumo", [22, 19, 20, 20, 22, 21], palette.green, 0);
+	const s = tab(book, "Resumo", [22, 19, 20, 23, 22, 22, 19, 21, 21], palette.green, 0);
 	band(
 		s,
 		1,
@@ -137,18 +140,26 @@ export async function buildCoverageBook(rows, period, scope) {
 	);
 	band(s, 2, 1, 6, note, "EAF2FF", palette.blue, 10);
 	const months = new Map();
-	let missing = 0,
+	let cleanup = 0,
+		missing = 0,
 		review = 0;
-	const codes = new Set();
+	const codes = new Set(),
+		cleanCodes = new Set();
 	for (const r of rows) {
 		const key = r.cancelled.slice(0, 7);
-		if (!months.has(key)) months.set(key, [0, 0, 0, 0]);
+		if (!months.has(key)) months.set(key, [0, 0, 0, 0, 0, new Set(), new Set()]);
 		const group = months.get(key);
 		group[0]++;
 		if (r.kind === "missing") {
 			missing++;
 			codes.add(r.code);
 			group[2]++;
+			group[5].add(r.code);
+		} else if (r.kind === "cleanup") {
+			cleanup++;
+			group[4]++;
+			group[6].add(r.code);
+			cleanCodes.add(r.code);
 		} else if (r.kind === "review") {
 			review++;
 			group[3]++;
@@ -156,8 +167,8 @@ export async function buildCoverageBook(rows, period, scope) {
 	}
 	const cards = [
 		["Contratos cancelados", rows.length, palette.blue, "EAF2FF"],
-		["Sem O.S. · contratos", missing, palette.red, "FFF0EE"],
-		["Sem O.S. · clientes", codes.size, palette.red, "FFF0EE"],
+		["Sem O.S. · operação", missing, palette.red, "FFF0EE"],
+		["Clientes · operação", codes.size, palette.red, "FFF0EE"],
 	];
 	cards.forEach(([key, n, fg, bg], i) => {
 		band(s, 4, 1 + i * 2, 2 + i * 2, key, bg, fg);
@@ -165,24 +176,52 @@ export async function buildCoverageBook(rows, period, scope) {
 	});
 	s.getRow(4).height = 24;
 	s.getRow(5).height = 34;
-	header(s, 7, ["Mês", "Cancelados", "Com O.S.", "Sem O.S.", "Em revisão", "Cobertura"]);
+	header(s, 7, [
+		"Mês",
+		"Cancelados",
+		"Com O.S.",
+		"Sem O.S. · operação",
+		"Em revisão",
+		"Limpeza sem O.S.",
+		"Cobertura",
+		"Clientes · operação",
+		"Clientes · limpeza",
+	]);
 	let index = 8;
 	function totals(label, values, bold) {
 		const row = s.getRow(index++);
-		row.values = [label, ...values, values[1] / values[0]];
+		row.values = [
+			label,
+			...values.slice(0, 5),
+			values[1] / values[0],
+			values[5].size,
+			values[6].size,
+		];
 		row.height = 24;
 		row.eachCell((cell) => {
 			cell.font = font(bold ? palette.white : palette.navy, 11, bold);
 			cell.fill = fill(bold ? palette.navy : index % 2 ? "F1F6FC" : "FFFFFF");
 			cell.alignment = { horizontal: "center", vertical: "middle" };
 		});
-		row.getCell(6).numFmt = "0.00%";
+		row.getCell(7).numFmt = "0.00%";
 	}
 	for (const key of [...months.keys()].sort((a, b) => a.localeCompare(b)))
 		totals(key.split("-").reverse().join("/"), months.get(key), false);
-	totals("Total da seleção", [rows.length, rows.length - missing - review, missing, review], true);
+	totals(
+		"Total da seleção",
+		[
+			rows.length,
+			rows.length - missing - review - cleanup,
+			missing,
+			review,
+			cleanup,
+			codes,
+			cleanCodes,
+		],
+		true,
+	);
 	for (const line of [
-		"Sem O.S. = cliente sem ordem de retirada, cancelamento ou liberação de portas localizada no histórico consultado.",
+		"Sem O.S.: operação exclui limpeza de base. Clientes únicos por grupo, sem somar clientes de contratos diferentes.",
 		"Em revisão = vínculo incerto, ordem de outro contrato ou leitura incompleta. Atendimento em loja não substitui uma O.S.",
 		"Cobertura = contratos com O.S. vinculada ÷ cancelamentos da seleção. Consulte a aba Contratos para ver os detalhes.",
 	]) {
