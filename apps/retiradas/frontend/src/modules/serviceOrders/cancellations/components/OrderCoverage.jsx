@@ -201,18 +201,18 @@ function Report({ month }) {
 				if (active) setError(e.message);
 			}
 		}
-		load();
+		void load();
 		return () => {
 			active = false;
 			clearTimeout(timer);
 		};
 	}, [month]);
 	if (error) return <p role="alert">{error}</p>;
-	if (!data || data.state === "waiting") return <p role="status">Aguardando consulta de ordens…</p>;
+	if (!data || data.state === "waiting") return <output>Aguardando consulta de ordens…</output>;
 	if (data.state === "empty") return <p>Sem cancelamentos FTTH registrados nesta competência.</p>;
 	return (
 		<>
-			<p role="status" className="mb-4 text-sm font-semibold text-blue-800">
+			<output className="block mb-4 text-sm font-semibold text-blue-800">
 				{data.state === "complete" &&
 					"Consulta concluída em " +
 						new Date(data.checked).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
@@ -222,7 +222,7 @@ function Report({ month }) {
 				{data.pages &&
 					data.state === "progress" &&
 					data.period + " · " + data.page + " de " + data.pages + " páginas"}
-			</p>
+			</output>
 			<Results data={data} />
 		</>
 	);

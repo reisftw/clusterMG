@@ -124,7 +124,7 @@ function summarize(rows, orders = []) {
 			kind,
 			store,
 			earlier: Boolean(earlier?.length),
-			numbers: first ? all.map((o) => o.number).sort() : earlier,
+			numbers: first ? all.map((o) => o.number).sort((a, b) => a.localeCompare(b)) : earlier,
 		};
 	});
 	return { counts, items };
