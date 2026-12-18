@@ -8,7 +8,7 @@ const months =
 // Read only the latest applied day for each input, not the ten-city ranking.
 const deliveries = `
 with excluded as (
- select (closed_at at time zone 'America/Sao_Paulo')::date::text day,count(*)::int n from removed_deliveries group by 1
+ select (closed_at at time zone 'America/Sao_Paulo')::date::text as day,count(*)::int n from removed_deliveries group by 1
 ), runs as (
  select id, profile, finished_at, unique_rows,
  (result_summary->'operational'->>'total')::integer as applied,
