@@ -21,7 +21,7 @@ function diagnose(row, mac, candidate, links, stock, cad) {
 		return { state: "Revisar vínculo", note: "Identificador localizado, mas sem vínculo seguro." };
 	return { state: "Ausente nos CADs", note: "Sem coincidência na base importada." };
 }
-function summarize(rows, filters = {}) {
+function summarize(rows, filters = {}, exportAll = false) {
 	const groups = new Map();
 	for (const r of rows) {
 		if (!groups.has(r.number)) groups.set(r.number, { ...r, devices: [] });
@@ -96,7 +96,7 @@ function summarize(rows, filters = {}) {
 		total: list.length,
 		clients: new Set(list.map((r) => r.code).filter(Boolean)).size,
 		matched: filtered.length,
-		rows: filtered.slice(offset, offset + 30),
+		rows: exportAll ? filtered : filtered.slice(offset, offset + 30),
 	};
 }
 const sql = `with regions as (
@@ -164,7 +164,14 @@ async function audit(req, res, next) {
 			cache = { key, result, expires: Date.now() + 60000 };
 		}
 		const { rows } = await cache.result;
-		res.set("Cache-Control", "private, no-store").json(summarize(rows, req.query));
+		res.set("Cache-Control", "private, no-store");
+		const mode = req.query.download;
+		if (!mode) return res.json(summarize(rows, req.query));
+		if (!["all","filtered"].includes(mode)) return res.status(400).json({error:"Formato inválido."});
+		const filters = mode === "all" ? {} : req.query;
+		const report = summarize(rows, filters, true);
+		const bytes = await require("./macWorkbook").generate(report.rows, from, to, filters.stage);
+		return res.attachment("auditoria-macs-"+from+"-"+to+".xlsx").send(bytes);
 	} catch (error) {
 		if (cache?.key === key) cache = undefined;
 		next(error);

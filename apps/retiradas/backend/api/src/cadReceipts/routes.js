@@ -172,7 +172,7 @@ async function history(req,res,next){
  }catch(e){next(e);}
 }
 module.exports=function registerCadRoutes(router,auth,csrf,view,manage){
- router.get("/cad/mac-audit",auth,view,require("./macAudit").audit);
+ router.get("/cad/mac-audit",auth,view,(req,res,next)=>req.query.download?manage(req,res,next):next(),require("./macAudit").audit);
  router.get("/cad/review",auth,view,(req,res,next)=>req.query.download?manage(req,res,next):next(),require("./review"));
  router.get("/cad/summary",auth,view,summary);
  router.get("/cad/history",auth,view,manage,history);
