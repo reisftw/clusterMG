@@ -798,7 +798,7 @@ export default function ServiceOrderCancellationsPage() {
 								</option>
 							))}
 						</select>
-						<OrderCoverage initial={competencia} options={competenciaOptions} label={competenciaLabel} />
+						<OrderCoverage available={competencias.map(item=>item.competencia).filter(Boolean)} initial={competencia} options={competenciaOptions} label={competenciaLabel} />
 						<button
 							type="button"
 							onClick={refreshAll}

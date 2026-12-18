@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Search, X } from "lucide-react";
+import { ClipboardList, Download, Search, X } from "lucide-react";
 import { requestVpsApi } from "../../../../services/vpsApiClient";
 
 const labels = {
 	ports: "Liberação de portas",
 	closed: "Finalizada",
 	registered: "Abertura registrada",
-	missing: "Sem O.S. confirmada",
+	missing: "Sem O.S.",
+	review: "Em revisão",
 };
 const fmt = (n) => n.toLocaleString("pt-BR");
 const filters = {
@@ -17,11 +18,11 @@ const filters = {
 	store: "Entrega em loja",
 };
 function matches(row, filter) {
-	if (filter === "matched") return row.kind !== "missing";
+	if (filter === "matched") return !["missing", "review"].includes(row.kind);
 	if (filter === "store" || filter === "earlier") return row[filter];
 	return filter === "all" || row.kind === filter;
 }
-function Results({ data }) {
+function Results({ data, period, pending }) {
 	const [filter, setFilter] = useState("all");
 	const [q, setQ] = useState("");
 	const [page, setPage] = useState(0);
@@ -40,7 +41,7 @@ function Results({ data }) {
 	const current = Math.min(last, page);
 	return (
 		<>
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+			<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
 				{[
 					["all", "Cancelamentos FTTH", fmt(c.total), fmt(c.clients) + " clientes"],
 					[
@@ -50,12 +51,8 @@ function Results({ data }) {
 						((c.matched * 100) / c.total).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) +
 							"% de cobertura",
 					],
-					[
-						"missing",
-						"Sem O.S. confirmada",
-						fmt(c.missing),
-						fmt(c.earlier) + " só com O.S. anterior",
-					],
+					["missing", "Sem O.S.", fmt(c.missing), fmt(c.missingClients) + " clientes"],
+					["review", "Em revisão", fmt(c.review), "Vínculo a conferir"],
 					["store", "Entrega em loja", fmt(c.store), "Atendimentos resolvidos"],
 				].map(([key, title, value, detail]) => (
 					<button
@@ -87,8 +84,9 @@ function Results({ data }) {
 				com abertura registrada sem desfecho confirmado.
 			</p>
 			<p className="text-xs text-slate-600">
-				Uma contagem por contrato cancelado. Histórico local e cadastros do HubSoft do mês e do
-				seguinte, quando disponível. Loja pode coincidir com O.S. e não comprova abertura por si só.
+				Sem O.S.: cliente sem retirada, cancelamento ou liberação de portas no histórico consultado.
+				Ordens anteriores, de outro contrato e leituras incompletas ficam em revisão. Loja não
+				comprova abertura.
 			</p>
 			<div className="my-4 flex flex-wrap gap-2">
 				<label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-3">
@@ -120,6 +118,7 @@ function Results({ data }) {
 						</option>
 					))}
 				</select>
+				<DownloadSheet rows={rows} period={period} filter={filter} query={q} pending={pending} />
 			</div>
 			<div className="max-h-80 overflow-auto">
 				<table className="w-full text-left text-sm text-slate-800">
@@ -144,10 +143,15 @@ function Results({ data }) {
 								<td className="p-3 font-mono">{r.numbers.join(", ") || "—"}</td>
 								<td
 									className={
-										r.kind === "missing" ? "p-3 font-bold text-amber-700" : "p-3 text-emerald-700"
+										["review", "missing"].includes(r.kind)
+											? "p-3 font-bold text-amber-700"
+											: "p-3 text-emerald-700"
 									}
 								>
-									{r.earlier ? "Somente anterior" : labels[r.kind]}
+									{labels[r.kind]}
+									{r.reason && (
+										<small className="block font-normal text-slate-600">{r.reason}</small>
+									)}
 									{r.store && <small className="block">Entrega em loja</small>}
 								</td>
 							</tr>
@@ -181,24 +185,75 @@ function Results({ data }) {
 		</>
 	);
 }
-function Report({ month }) {
+function aggregate(items) {
+	const counts = {
+		total: items.length,
+		clients: new Set(items.map((r) => r.code)).size,
+		matched: 0,
+		missing: 0,
+		review: 0,
+		registered: 0,
+		ports: 0,
+		closed: 0,
+		store: 0,
+	};
+	const missing = new Set();
+	for (const item of items) {
+		counts[item.kind]++;
+		if (item.store) counts.store++;
+		if (item.kind === "missing") missing.add(item.code);
+	}
+	counts.matched = counts.ports + counts.registered + counts.closed;
+	counts.missingClients = missing.size;
+	return { counts, items };
+}
+function Report({ periods }) {
 	const [data, setData] = useState(null);
+	const [progress, setProgress] = useState("Consultando…");
 	const [error, setError] = useState("");
+	const key = periods.join(",");
 	useEffect(() => {
 		let active = true,
 			timer;
+		const months = key.split(",");
+		let index = 0,
+			partial = false;
+		const items = [];
 		async function load(poll = false) {
+			if (!active) return;
+			const month = months[index];
 			try {
 				const next = await requestVpsApi(
 					"/service-orders/cancellations/ordens?competencia=" + month + (poll ? "&poll=1" : ""),
 				);
 				if (!active) return;
-				if (next.state === "progress") setData((old) => ({ ...old, ...next }));
-				else setData(next);
-				if (["waiting", "loading", "progress"].includes(next.state))
+				if (["loading", "progress", "waiting"].includes(next.state)) {
+					if (next.items) setData(aggregate([...items, ...next.items]));
+					const step = next.pages
+						? next.period + " · " + next.page + " de " + next.pages
+						: "Aguardando leitura";
+					setProgress(
+						"Conferindo " + month + " (" + (index + 1) + "/" + months.length + ") · " + step,
+					);
 					timer = setTimeout(() => load(next.state !== "waiting"), 5000);
+					return;
+				}
+				if (next.state === "partial") partial = true;
+				if (next.items) items.push(...next.items);
+				index++;
+				setData(aggregate(items.slice()));
+				if (index < months.length) {
+					setProgress("Consultando " + months[index] + "…");
+					timer = setTimeout(() => load(), 100);
+				} else {
+					setProgress("");
+					if (partial) setError("Leitura parcial. Casos sem comprovação ficaram em revisão.");
+				}
 			} catch (e) {
-				if (active) setError(e.message);
+				if (active) {
+					setProgress("");
+					setError(e.message);
+				}
 			}
 		}
 		void load();
@@ -206,28 +261,135 @@ function Report({ month }) {
 			active = false;
 			clearTimeout(timer);
 		};
-	}, [month]);
-	if (error) return <p role="alert">{error}</p>;
-	if (!data || data.state === "waiting") return <output>Aguardando consulta de ordens…</output>;
-	if (data.state === "empty") return <p>Sem cancelamentos FTTH registrados nesta competência.</p>;
+	}, [key]);
 	return (
 		<>
-			<output className="block mb-4 text-sm font-semibold text-blue-800">
-				{data.state === "complete" &&
-					"Consulta concluída em " +
-						new Date(data.checked).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
-				{data.state === "partial" &&
-					"Resultado parcial. HubSoft indisponível ou leitura incompleta. Consulte novamente em um minuto."}
-				{["loading", "progress"].includes(data.state) && "Prévia local · Conferindo o HubSoft… "}
-				{data.pages &&
-					data.state === "progress" &&
-					data.period + " · " + data.page + " de " + data.pages + " páginas"}
+			{error && (
+				<p role="alert" className="mb-2 text-amber-800">
+					{error}
+				</p>
+			)}
+			<output className="mb-3 block text-sm font-bold text-blue-800">
+				{progress || (!error && "Conferência concluída")}
 			</output>
-			<Results data={data} />
+			{data?.items.length > 0 && (
+				<Results
+					data={data}
+					period={periods.length === 1 ? periods[0] : periods.at(-1) + " a " + periods[0]}
+					pending={Boolean(progress || error)}
+				/>
+			)}
+			{data && !data.items.length && !progress && <p>Sem cancelamentos FTTH no período.</p>}
 		</>
 	);
 }
-export default function OrderCoverage({ initial, options, label }) {
+function Period({ initial, options, label, available }) {
+	const [mode, setMode] = useState(initial);
+	const [start, setStart] = useState(initial);
+	const [end, setEnd] = useState(initial);
+	const months = [...new Set(available)].sort((a, b) => b.localeCompare(a));
+	const range = mode === "all" || mode === "range";
+	const periods = range ? months.filter((m) => mode === "all" || (m >= start && m <= end)) : [mode];
+	const selectClass = "h-11 max-w-full rounded-lg border bg-white px-3 text-sm font-semibold";
+	return (
+		<>
+			<div className="mb-3 flex flex-wrap items-center gap-3">
+				<select
+					aria-label="Período dos cancelamentos"
+					className={selectClass}
+					value={mode}
+					onChange={(e) => setMode(e.target.value)}
+				>
+					<option value="all">Todo o período</option>
+					<option value="range">Intervalo de meses</option>
+					{options.map((m) => (
+						<option key={m} value={m}>
+							{label(m)}
+						</option>
+					))}
+				</select>
+				{mode === "range" && (
+					<>
+						<label>
+							De{" "}
+							<input
+								className={selectClass}
+								type="month"
+								value={start}
+								onChange={(e) => setStart(e.target.value)}
+							/>
+						</label>
+						<label>
+							Até{" "}
+							<input
+								className={selectClass}
+								type="month"
+								value={end}
+								onChange={(e) => setEnd(e.target.value)}
+							/>
+						</label>
+					</>
+				)}
+				{range && periods.length > 0 && (
+					<span className="text-xs text-slate-600">{periods.length} competências disponíveis</span>
+				)}
+			</div>
+			{periods.length ? (
+				<Report key={periods.join(",")} periods={periods} />
+			) : (
+				<p>Sem competências disponíveis neste intervalo.</p>
+			)}
+		</>
+	);
+}
+function DownloadSheet({ rows, period, filter, query, pending }) {
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	async function save() {
+		setBusy(true);
+		setError("");
+		try {
+			const { buildCoverageBook } = await import("./coverageWorkbook.mjs");
+			const scope =
+				filters[filter] + (query ? " · Busca aplicada" : "") + (pending ? " · PARCIAL" : "");
+			const bytes = await buildCoverageBook(rows, period, scope);
+			const link = document.createElement("a");
+			link.href = URL.createObjectURL(
+				new Blob([bytes], {
+					type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				}),
+			);
+			link.download =
+				"REVO-OS-" +
+				period.replaceAll(" ", "-") +
+				"-" +
+				filter +
+				(pending ? "-parcial" : "") +
+				".xlsx";
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+		} catch {
+			setError("Não foi possível gerar o Excel. Tente um período menor.");
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<>
+			<button
+				className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-700 px-4 font-bold text-white disabled:opacity-50"
+				type="button"
+				disabled={busy || !rows.length}
+				onClick={save}
+			>
+				<Download size={16} />
+				{busy ? "Gerando…" : "Exportar XLSX"}
+			</button>
+			{error && <p role="alert">{error}</p>}
+		</>
+	);
+}
+export default function OrderCoverage({ initial, options, label, available }) {
 	const dialog = useRef(null);
 	const [month, setMonth] = useState("");
 	return (
@@ -252,18 +414,7 @@ export default function OrderCoverage({ initial, options, label }) {
 					<h2 id="os-title" className="mr-auto text-xl font-black">
 						O.S. dos cancelamentos FTTH
 					</h2>
-					<select
-						aria-label="Mês dos cancelamentos"
-						className="h-11 rounded-lg border bg-white px-3"
-						value={month}
-						onChange={(e) => setMonth(e.target.value)}
-					>
-						{options.map((m) => (
-							<option value={m} key={m}>
-								{label(m)}
-							</option>
-						))}
-					</select>
+
 					<button
 						type="button"
 						className="rounded-lg border p-2"
@@ -273,7 +424,7 @@ export default function OrderCoverage({ initial, options, label }) {
 						<X size={18} />
 					</button>
 				</header>
-				{month && <Report key={month} month={month} />}
+				{month && <Period initial={month} options={options} label={label} available={available} />}
 			</dialog>
 		</>
 	);
