@@ -1,3 +1,6 @@
+// ExcelJS 3 tenta criar o runtime com Function() quando ele está ausente, bloqueado pela CSP.
+import "regenerator-runtime/runtime.js";
+
 const palette = {
 	navy: "102C50",
 	blue: "1457C5",
