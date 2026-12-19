@@ -7,3 +7,13 @@
 .rem td{overflow-wrap:anywhere;min-width:130px}
 .rem td:nth-child(2){min-width:175px}
 .rem h2{overflow-wrap:anywhere}
+.rem-heading,.rem-period{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.rem-heading{margin-bottom:12px}
+.rem-heading h2{margin:0}
+.rem-period{align-items:flex-end;max-width:100%}
+.rem-period label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+.rem-period input,.rem-period button{box-sizing:border-box;min-height:42px;border-radius:7px;padding:8px 12px}
+.rem-period input{min-width:0;max-width:100%;border:1px solid #b6cde7;font:inherit}
+.rem .rem-period button{background:#1559df;color:white;border:0;display:inline-flex;align-items:center;gap:8px}
+.rem .rem-period button:disabled{opacity:.55}
+@media(max-width:560px){.rem-period,.rem-period label,.rem-period button{width:100%;justify-content:center}}
