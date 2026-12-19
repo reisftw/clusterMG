@@ -63,7 +63,7 @@ async function movementMacs(row,client,request,order){
   const linked=await client.query("select distinct serie from movimentacoes_estoque where movimento_estoque_id::text=$1 and (coalesce(os_numero,'')='' or os_numero=$2)",[mid,row.os_number]);
   const devices=linked.rows.map(x=>({mac:x.serie})).concat(details.produtos?.lista||[]);
   for(const item of extract({equipamentos:devices}))result.push({...item,field:"movimento",mid});
-  for(const i of (details.produtos?.lista||[]).filter(deviceProduct)){
+  for(const i of (details.produtos?.lista||[]).filter(p=>row.open?p.controle_patrimonial:deviceProduct(p))){
    if(!i.id_movimento_estoque_produto)continue;
    const found=await serials(request,"movimento_estoque/produto",{id_movimento_estoque_produto:i.id_movimento_estoque_produto},i,"movimento");
    result.push(...found.map(x=>({...x,mid})));
@@ -93,7 +93,8 @@ async function contractMacs(row,request){
    items.push(...direct.map(x=>({...x,field:"contrato"})));
    continue;
   }
-  if(!deviceProduct(i)||!i.id_produto)continue;
+  // Open orders need the contract's actual MAC, even for unrecognized model labels.
+  if(!i.id_produto||(!row.open&&!deviceProduct(i)))continue;
   const result=await serials(request,"produto/vinculo",{tipo_vinculo:body.tipo_vinculo,id_vinculo:body.id_vinculo,
    id_produto:i.id_produto,id_produto_item_status:i.id_produto_item_status,id_local_estoque:i.id_local_estoque},i,"contrato");
   items.push(...result);
@@ -107,7 +108,11 @@ async function consult(row,client,request){
   (row.service&&String(o.id_cliente_servico)!==row.service))throw new Error("Vínculo divergente");
  const items=extract(o);
  if(row.missing)items.push(...await movementMacs(row,client,request,o));
- if(!items.length&&row.missing)return contractMacs(row,request);
+ if(row.missing&&(row.open||!items.length))items.push(...await contractMacs(row,request));
+ if(row.open){
+  const valid=items.filter(i=>!/^(.)\1+$/.test(i.serial));
+  return [...new Map(valid.reverse().map(i=>[i.serial,i])).values()].reverse();
+ }
  return [...new Map(items.map(i=>[i.serial,i])).values()];
 }
 async function discover(client,request){
