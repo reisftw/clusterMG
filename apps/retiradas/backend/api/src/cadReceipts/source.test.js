@@ -1,6 +1,27 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {consult}=require("./discover");
+test("Aberta consulta todos os patrimônios do contrato sem exigir modelo conhecido",async()=>{
+ const read=async(path,opts)=>{
+  if(path.endsWith("/index"))return {produtos:{total:2,data:[
+   {id_produto:9,produto:"RADIO RECEPTOR",controle_patrimonial:true},
+   {id_produto:8,produto:"ROTEDOR",controle_patrimonial:true}
+  ]}};
+  if(path.endsWith("/patrimonios")){
+   assert.equal(opts.body.id_vinculo,5);
+   const id=opts.body.id_produto;
+   return {itens:{total:2,data:[
+    {id_produto:id,mac_address:id===9?"AB:CD:EF:12:34:56":"BC:DE:FA:23:45:67"},
+    {id_produto:id,mac_address:"Nenhum",numero_serie:"802A11223344"}
+   ]}};
+  }
+  return request(70,5)(path);
+ };
+ const found=await consult({...order,open:true},client,read);
+ assert.deepEqual(found.map(i=>[i.serial,i.field]),[
+  ["00ABCDEF1212","movimento"],["ABCDEF123456","contrato"],["BCDEFA234567","contrato"]
+ ]);
+});
 const order={os_id:"70",os_number:"0021",service:"5",day:"2026-01-02",missing:true};
 const client={query:async sql=>({rows:sql.includes("delivery_models_daily")?[{mid:"110"}]:[{serie:"00ABCDEF1212"}]})};
 function request(id,service){
