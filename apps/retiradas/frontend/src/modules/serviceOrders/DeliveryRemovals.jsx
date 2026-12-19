@@ -1,10 +1,12 @@
 import {useEffect,useState,useRef} from "react";
-import {History,Search,Undo2,MinusCircle,ChevronLeft,ChevronRight,X} from "lucide-react";
+import {FileDown,History,Search,Undo2,MinusCircle,ChevronLeft,ChevronRight,X} from "lucide-react";
 import {requestVpsApi} from "../../services/vpsApiClient";
 import "./orderAudit.css";
 import "./deliveryRemovals.css";
 
 const api="/delivery-removals";
+const monthKey=(value=new Date())=>new Date(value).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}).slice(0,7);
+const monthLabel=month=>new Date(month+"-01T12:00:00Z").toLocaleDateString("pt-BR",{month:"long",year:"numeric",timeZone:"America/Sao_Paulo"});
 const format=value=>new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
 const number=n=>Number(n).toLocaleString("pt-BR");
 function Totals({event}){
@@ -61,9 +63,21 @@ function Results({result,filter,change,setSelection}){
    </>;
 }
 export default function DeliveryRemovals(){
- const [input,setInput]=useState(""),[filter,setFilter]=useState({q:"",history:true,page:1});
+ const [input,setInput]=useState(""),[filter,setFilter]=useState(()=>({q:"",history:true,page:1,month:monthKey()}));
+ const [exporting,setExporting]=useState(false),[pdfError,setPdfError]=useState("");
  const [selection,setSelection]=useState(null),[result,setResult]=useState(null),[event,setEvent]=useState(null);
- function change(fields){setResult(null);setFilter(old=>({...old,page:1,...fields}));}
+ function change(fields){setResult(null);setPdfError("");setFilter(old=>({...old,page:1,...fields}));}
+ async function download(){
+  setExporting(true);setPdfError("");
+  try{
+   const params=new URLSearchParams({history:"1",report:"1",month:filter.month,q:filter.q});
+   const {items,total}=await requestVpsApi(api+"?"+params);
+   if(!items.length||items.length!==total||items.some(r=>monthKey(r.created_at)!==filter.month))throw Error("Histórico incompleto");
+   const {removalReport}=await import("./removalReport");
+   removalReport(items,monthLabel(filter.month),filter.q).save("REVO-remocoes-"+filter.month+".pdf");
+  }catch{setPdfError("Não foi possível gerar o PDF completo. Atualize o histórico e tente novamente.");}
+  finally{setExporting(false);}
+ }
  useEffect(()=>{
   let active=true;
   const params=new URLSearchParams({...filter,history:filter.history?"1":"0"});
@@ -73,17 +87,24 @@ export default function DeliveryRemovals(){
  const history=filter.history;
  return <main className="oa rem">
   <header><div><h1>Remoção de entregas</h1><p>Ordens de serviço · Ajustes na contagem de retiradas</p></div>
-   <button onClick={()=>{setInput("");change({q:"",history:true});}}><History size={17}/> Histórico geral</button></header>
+   <button onClick={()=>{setInput("");setEvent(null);change({q:"",history:true});}}><History size={17}/> Histórico mensal</button></header>
   <form className="oa-tools" onSubmit={e=>{e.preventDefault();setEvent(null);change({q:input.trim(),history:false});}}>
    <label>Cliente ou ordem de serviço<input type="search" placeholder="Código do cliente, nome ou número da O.S." maxLength={100} value={input} onChange={e=>setInput(e.target.value)}/></label>
    <button type="submit" disabled={input.trim().length<2} aria-pressed="true"><Search size={17}/> Buscar fechamentos</button>
-   <button type="button" onClick={()=>change({q:input.trim(),history:true})}>Filtrar histórico</button>
+   <button type="button" onClick={()=>{setEvent(null);change({q:input.trim(),history:true});}}>Filtrar histórico</button>
   </form>
   {event&&<section><output><strong>O.S. {event.number} · Entrega {event.removed?"removida":"restaurada"}</strong></output>
    <Totals event={event}/>{event.refreshPending&&<p>Alteração registrada. Atualização do painel pendente.</p>}</section>}
-  <article><h2>{history?"Histórico de ajustes":"Fechamentos"} {filter.q&&" · "+filter.q}</h2>
+  <article><div className="rem-heading"><h2>{history?"Histórico de ajustes · "+monthLabel(filter.month):"Fechamentos"} {filter.q&&" · "+filter.q}</h2>
+   {history&&<div className="rem-period">
+    <label>Mês do ajuste<input type="month" min="2000-01" max="2099-12" value={filter.month} disabled={exporting}
+     onChange={e=>{if(e.target.validity.valid&&e.target.value){setEvent(null);change({month:e.target.value});}}}/></label>
+    <button type="button" disabled={exporting||!result?.total} onClick={download}><FileDown size={17}/>{exporting?"Gerando…":"Exportar PDF"}</button>
+   </div>}</div>
+   {history&&result?.total>0&&<p>{number(result.total)} {result.total===1?"ajuste registrado":"ajustes registrados"}</p>}
+   {pdfError&&<p role="alert">{pdfError}</p>}
    <Results result={result} filter={filter} change={change} setSelection={setSelection}/>
   </article>
-  {selection&&<Confirmation row={selection} close={()=>setSelection(null)} saved={e=>{setSelection(null);setEvent(e);change({history:true,q:e.number});}}/>}
+  {selection&&<Confirmation row={selection} close={()=>setSelection(null)} saved={e=>{setSelection(null);setEvent(e);setInput("");change({history:true,q:"",month:monthKey(e.created_at)});}}/>}
  </main>;
 }

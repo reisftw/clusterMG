@@ -30,6 +30,7 @@ import {
 	AutomaticProduction,
 	DashboardHighlights,
 	MapUpdateNotice,
+	OperationalRotation,
 } from "../../modules/mapas/components/OperationalPanels";
 import { useAgenda } from "../../modules/agenda/hooks/useAgenda";
 import { buscarAgendamentosDominio } from "../../modules/agendamentos/services/agendamentosService";

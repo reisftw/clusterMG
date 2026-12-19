@@ -83,21 +83,40 @@ async function adjust(input,user){
   return result.event;
  });
 }
+function listing(query){
+ const q=String(query.q||"").trim().slice(0,100);
+ const history=query.history==="1";
+ const page=Math.min(100000,Math.max(1,Number.parseInt(query.page,10)||1));
+ if(!history&&q.length<2)deny("Informe pelo menos dois caracteres.",400);
+ const values=[q];
+ let sql=searchSql;
+ if(history){
+  const month=query.month??new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}).slice(0,7);
+  if(typeof month!=="string"||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))deny("Informe um mês válido.",400);
+  values.push(month+"-01");
+  sql=`select id,number,client_code,client_name,city,closed_at,created_at,removed,actor_name,reason,
+   before_day,after_day,before_month,after_month from delivery_removal_events
+   where created_at>=($2::date::timestamp at time zone 'America/Sao_Paulo')
+   and created_at<(($2::date+interval '1 month') at time zone 'America/Sao_Paulo')`;
+ }
+ const all=history&&query.report==="1";
+ const limit=all?"":" limit 20 offset $"+values.push((page-1)*20);
+ return {text:`select *,count(*) over()::int as total from (${sql}) list
+  where $1='' or number=$1 or client_code=$1 or position(lower($1) in lower(client_name))>0
+  order by ${history?"created_at desc,id desc":"closed_at desc,number"}${limit}`,values};
+}
 function router(auth,manage,csrf){
  const routes=require("express").Router();
  routes.use(auth,manage);
  routes.get("/",async(req,res,next)=>{
-  const q=String(req.query.q||"").trim().slice(0,100);
-  const history=req.query.history==="1";
-  const page=Math.min(100000,Math.max(1,Number.parseInt(req.query.page,10)||1));
-  if(!history&&q.length<2)return res.status(400).json({error:"Informe pelo menos dois caracteres."});
-  const sql=history?"select * from delivery_removal_events":searchSql;
   try{
-   const result=await require("./db").query(`select *,count(*) over()::int as total from (${sql}) list
-    where $1='' or number=$1 or client_code=$1 or position(lower($1) in lower(client_name))>0
-    order by ${history?"id desc":"closed_at desc,number"} limit 20 offset $2`,[q,(page-1)*20]);
+   const {text,values}=listing(req.query);
+   const result=await require("./db").query(text,values);
    res.set("Cache-Control","private, no-store").json({items:result.rows,total:result.rows[0]?.total||0});
-  }catch(err){next(err);}
+  }catch(err){
+   if(err.publicStatus)return res.status(err.publicStatus).json({error:err.message});
+   next(err);
+  }
  });
  routes.post("/",csrf,async(req,res,next)=>{
   try{res.json(await adjust(req.body,req.user));}
@@ -108,4 +127,4 @@ function router(auth,manage,csrf){
  });
  return routes;
 }
-module.exports={serialize,adjust,apply,router,validate,checkDelta,totals,searchSql};
+module.exports={serialize,adjust,apply,router,validate,checkDelta,totals,searchSql,listing};
