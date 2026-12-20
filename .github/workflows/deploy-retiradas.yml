@@ -505,6 +505,10 @@ jobs:
 
           switched=0
           rm -f "$frontend_package" "$release_manifest"
+          # Keep the migration snapshot on failure, never as a second scheduled backup.
+          if [[ "$release_id" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+            rm -f -- "/opt/retiradas/database-backups/$release_id.dump"
+          fi
           echo "Release ativa: $release_root"
           REMOTE
 
