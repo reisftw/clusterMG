@@ -371,16 +371,20 @@ jobs:
           set +a
           cd "$backend_root"
           PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium
-          npm run migrate:preflight
-          mkdir -p "$database_backup_root"
-          chmod 700 "$database_backup_root"
-          pg_dump --format=custom --no-owner --no-privileges \
-            --file="$database_backup.tmp"
-          test -s "$database_backup.tmp"
-          pg_restore --list "$database_backup.tmp" >/dev/null
-          mv "$database_backup.tmp" "$database_backup"
-          chmod 600 "$database_backup"
-          npm run migrate:sql
+          npm run migrate:preflight -- --pending-count-file "$staging/pending-count"
+          pending="$(cat "$staging/pending-count")"
+          [[ "$pending" =~ ^(0|[1-9][0-9]*)$ ]]
+          if [[ "$pending" != 0 ]]; then
+            mkdir -p "$database_backup_root"
+            chmod 700 "$database_backup_root"
+            pg_dump --format=custom --no-owner --no-privileges \
+              --file="$database_backup.tmp"
+            test -s "$database_backup.tmp"
+            pg_restore --list "$database_backup.tmp" >/dev/null
+            mv "$database_backup.tmp" "$database_backup"
+            chmod 600 "$database_backup"
+            npm run migrate:sql
+          fi
           invalid_indexes="$(psql -Atqc \
             "select n.nspname || '.' || c.relname from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and not i.indisvalid")"
           test -z "$invalid_indexes" || { echo "Indices invalidos: $invalid_indexes" >&2; exit 1; }
@@ -426,7 +430,9 @@ jobs:
           nginx_deployed=0
           rm -f "$backend_package"
           find "$backup_root" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
-          find "$database_backup_root" -type f -name '*.dump' -mtime +30 -delete
+          if [[ -d "$database_backup_root" ]]; then
+            find "$database_backup_root" -maxdepth 1 -type f -name '*.dump' -mtime +30 -delete
+          fi
           echo "Backend ativo: $release_id"
           REMOTE
 
@@ -499,6 +505,10 @@ jobs:
 
           switched=0
           rm -f "$frontend_package" "$release_manifest"
+          # Keep the migration snapshot on failure, never as a second scheduled backup.
+          if [[ "$release_id" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+            rm -f -- "/opt/retiradas/database-backups/$release_id.dump"
+          fi
           echo "Release ativa: $release_root"
           REMOTE
 

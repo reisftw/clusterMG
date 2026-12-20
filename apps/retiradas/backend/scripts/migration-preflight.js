@@ -115,7 +115,7 @@ module.exports = { main, findPreflightFileForVersion, listPreflightFiles };
 
 if (require.main === module) {
 	main()
-		.then((report) => {
+		.then(async (report) => {
 			if (report.violations.length) {
 				console.error(
 					`[migration-preflight] ABORTANDO: ${report.violations.length} migration(s) ` +
@@ -124,6 +124,9 @@ if (require.main === module) {
 				);
 				process.exitCode = 1;
 				return;
+			}
+			if (process.argv[2] === "--pending-count-file") {
+				await fs.writeFile(process.argv[3], String(report.pending.length), { flag: "wx" });
 			}
 			console.log("[migration-preflight] Concluído sem violações. Seguro para aplicar migrations.");
 		})
