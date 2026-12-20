@@ -1,8 +1,8 @@
 [Unit]
-Description=Run Retiradas PostgreSQL backup daily
+Description=Retiradas - backup semanal do PostgreSQL
 
 [Timer]
-OnCalendar=*-*-* 00:01:00
+OnCalendar=Sun *-*-* 00:01:00 UTC
 Persistent=true
 Unit=retiradas-db-backup.service
 
