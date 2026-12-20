@@ -329,17 +329,28 @@ function buildDocumentAuditPayload({ action, beforeRecord, afterRecord, record }
 	};
 }
 
+const mediaScope = "module='acompanhamento_config' AND entity='acompanhamento_config' AND record_id='painel'";
+const auditPayload = `CASE WHEN ${mediaScope} THEN audit_read_media(id,false,before_data) ELSE before_data END AS "beforeData",
+            CASE WHEN ${mediaScope} THEN audit_read_media(id,true,after_data) ELSE after_data END AS "afterData"`;
+
 async function writeAuditLog(entry = {}) {
 	const user = getCurrentUser();
 	const request = getAuditRequestContext();
 	const id = crypto.randomUUID();
+	const packMedia =
+		normalizeText(entry.module) === "acompanhamento_config" &&
+		normalizeText(entry.entity) === "acompanhamento_config" &&
+		normalizeText(entry.recordId) === "painel";
+	const payload = packMedia
+		? "audit_pack_media($1,false,$13::jsonb), audit_pack_media($1,true,$14::jsonb)"
+		: "$13::jsonb, $14::jsonb";
 	await db.query(
 		`insert into audit_logs (
        id, user_id, user_name, user_email, setor_id, department_id, module,
        entity, action, record_id, ip_address, user_agent, before_data,
        after_data, changed_fields
      ) values (
-       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${payload}, $15::jsonb
      )`,
 		[
 			id,
@@ -817,7 +828,7 @@ async function listAuditLogs(query = {}) {
             department_id as "departmentId", module, entity, action,
             record_id as "recordId", ip_address as "ipAddress",
             user_agent as "userAgent", changed_fields as "changedFields",
-            before_data as "beforeData", after_data as "afterData",
+            ${auditPayload},
             created_at as "createdAt", count(*) over()::int as "totalCount"
        from audit_logs
        ${whereSql}
@@ -881,8 +892,7 @@ async function getAuditLog(id) {
             user_email as "userEmail", setor_id as "setorId",
             department_id as "departmentId", module, entity, action,
             record_id as "recordId", ip_address as "ipAddress",
-            user_agent as "userAgent", before_data as "beforeData",
-            after_data as "afterData", changed_fields as "changedFields",
+            user_agent as "userAgent", ${auditPayload}, changed_fields as "changedFields",
             created_at as "createdAt"
        from audit_logs
       where id = $1`,
