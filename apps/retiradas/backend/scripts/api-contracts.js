@@ -4,19 +4,20 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const os = require("node:os");
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 
 // Include middleware factories, closures, policy helpers and registered handlers,
 // even when Express assigns identical names. Normalize Windows checkout EOLs.
 function sourceDigest() {
 	const cwd = path.resolve(__dirname, "..");
-	const files = execFileSync("git", ["ls-files", "-z", "--", "api/src", "package-lock.json"], {
-		cwd, encoding: "utf8",
-	}).split("\0").filter(file => /\.(?:[cm]?js|json|ts)$/.test(file)).sort();
+	const files = fs.readdirSync(path.join(cwd, "api/src"), { recursive: true })
+		.filter(file => /\.(?:[cm]?js|json|ts)$/.test(file))
+		.map(file => "api/src/" + file.replaceAll(path.sep, "/"));
+	files.push("package-lock.json");
+	files.sort();
 	assert(files.includes("api/src/app.js") && files.includes("api/src/rolePermissions.js"));
 	const digest = crypto.createHash("sha256");
 	for (const file of files) {
-		const content = fs.readFileSync(path.join(cwd, file), "utf8").replace(/\r\n/g, "\n");
+		const content = fs.readFileSync(path.join(cwd, file), "utf8").replaceAll("\r\n", "\n");
 		digest.update(JSON.stringify([file, content]));
 	}
 	return digest.digest("hex");
