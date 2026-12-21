@@ -46,7 +46,7 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 	url.searchParams.set("options", "-c search_path=" + schema);
 	process.env.DATABASE_URL = url.href;
 	process.env.APP_AUTH_SECRET = crypto.randomBytes(32).toString("hex");
-	process.env.AUTH_REQUEST_CACHE_TTL_MS = "2000";
+	process.env.AUTH_REQUEST_CACHE_TTL_MS = "30000";
 	const db = require("../db");
 	const auth = require("../auth");
 	const app = express();
@@ -163,6 +163,18 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 			assert.deepEqual(await documents(), before);
 		}
 		await t.test("anonymous: no write", () => unchanged(() => read(), 401));
+		await t.test("technician list contains only own notifications", async () => {
+			const response = await fetch(endpoint.slice(0, -5), {
+				headers: { Authorization: "Bearer " + token },
+			});
+			assert.equal(response.status, 200);
+			const body = await response.json();
+			assert.deepEqual(
+				body.items.map((item) => item.id),
+				["alpha"],
+			);
+			assert.equal(body.unreadCount, 1);
+		});
 		await t.test("missing CSRF: no write", () =>
 			unchanged(() => read(token, false), 403),
 		);
@@ -204,6 +216,33 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 			await auth.revokeSession(jti);
 			await unchanged(() => read(token), 401);
 		});
+		await t.test(
+			"revocation from another process expires cached access within the TTL",
+			async () => {
+				const { execFile } = require("node:child_process");
+				const { promisify } = require("node:util");
+				const session = await auth.loginWithPassword("alpha@example.invalid", password);
+				assert.equal((await read(session.token)).status, 200);
+				await promisify(execFile)(
+					process.execPath,
+					[
+						"-e",
+						`
+				const db = require("./db");
+				const auth = require("./auth");
+				(async () => {
+					const result = await db.query("select jti from app_sessions where uid='alpha' and revoked_at is null");
+					if (result.rowCount !== 1) throw new Error("Expected one synthetic session");
+					await auth.revokeSession(result.rows[0].jti);
+				})().finally(() => db.closePool());
+			`,
+					],
+					{ cwd: path.resolve(__dirname, ".."), timeout: 15000 },
+				);
+				await new Promise((resolve) => setTimeout(resolve, 2050));
+				await unchanged(() => read(session.token), 401);
+			},
+		);
 	} finally {
 		await new Promise((resolve) => server.close(resolve));
 		await db.closePool();
