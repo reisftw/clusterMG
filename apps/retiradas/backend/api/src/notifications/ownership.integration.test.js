@@ -67,6 +67,51 @@ test("API contracts: authenticated operations with PostgreSQL", async (t) => {
 			(await db.query("select current_schema() as name")).rows[0].name,
 			schema,
 		);
+		await t.test("concurrent valid edits remain internally consistent", async () => {
+			const roles = require("../rolePermissions");
+			const ids = (await roles.listPermissionCatalog())
+				.filter((p) => p.action === "view")
+				.slice(0, 2)
+				.map((p) => p.id);
+			assert.equal(ids.length, 2);
+			await db.runWithRequestContext({ uid: "fixture", role: "admin" }, async () => {
+				const id = "synthetic_concurrent";
+				await roles.saveRole({ id, name: "Initial", permissions: ids });
+				for (let i = 0; i < 10; i++) {
+					await Promise.all(
+						ids.map((permission, index) =>
+							roles.saveRole({ id, name: "Revision" + index, permissions: [permission] }),
+						),
+					);
+					const saved = await roles.getRoleById(id);
+					const index = ["Revision0", "Revision1"].indexOf(saved.name);
+					assert.notEqual(index, -1);
+					assert.deepEqual(saved.permissions, [ids[index]]);
+				}
+				await roles.deleteRole(id);
+			});
+		});
+		await t.test("failed role deletion restores linked permissions", async () => {
+			const roles = require("../rolePermissions");
+			const permission = (await roles.listPermissionCatalog()).find(
+				(p) => p.action === "view",
+			);
+			await db.runWithRequestContext({ uid: "fixture", role: "admin" }, async () => {
+				const id = "synthetic_held";
+				await roles.saveRole({ id, name: "Held", permissions: [permission.id] });
+				const before = await roles.getRoleById(id);
+				assert.deepEqual(before.permissions, [permission.id]);
+				await client.query(
+					"create table fixture_hold (id text primary key references app_roles(id))",
+				);
+				await client.query("insert into fixture_hold values ($1)", [id]);
+				await assert.rejects(roles.deleteRole(id), { code: "23503" });
+				assert.deepEqual(await roles.getRoleById(id), before);
+				await client.query("drop table fixture_hold");
+				await roles.deleteRole(id);
+				assert.equal(await roles.getRoleById(id), null);
+			});
+		});
 		await t.test(
 			"compact dashboard preserves aggregates without personal fields",
 			async () => {
