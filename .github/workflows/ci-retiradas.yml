@@ -61,6 +61,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
@@ -83,11 +86,18 @@ jobs:
         run: node apps/retiradas/backend/scripts/api-contracts.js
 
       - name: Test Retiradas
-        run: npm run test:retiradas
+        run: |
+          mkdir -p coverage
+          npm run test:retiradas -- --coverage --coverage.reporter=lcovonly --coverage.reportsDirectory=coverage-ci
 
       - name: Test critical backend regressions
         run: >-
           node --test
+          --experimental-test-coverage
+          --test-coverage-include='apps/retiradas/backend/api/src/**/*.js'
+          --test-coverage-exclude='**/*.test.js'
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=lcov --test-reporter-destination=coverage/backend-unit.info
           apps/retiradas/backend/api/src/dashboardReadPath.test.js
           apps/retiradas/backend/api/src/publicDashboard.performance.test.js
           apps/retiradas/backend/api/src/staleWhileRevalidateCache.test.js
@@ -105,6 +115,11 @@ jobs:
           OBSERVABILITY_TEST_DATABASE_URL: postgres://retiradas_test:retiradas_test@127.0.0.1:5432/retiradas_observability_test
         run: >-
           node --test
+          --experimental-test-coverage
+          --test-coverage-include='apps/retiradas/backend/api/src/**/*.js'
+          --test-coverage-exclude='**/*.test.js'
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=lcov --test-reporter-destination=coverage/backend-pg.info
           apps/retiradas/backend/sql/113_observability_wave0.integration.test.js
           apps/retiradas/backend/sql/119_performance_indexes.integration.test.js
           apps/retiradas/backend/sql/120_maintenance_visit_metrics.integration.test.js
@@ -113,6 +128,30 @@ jobs:
           apps/retiradas/backend/sql/125_webhook_claims_and_reliability.integration.test.js
           apps/retiradas/backend/api/src/notifications/ownership.integration.test.js
           apps/retiradas/backend/scripts/run-sql-migrations.integration.test.js
+
+      - name: Validate coverage paths and executed lines
+        run: node apps/retiradas/backend/scripts/check-lcov.cjs
+
+      - name: Archive LCOV evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: retiradas-lcov
+          path: coverage/*.info
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: SonarCloud CI analysis
+        if: vars.RETIRADAS_SONAR_CI == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.organization=reisftw
+            -Dsonar.projectKey=reisftw_clusterMG
+            -Dsonar.javascript.lcov.reportPaths=coverage/frontend.info,coverage/backend-unit.info,coverage/backend-pg.info
+            -Dsonar.qualitygate.wait=true
 
       - name: Validate workflow contracts
         run: npm run test:contracts
@@ -129,3 +168,22 @@ jobs:
           export VITE_APP_ENV_LABEL="CI"
           export VITE_APP_VERSION="${GITHUB_SHA::7}"
           npm run build:retiradas
+
+      - name: Package isolated rehearsal (not a release)
+        run: |
+          tar -czf retiradas-frontend.tar.gz dist
+          tar --exclude=apps/retiradas/backend/node_modules --exclude=apps/retiradas/backend/output --exclude=apps/retiradas/backend/.env -czf retiradas-backend.tar.gz apps/retiradas/backend ops/vm-migration/vendor
+          git rev-parse HEAD > REVISION
+          sha256sum REVISION retiradas-frontend.tar.gz retiradas-backend.tar.gz > SHA256SUMS.txt
+
+      - name: Archive rehearsal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: retiradas-rehearsal
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            REVISION
+            SHA256SUMS.txt
+            retiradas-frontend.tar.gz
+            retiradas-backend.tar.gz
