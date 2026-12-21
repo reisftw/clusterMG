@@ -269,6 +269,100 @@ test("API contracts: authenticated operations with PostgreSQL", async (t) => {
 			}
 			return values;
 		}
+		const providers = ["google", "okta"];
+		for (const provider of providers) {
+			const key = provider + "_oauth";
+			await client.query(
+				"insert into app_documents(path,collection_path,document_id,data) values ($1,'config',$2,$3)",
+				[
+					"config/" + key,
+					key,
+					{
+						enabled: true,
+						clientId: "fixture-" + provider,
+						issuer: "https://id.example.invalid",
+						redirectUri: "https://app.example.invalid/callback",
+						clientSecret: "private-fixture",
+					},
+				],
+			);
+		}
+		const configRows = async () =>
+			(
+				await client.query(
+					"select path,data from app_documents where collection_path='config' order by path",
+				)
+			).rows;
+		const privateGet = async (url, bearer, status) => {
+			const response = await call(url, "GET", bearer);
+			assert.equal(response.status, status, url);
+			assert.equal(response.headers.get("cache-control"), "private, no-store");
+			const result = await response.json();
+			assert.equal(JSON.stringify(result).includes("private-fixture"), false);
+			return result;
+		};
+		for (const provider of providers) {
+			const fields = provider === "okta" ? ["issuer", "redirectUri"] : [];
+			await t.test("public OAuth projection: " + provider, async () => {
+				const before = await configRows();
+				const data = await privateGet("auth/" + provider + "/config", null, 200);
+				assert.deepEqual(
+					Object.keys(data).sort(),
+					["clientId", "enabled", ...fields].sort(),
+				);
+				assert.equal(data.enabled, true);
+				assert.equal(data.clientId, "fixture-" + provider);
+				assert.deepEqual(await configRows(), before);
+			});
+			await t.test("administrator OAuth configuration: " + provider, async () => {
+				const before = await configRows();
+				const url = "admin/oauth/" + provider;
+				await privateGet(url, null, 401);
+				await privateGet(url, token, 403);
+				const data = await privateGet(url, manager.token, 200);
+				assert.equal(data.ok, true);
+				assert.equal(data.config.clientId, "fixture-" + provider);
+				assert.deepEqual(
+					Object.keys(data.config).sort(),
+					[
+						"clientId",
+						"enabled",
+						"defaultRole",
+						"allowedDomains",
+						"autoProvision",
+						...fields,
+					].sort(),
+				);
+				assert.deepEqual(await configRows(), before);
+			});
+		}
+		await t.test("public anti-bot projection", async () => {
+			const data = await privateGet("auth/anti-bot/config", null, 200);
+			assert.deepEqual(Object.keys(data).sort(), ["enabled", "provider", "siteKey"]);
+			assert.equal(data.provider, "turnstile");
+			assert.equal(typeof data.enabled, "boolean");
+		});
+		await t.test("MFA status reflects only the current account", async () => {
+			const before = await state();
+			const url = "auth/mfa/totp/status";
+			await privateGet(url, null, 401);
+			for (const [bearer, exempt] of [
+				[token, true],
+				[manager.token, false],
+			]) {
+				const data = await privateGet(url, bearer, 200);
+				assert.deepEqual(Object.keys(data).sort(), [
+					"emailEnabled",
+					"exempt",
+					"method",
+					"ok",
+					"totpEnabled",
+				]);
+				assert.equal(data.exempt, exempt);
+				assert.equal(data.totpEnabled, false);
+			}
+			assert.deepEqual(await state(), before);
+		});
 		const route = "admin/roles/synthetic_review";
 		const payload = { name: "Revised", permissions: ["destaque.dashboard.view"] };
 		for (const [method, url] of [
@@ -344,6 +438,10 @@ test("API contracts: authenticated operations with PostgreSQL", async (t) => {
 		await t.test("logout closes admin session and blocks subsequent reads", async () => {
 			assert.equal((await call("auth/me", "GET", manager.token)).status, 200);
 			assert.equal((await call("auth/logout", "POST", manager.token)).status, 200);
+			await privateGet("auth/mfa/totp/status", manager.token, 401);
+			for (const provider of providers) {
+				await privateGet("admin/oauth/" + provider, manager.token, 401);
+			}
 			assert.equal((await call("auth/me", "GET", manager.token)).status, 401);
 			assert.equal((await call("admin/roles", "GET", manager.token)).status, 401);
 			assert.equal((await call("admin/users", "GET", manager.token)).status, 401);

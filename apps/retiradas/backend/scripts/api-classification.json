@@ -1,7 +1,132 @@
 {
-	"sourceDigest": "85c8239b454e9d98ca1d08fe5bed2658458800b6fa6b158048a86e37db18e464",
-	"baseline": "09947800eafb51e073a83bc608f69db28b144d354c38e720a5b23ef831235cf7",
+	"sourceDigest": "a745b68d8a6d57e38afd9d25923faa90ca2fe4b737f4bd0aefe7170d5fbdc090",
+	"baseline": "f4e56e39cee2c5f757f16add3bc3fe9d4d68f500da1c5a19acd55c24bc98ee4f",
 	"reviewed": {
+		"GET /api/auth/google/config": {
+			"access": "public",
+			"risk": "low",
+			"scope": "Login Google; anonymous",
+			"permission": "anonymous",
+			"input": "No input",
+			"output": "enabled, clientId",
+			"personalData": "No individual fields",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Google sign-in availability",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "public OAuth projection: ",
+			"handlers": [
+				[
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/auth/okta/config": {
+			"access": "public",
+			"risk": "medium",
+			"scope": "Login Okta; anonymous",
+			"permission": "anonymous",
+			"input": "No input",
+			"output": "enabled, issuer, clientId, redirectUri",
+			"personalData": "No individual fields",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Enterprise login routing",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "public OAuth projection: ",
+			"handlers": [
+				[
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/auth/anti-bot/config": {
+			"access": "public",
+			"risk": "low",
+			"scope": "Turnstile bootstrap; anonymous",
+			"permission": "anonymous",
+			"input": "No input",
+			"output": "provider, enabled, siteKey",
+			"personalData": "No individual fields",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Login challenge availability",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "public anti-bot projection",
+			"handlers": [
+				[
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/auth/mfa/totp/status": {
+			"access": "authenticated",
+			"risk": "high",
+			"scope": "Current user only including technician exemption",
+			"permission": "active session",
+			"input": "Session identity",
+			"output": "ok, exempt, method, totpEnabled, emailEnabled",
+			"personalData": "MFA flags only",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Account authentication state",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "MFA status reflects only the current account",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/admin/oauth/google": {
+			"access": "administrative",
+			"risk": "high",
+			"scope": "Global Google configuration",
+			"permission": "admin",
+			"input": "Session identity",
+			"output": "enabled, clientId, autoProvision, defaultRole, allowedDomains",
+			"personalData": "No individual fields",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Provisioning policy visibility",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "administrator OAuth configuration: ",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/admin/oauth/okta": {
+			"access": "administrative",
+			"risk": "high",
+			"scope": "Global Okta configuration",
+			"permission": "admin",
+			"input": "Session identity",
+			"output": "enabled, issuer, clientId, redirectUri, autoProvision, defaultRole, allowedDomains",
+			"personalData": "No individual fields",
+			"writes": "Read only; global session/metrics hooks not covered",
+			"effects": "No provider calls",
+			"impact": "Enterprise provisioning policy visibility",
+			"inherited": "Maintenance, private no-store, audit context",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "administrator OAuth configuration: ",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
 		"DELETE /api/admin/roles/:roleId": {
 			"access": "administrative",
 			"risk": "critical",

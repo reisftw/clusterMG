@@ -2428,6 +2428,10 @@ function createApp({ backgroundJobs = true } = {}) {
 	});
 
 	app.set("trust proxy", "loopback");
+	app.use(["/api/auth", "/api/admin", "/api/notifications"], (_req, res, next) => {
+		res.set("Cache-Control", "private, no-store");
+		next();
+	});
 	const mapsCspOrigins = String(
 		process.env.MAPS_CSP_ORIGINS ||
 			"https://tiles.openfreemap.org https://*.openfreemap.org",
@@ -3401,8 +3405,12 @@ function createApp({ backgroundJobs = true } = {}) {
 		},
 	);
 
-	app.get("/api/auth/mfa/totp/status", requireAuthenticated, async (req, res) => {
-		res.json({ ok: true, ...(await getOwnMfaStatus(req.user.uid)) });
+	app.get("/api/auth/mfa/totp/status", requireAuthenticated, async (req, res, next) => {
+		try {
+			res.json({ ok: true, ...(await getOwnMfaStatus(req.user.uid)) });
+		} catch (error) {
+			next(error);
+		}
 	});
 
 	app.post(
