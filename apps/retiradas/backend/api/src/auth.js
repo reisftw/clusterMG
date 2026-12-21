@@ -421,6 +421,15 @@ async function getLocalUserByUid(uid) {
 	return result.rows[0] || null;
 }
 
+// Do not repopulate the local cache from a lookup started before invalidation.
+let authCacheGeneration = 0;
+function invalidateSessionCache(matches) {
+	authCacheGeneration++;
+	for (const [key, cached] of authRequestCache) {
+		if (matches(cached.user)) authRequestCache.delete(key);
+	}
+}
+
 async function revokeSession(jti) {
 	if (!jti) return;
 	await db.query(
@@ -430,6 +439,7 @@ async function revokeSession(jti) {
         and revoked_at is null`,
 		[jti],
 	);
+	invalidateSessionCache((user) => user.jti === jti);
 }
 
 async function revokeUserSessions(uid, { exceptJti = "" } = {}) {
@@ -441,6 +451,7 @@ async function revokeUserSessions(uid, { exceptJti = "" } = {}) {
         and ($2::text = '' or jti <> $2)`,
 		[uid, String(exceptJti || "")],
 	);
+	invalidateSessionCache((user) => user.uid === uid && user.jti !== exceptJti);
 }
 
 async function createSession({ uid, email, role, sessionVersion }) {
@@ -581,6 +592,7 @@ async function touchAuthenticatedPresence(user = {}, req = null) {
 function invalidateAuthenticatedUsersByRole(role) {
 	const normalizedRole = normalizeRole(role);
 	if (!normalizedRole) return 0;
+	authCacheGeneration++;
 	let invalidated = 0;
 	for (const [key, cached] of authRequestCache.entries()) {
 		const cachedRole = normalizeRole(
@@ -947,6 +959,7 @@ async function updateLocalUser(uid, data = {}) {
 			shouldInvalidateSessions,
 		],
 	);
+	invalidateSessionCache((user) => user.uid === uid);
 
 	const saved = await getLocalUserByUid(uid);
 	await syncProfileDocument(saved);
@@ -955,6 +968,7 @@ async function updateLocalUser(uid, data = {}) {
 
 async function deleteLocalUser(uid) {
 	await db.query("delete from app_users where uid = $1", [uid]);
+	invalidateSessionCache((user) => user.uid === uid);
 }
 
 async function resetLocalUserPassword(uid, password = makeTemporaryPassword()) {
@@ -974,6 +988,7 @@ async function resetLocalUserPassword(uid, password = makeTemporaryPassword()) {
 			passwordData.passwordAlgorithm,
 		],
 	);
+	invalidateSessionCache((user) => user.uid === uid);
 	const user = await getLocalUserByUid(uid);
 	if (!user) throw new Error("Usuario nao encontrado.");
 	await syncProfileDocument(user, { mustChangePassword: true });
@@ -1662,6 +1677,7 @@ async function requireAuthenticated(req, res, next) {
 			return;
 		}
 
+		const generation = authCacheGeneration;
 		await requireActiveSession(decoded);
 		const [user, profile] = await Promise.all([
 			getLocalUserByUid(decoded.uid),
@@ -1683,7 +1699,7 @@ async function requireAuthenticated(req, res, next) {
 			profile,
 			role: normalizeRole(profile.role),
 		};
-		setCachedAuthenticatedUser(decoded, req.user);
+		if (generation === authCacheGeneration) setCachedAuthenticatedUser(decoded, req.user);
 		req.authPayload = decoded;
 		req.authToken = token;
 		await touchAuthenticatedPresence(req.user, req);

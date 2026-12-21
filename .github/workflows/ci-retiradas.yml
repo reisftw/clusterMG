@@ -108,6 +108,7 @@ jobs:
           apps/retiradas/backend/sql/121_integrated_p0_reliability.integration.test.js
           apps/retiradas/backend/sql/124_tentativas_bairro_solicitacoes.integration.test.js
           apps/retiradas/backend/sql/125_webhook_claims_and_reliability.integration.test.js
+          apps/retiradas/backend/api/src/notifications/ownership.integration.test.js
           apps/retiradas/backend/scripts/run-sql-migrations.integration.test.js
 
       - name: Validate workflow contracts
