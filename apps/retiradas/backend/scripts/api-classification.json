@@ -1,14 +1,307 @@
 {
-	"baseline": "a9a51f6cc2673be69bed30e980e59afe5ac5dc99b78930fa379e7a92783d6026",
+	"sourceDigest": "0456a3228430bff52ceb07652cfba825a41824a9cd435f156f8afc6b348c06df",
+	"baseline": "09947800eafb51e073a83bc608f69db28b144d354c38e720a5b23ef831235cf7",
 	"reviewed": {
+		"DELETE /api/admin/roles/:roleId": {
+			"access": "administrative",
+			"risk": "critical",
+			"scope": "Administrative; scoped management rules apply",
+			"permission": "admin or configuracao.cargos_permissoes.manage / manage_roles, scoped role check, CSRF",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "roleId",
+			"output": "ok and role",
+			"personalData": "Role configuration and audit actor",
+			"writes": "Role and grants",
+			"effects": "Audit and cache invalidation",
+			"impact": "Access governance",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "preserves state for unauthorized callers",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"requireCsrfToken",
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/admin/roles": {
+			"access": "administrative",
+			"risk": "high",
+			"scope": "Administrative; scoped management rules apply",
+			"permission": "admin or configuracao.cargos_permissoes.view / manage or manage_roles",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "none",
+			"output": "roles and permission catalog",
+			"personalData": "Role configuration and audit actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "HTTP response",
+			"impact": "Access governance",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "preserves state for unauthorized callers",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/admin/users": {
+			"access": "administrative",
+			"risk": "high",
+			"scope": "Administrative; scoped management rules apply",
+			"permission": "canViewUsers: users.view or users.manage, manage_users or user manager role",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "none",
+			"output": "account list and stats",
+			"personalData": "Account contact details and activity",
+			"writes": "No domain mutation; presence may update",
+			"effects": "HTTP response",
+			"impact": "Access governance",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "preserves state for unauthorized callers",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/auth/me": {
+			"access": "authenticated",
+			"risk": "high",
+			"scope": "Current account",
+			"permission": "active session",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "session",
+			"output": "profile, CSRF, session lifetime and optional renewal",
+			"personalData": "Identity and session data",
+			"writes": "May renew session",
+			"effects": "Session cookies",
+			"impact": "Authentication lifecycle",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "logout closes admin session",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/notifications": {
+			"access": "authenticated",
+			"risk": "medium",
+			"scope": "Current account",
+			"permission": "active session",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "limit, offset, type, severity, unread",
+			"output": "items, unreadCount",
+			"personalData": "Recipient and notification content",
+			"writes": "May synchronize notifications",
+			"effects": "Notification subsystem",
+			"impact": "User inbox",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "technician list contains only",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"listNotifications"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/configuracoes": {
+			"access": "administrative",
+			"risk": "high",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.configuracoes.manage",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/mapa": {
+			"access": "authenticated",
+			"risk": "medium",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.mapa.view",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/municipios": {
+			"access": "authenticated",
+			"risk": "medium",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.municipios.view",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/regionais": {
+			"access": "authenticated",
+			"risk": "medium",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.regionais.view",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/relatorios": {
+			"access": "authenticated",
+			"risk": "high",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.relatorios.view + format permission when exporting",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"GET /api/service-orders/cities/visao-geral": {
+			"access": "authenticated",
+			"risk": "medium",
+			"scope": "Monthly city report",
+			"permission": "service_orders.cities.access.view + service_orders.cities.visao-geral.view",
+			"inherited": "Router authentication and cities access; global maintenance and audit context",
+			"input": "month YYYY-MM; optional export and region",
+			"output": "period report and permission flags",
+			"personalData": "Operational aggregates; history may include actor",
+			"writes": "No domain mutation; presence may update",
+			"effects": "Report or export response",
+			"impact": "Performance reporting",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "closed city report:",
+			"handlers": [
+				[
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
+		},
+		"POST /api/auth/logout": {
+			"access": "authenticated",
+			"risk": "high",
+			"scope": "Current account",
+			"permission": "active session and CSRF",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "session",
+			"output": "logout acknowledgement",
+			"personalData": "Identity and session data",
+			"writes": "Session revocation",
+			"effects": "Session cookies",
+			"impact": "Authentication lifecycle",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "logout closes admin session",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"requireCsrfToken",
+					"<anonymous>"
+				]
+			]
+		},
 		"POST /api/notifications/read": {
 			"access": "authenticated",
-			"scope": "Visible notifications for the current user only",
-			"permission": "Active account and session, CSRF",
-			"input": "ids list or all flag",
+			"risk": "medium",
+			"scope": "Current account",
+			"permission": "active session and CSRF",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "ids or all flag",
 			"output": "ok and updated count",
+			"personalData": "Recipient and notification content",
+			"writes": "Per-user read status",
+			"effects": "Notification subsystem",
+			"impact": "User inbox",
 			"evidence": "api/src/notifications/ownership.integration.test.js",
-			"handlers": [["requireAuthenticated", "requireCsrfToken", "markNotificationsRead"]]
+			"test": "concurrent reads update only",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"requireCsrfToken",
+					"markNotificationsRead"
+				]
+			]
+		},
+		"PUT /api/admin/roles/:roleId": {
+			"access": "administrative",
+			"risk": "critical",
+			"scope": "Administrative; scoped management rules apply",
+			"permission": "admin or configuracao.cargos_permissoes.manage / manage_roles, scoped role check, CSRF",
+			"inherited": "Global maintenance and audit context; route authentication",
+			"input": "roleId, name, description, active, permissions",
+			"output": "ok and role",
+			"personalData": "Role configuration and audit actor",
+			"writes": "Role and grants",
+			"effects": "Audit and cache invalidation",
+			"impact": "Access governance",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"test": "preserves state for unauthorized callers",
+			"handlers": [
+				[
+					"requireAuthenticated",
+					"requireCsrfToken",
+					"<anonymous>",
+					"<anonymous>"
+				]
+			]
 		}
 	}
 }

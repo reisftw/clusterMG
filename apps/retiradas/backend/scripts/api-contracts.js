@@ -4,6 +4,23 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const os = require("node:os");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+
+// Include middleware factories, closures, policy helpers and registered handlers,
+// even when Express assigns identical names. Normalize Windows checkout EOLs.
+function sourceDigest() {
+	const cwd = path.resolve(__dirname, "..");
+	const files = execFileSync("git", ["ls-files", "-z", "--", "api/src", "package-lock.json"], {
+		cwd, encoding: "utf8",
+	}).split("\0").filter(file => /\.(?:[cm]?js|json|ts)$/.test(file)).sort();
+	assert(files.includes("api/src/app.js") && files.includes("api/src/rolePermissions.js"));
+	const digest = crypto.createHash("sha256");
+	for (const file of files) {
+		const content = fs.readFileSync(path.join(cwd, file), "utf8").replace(/\r\n/g, "\n");
+		digest.update(JSON.stringify([file, content]));
+	}
+	return digest.digest("hex");
+}
 
 function collect() {
 	const express = require("express");
@@ -48,7 +65,7 @@ function collect() {
 			}
 		}
 	}
-	const app = require("../api/src/app").createApp();
+	const app = require("../api/src/app").createApp({ backgroundJobs: false });
 	visit(app._router);
 	assert(contracts.has("POST /api/notifications/read"));
 	assert(contracts.has("GET /api/auth/me"));
@@ -89,6 +106,9 @@ function run() {
 			}),
 		);
 		const policies = JSON.parse(fs.readFileSync(filename, "utf8"));
+		const sources = sourceDigest();
+		console.log("API source revision:", sources);
+		assert.equal(sources, policies.sourceDigest, "Review API implementation changes");
 		if (process.argv[2] === "--report") {
 			const dir = fs.mkdtempSync(path.resolve(process.argv[3], "revo-api-"));
 			const classification = Object.fromEntries(
@@ -123,12 +143,19 @@ function run() {
 			for (const [key, policy] of Object.entries(policies.reviewed)) {
 				assert(routes[key], "Missing reviewed contract");
 				assert(
-					["public", "authenticated", "internal", "webhook"].includes(policy.access),
+					["public", "authenticated", "administrative", "internal", "webhook"].includes(policy.access),
 				);
 				for (const field of ["scope", "permission", "input", "output", "evidence"]) {
 					assert(typeof policy[field] === "string" && policy[field].trim());
 				}
 				assert.deepEqual(routes[key], policy.handlers);
+				for (const field of ["risk", "personalData", "writes", "effects", "impact", "inherited", "test"]) {
+					assert(typeof policy[field] === "string" && policy[field].trim(), field);
+				}
+				assert(["critical", "high", "medium", "low"].includes(policy.risk));
+				assert.equal(policy.evidence, "api/src/notifications/ownership.integration.test.js");
+				const suite = fs.readFileSync(path.resolve(__dirname, "..", policy.evidence), "utf8");
+				assert(suite.includes(policy.test), "Missing linked integration test");
 			}
 		}
 	} finally {
