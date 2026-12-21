@@ -92,7 +92,7 @@ test("Retiradas release has a master-only production adapter with rollback", () 
 		"environment: production-retiradas",
 		"needs: prepare",
 		"fetch-depth: 2",
-		"Rebuild verified production revision",
+		"Retrieve the verified production artifact",
 		"ops/release-metadata.mjs",
 		"sha256sum -c SHA256SUMS.txt",
 		"VPS_SSH_KEY",
@@ -104,6 +104,25 @@ test("Retiradas release has a master-only production adapter with rollback", () 
 			workflow.includes(required),
 			"Retiradas production adapter should contain " + required,
 		);
+	}
+});
+
+test("Retiradas requires the security run and the exact archived build", () => {
+	const workflow = readWorkflow("deploy-retiradas.yml");
+	const [prepare, publish] = workflow.split("\n  publish:\n");
+	assert.ok(prepare.includes("security.yml/runs?head_sha=$GITHUB_SHA"));
+	assert.ok(prepare.includes('test "$result" = success'));
+	assert.doesNotMatch(prepare, /continue-on-error:\s*true/);
+	assert.match(prepare, /steps\.upload\.outputs\.artifact-digest/);
+	assert.match(prepare, /backend\.cdx\.json/);
+	assert.doesNotMatch(publish, /npm run build:retiradas/);
+	const steps = ["actions/artifacts/$ARCHIVE_ID/zip", '"$DIGEST" | sha256sum -c -',
+		"unzip -q candidate.zip", ".commit==$sha", "sha256sum -c SHA256SUMS.txt", "Configure production SSH"];
+	let previous = -1;
+	for (const step of steps) {
+		const index = publish.indexOf(step);
+		assert.ok(index > previous, step);
+		previous = index;
 	}
 });
 

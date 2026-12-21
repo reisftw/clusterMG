@@ -260,6 +260,33 @@ describe("auth/RBAC isolated security tests", () => {
 		expect(revokedRes.statusCode).toBe(401);
 	});
 
+	it.each([
+		["disabled account", { disabled: true }, 403],
+		["rotated session version", { session_version: 2 }, 401],
+	])("stops an existing session after %s", async (_, change, expectedStatus) => {
+		const initial = loadAuthWithDb(vi.fn(async () => ({ rows: [] })));
+		const password = "Synthetic-session-test-82!";
+		const hash = await initial.hashPassword(password);
+		const user = {
+			uid: "session-regression", email: "session@example.invalid",
+			role: "visitante", session_version: 1, disabled: false,
+			password_hash: hash.passwordHash, password_salt: hash.passwordSalt,
+			password_algorithm: hash.passwordAlgorithm,
+		};
+		const profile = { id: user.uid, email: user.email, role: user.role };
+		const auth = loadAuthWithDb(buildDbQuery({ user, profile }));
+		const { token } = await auth.loginWithPassword(user.email, password);
+		const allowed = vi.fn();
+		await auth.requireAuthenticated(createReq({ token, role: "" }), createRes(), allowed);
+		expect(allowed).toHaveBeenCalledOnce();
+		Object.assign(user, change);
+		const denied = vi.fn();
+		const res = createRes();
+		await auth.requireAuthenticated(createReq({ token, role: "" }), res, denied);
+		expect(denied).not.toHaveBeenCalled();
+		expect(res.statusCode).toBe(expectedStatus);
+	});
+
 	it("requireAuthenticated accepts active sessions and requireRoles blocks privilege escalation", async () => {
 		let auth = loadAuthWithDb(vi.fn(async () => ({ rows: [] })));
 		const passwordData = await auth.hashPassword("SenhaForte123!");
