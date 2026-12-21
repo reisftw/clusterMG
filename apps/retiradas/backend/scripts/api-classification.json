@@ -1,0 +1,14 @@
+{
+	"baseline": "a9a51f6cc2673be69bed30e980e59afe5ac5dc99b78930fa379e7a92783d6026",
+	"reviewed": {
+		"POST /api/notifications/read": {
+			"access": "authenticated",
+			"scope": "Visible notifications for the current user only",
+			"permission": "Active account and session, CSRF",
+			"input": "ids list or all flag",
+			"output": "ok and updated count",
+			"evidence": "api/src/notifications/ownership.integration.test.js",
+			"handlers": [["requireAuthenticated", "requireCsrfToken", "markNotificationsRead"]]
+		}
+	}
+}

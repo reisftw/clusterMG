@@ -79,6 +79,9 @@ jobs:
       - name: Lint Retiradas
         run: npm run lint:retiradas
 
+      - name: Check API contract classifications
+        run: node apps/retiradas/backend/scripts/api-contracts.js
+
       - name: Test Retiradas
         run: npm run test:retiradas
 
