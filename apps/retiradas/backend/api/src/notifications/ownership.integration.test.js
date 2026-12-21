@@ -4,10 +4,9 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { once } = require("node:events");
-const express = require("express");
 const { Client } = require("pg");
 
-test("notifications: authenticated ownership with PostgreSQL", async (t) => {
+test("API contracts: authenticated operations with PostgreSQL", async (t) => {
 	const url = new URL(process.env.OBSERVABILITY_TEST_DATABASE_URL);
 	assert.equal(url.hostname, "127.0.0.1");
 	assert.equal(url.protocol, "postgres:");
@@ -32,12 +31,16 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 		"011_email_logs_last_login",
 		"013_roles_permissions",
 		"016_email_mfa_challenges",
+		"017_rbac_permission_catalog",
+		"029_audit_logs",
 		"030_regionais_usuarios_normalizacao",
 		"067_totp_mfa",
 		"077_user_mfa_recovery",
 		"079_tecnico_sem_mfa",
+		"096_system_maintenance",
 		"097_maintenance_presence",
 		"107_mobile_app_distribution",
+		"142_city_performance",
 	]) {
 		await client.query(
 			fs.readFileSync(path.join(__dirname, "../../../sql", file + ".sql"), "utf8"),
@@ -49,21 +52,14 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 	process.env.AUTH_REQUEST_CACHE_TTL_MS = "30000";
 	const db = require("../db");
 	const auth = require("../auth");
-	const app = express();
-	app.use(express.json());
-	app.use(
-		"/api/notifications",
-		require("./routes/notificationsRoutes")({
-			notificationsService: require("../notificationsService"),
-			requireAuthenticated: auth.requireAuthenticated,
-			requireCsrfToken: (req, res, next) =>
-				auth.verifyCsrfToken(req) ? next() : res.sendStatus(403),
-			// The user-scoped read route does not require administrative privileges.
-			requireAnyPermission: () => () => {
-				throw new Error("Unexpected admin route");
-			},
-		}),
+	process.env.NODE_ENV = "test";
+	t.mock.method(require("../mapsV2/mapsV2Service"), "initializeGeocoderWorker", () => {});
+	t.mock.method(
+		require("../serviceOrders/requests/serviceOrderRequestsService"),
+		"initialize",
+		async () => {},
 	);
+	const app = require("../app").createApp({ backgroundJobs: false });
 	const server = app.listen(0, "127.0.0.1");
 	await once(server, "listening");
 	try {
@@ -163,6 +159,169 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 			assert.deepEqual(await documents(), before);
 		}
 		await t.test("anonymous: no write", () => unchanged(() => read(), 401));
+		await t.test(
+			"role and permissions roll back together on persistence failure",
+			async () => {
+				const roles = require("../rolePermissions");
+				const id = "synthetic_review";
+				await db.runWithRequestContext({ uid: "fixture", role: "admin" }, async () => {
+					const permissions = [
+						(await roles.listPermissionCatalog()).find((p) => p.action === "view").id,
+					];
+					await roles.saveRole({ id, name: "Original", permissions });
+					const before = await roles.getRoleById(id);
+					await client.query(
+						"alter table app_role_permissions add constraint fixture_reject check (role_id <> 'synthetic_review') not valid",
+					);
+					try {
+						await assert.rejects(roles.saveRole({ id, name: "Revised", permissions }), {
+							code: "23514",
+						});
+						assert.deepEqual(await roles.getRoleById(id), before);
+					} finally {
+						await client.query(
+							"alter table app_role_permissions drop constraint fixture_reject",
+						);
+					}
+				});
+			},
+		);
+		const email = "manager@example.invalid";
+		await client.query(
+			`insert into app_users
+			(uid,email,role,display_name,imported_profile,password_hash,password_salt,password_algorithm,must_change_password)
+			values('manager',$1,'admin','Manager',$2,$3,$4,$5,false)`,
+			[
+				email,
+				{ id: "manager", uid: "manager", email, role: "admin" },
+				hash.passwordHash,
+				hash.passwordSalt,
+				hash.passwordAlgorithm,
+			],
+		);
+		const manager = await auth.loginWithPassword(email, password);
+		const call = (route, method, bearer, body) =>
+			fetch(new URL("/api/" + route, endpoint), {
+				method,
+				headers: bearer
+					? {
+							Authorization: "Bearer " + bearer,
+							"X-CSRF-Token": auth.createCsrfToken(bearer),
+							"Content-Type": "application/json",
+						}
+					: {},
+				body: body ? JSON.stringify(body) : undefined,
+			});
+		async function state() {
+			const values = [];
+			for (const table of ["app_roles", "app_role_permissions", "app_users"]) {
+				const result = await client.query(
+					"select to_jsonb(r) as row from " + table + " r order by 1",
+				);
+				values.push(
+					crypto.createHash("sha256").update(JSON.stringify(result.rows)).digest("hex"),
+				);
+			}
+			return values;
+		}
+		const route = "admin/roles/synthetic_review";
+		const payload = { name: "Revised", permissions: ["destaque.dashboard.view"] };
+		for (const [method, url] of [
+			["GET", "admin/users"],
+			["GET", "admin/roles"],
+			["PUT", route],
+			["DELETE", route],
+		]) {
+			await t.test(
+				method + " " + url + " preserves state for unauthorized callers",
+				async () => {
+					const before = await state();
+					assert.equal((await call(url, method, null)).status, 401);
+					assert.deepEqual(await state(), before);
+					assert.equal(
+						(await call(url, method, token, method === "PUT" ? payload : undefined))
+							.status,
+						403,
+					);
+					assert.deepEqual(await state(), before);
+					const valid = await call(
+						url,
+						method,
+						manager.token,
+						method === "PUT" ? payload : undefined,
+					);
+					assert.equal(valid.status, 200);
+					const result = await valid.json();
+					assert.equal(result.ok, true);
+					if (method === "GET") {
+						assert(Array.isArray(result.items || result.roles));
+						assert.deepEqual(await state(), before);
+					} else {
+						const saved =
+							await require("../rolePermissions").getRoleById("synthetic_review");
+						if (method === "DELETE") assert.equal(saved, null);
+						else {
+							assert.equal(saved.name, payload.name);
+							assert.deepEqual(saved.permissions, payload.permissions);
+						}
+					}
+				},
+			);
+		}
+		await client.query(`insert into city_performance_events(month_key,scope_key,kind,value,actor)
+			values ('2026-01','global','close','{"overall":{"total":4}}','fixture'),
+				('2026-02','global','close','{"overall":{"total":7}}','fixture')`);
+		const history = async () =>
+			(await client.query("select * from city_performance_events order by id")).rows;
+		for (const page of [
+			"visao-geral",
+			"regionais",
+			"municipios",
+			"mapa",
+			"relatorios",
+			"configuracoes",
+		]) {
+			await t.test("closed city report: " + page, async () => {
+				const url = "service-orders/cities/" + page + "?month=";
+				const before = await history();
+				assert.equal((await call(url + "2026-02", "GET")).status, 401);
+				assert.equal((await call(url + "2026-02", "GET", token)).status, 403);
+				assert.equal((await call(url + "2026-13", "GET", manager.token)).status, 400);
+				const valid = await call(url + "2026-02", "GET", manager.token);
+				assert.equal(valid.status, 200);
+				assert.equal(valid.headers.get("cache-control"), "private, no-store");
+				const data = await valid.json();
+				assert.equal(data.overall.total, 7);
+				if (page === "visao-geral") assert.equal(data.previous.total, 4);
+				assert.deepEqual(await history(), before);
+			});
+		}
+		await t.test("logout closes admin session and blocks subsequent reads", async () => {
+			assert.equal((await call("auth/me", "GET", manager.token)).status, 200);
+			assert.equal((await call("auth/logout", "POST", manager.token)).status, 200);
+			assert.equal((await call("auth/me", "GET", manager.token)).status, 401);
+			assert.equal((await call("admin/roles", "GET", manager.token)).status, 401);
+			assert.equal((await call("admin/users", "GET", manager.token)).status, 401);
+			for (const page of [
+				"visao-geral",
+				"regionais",
+				"municipios",
+				"mapa",
+				"relatorios",
+				"configuracoes",
+			]) {
+				assert.equal(
+					(
+						await call(
+							"service-orders/cities/" + page + "?month=2026-02",
+							"GET",
+							manager.token,
+						)
+					).status,
+					401,
+				);
+			}
+		});
 		await t.test("technician list contains only own notifications", async () => {
 			const response = await fetch(endpoint.slice(0, -5), {
 				headers: { Authorization: "Bearer " + token },

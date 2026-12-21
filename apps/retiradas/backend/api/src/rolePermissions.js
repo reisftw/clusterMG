@@ -265,10 +265,10 @@ async function listPermissionCatalog() {
 	}
 }
 
-async function getRoleById(id) {
+async function getRoleById(id, executor = db) {
 	const roleId = normalizeRole(id);
 	if (!roleId) return null;
-	const result = await db.query(
+	const result = await executor.query(
 		`select r.id, r.name, r.description, r.system_role, r.active,
             coalesce(array_agg(rp.permission order by rp.permission) filter (where rp.permission is not null), '{}') as permissions
        from app_roles r
@@ -325,6 +325,25 @@ async function enrichUserWithPermissions(user) {
 	};
 }
 
+// A request-scoped db.query commits each statement. Keep the entire edit on one client.
+async function roleTransaction(operation) {
+	const client = await db.connect();
+	let discard = false;
+	try {
+		await client.query("begin");
+		const result = await operation(client);
+		await client.query("commit");
+		return result;
+	} catch (error) {
+		await client.query("rollback").catch(() => {
+			discard = true;
+		});
+		throw error;
+	} finally {
+		client.release(discard);
+	}
+}
+
 async function deleteRole(id) {
 	const roleId = normalizeRole(id);
 	if (!roleId || roleId === ADMIN_ROLE) {
@@ -333,9 +352,9 @@ async function deleteRole(id) {
 		throw error;
 	}
 
-	await db.query("begin");
-	try {
-		const current = await getRoleById(roleId);
+	return roleTransaction(async (client) => {
+		await client.query("select id from app_roles where id = $1 for update", [roleId]);
+		const current = await getRoleById(roleId, client);
 		if (!current) {
 			const error = new Error("Cargo nao encontrado.");
 			error.statusCode = 404;
@@ -346,7 +365,7 @@ async function deleteRole(id) {
 			error.statusCode = 400;
 			throw error;
 		}
-		const users = await db.query(
+		const users = await client.query(
 			"select count(*)::int as total from app_users where lower(role) = $1",
 			[roleId],
 		);
@@ -356,14 +375,10 @@ async function deleteRole(id) {
 			throw error;
 		}
 
-		await db.query("delete from app_role_permissions where role_id = $1", [roleId]);
-		await db.query("delete from app_roles where id = $1", [roleId]);
-		await db.query("commit");
+		await client.query("delete from app_role_permissions where role_id = $1", [roleId]);
+		await client.query("delete from app_roles where id = $1", [roleId]);
 		return current;
-	} catch (error) {
-		await db.query("rollback").catch(() => {});
-		throw error;
-	}
+	});
 }
 
 async function saveRole({
@@ -386,13 +401,12 @@ async function saveRole({
 		(permission) =>
 			permission !== "*" && (!catalogIds.size || catalogIds.has(permission)),
 	);
-	await db.query("begin");
-	try {
-		const current = await db.query(
-			"select system_role from app_roles where id = $1",
+	return roleTransaction(async (client) => {
+		const current = await client.query(
+			"select system_role from app_roles where id = $1 for update",
 			[roleId],
 		);
-		await db.query(
+		await client.query(
 			`insert into app_roles (id, name, description, system_role, active)
        values ($1, $2, $3, coalesce($4, false), $5)
        on conflict (id) do update set
@@ -407,22 +421,18 @@ async function saveRole({
 				Boolean(active),
 			],
 		);
-		await db.query("delete from app_role_permissions where role_id = $1", [
+		await client.query("delete from app_role_permissions where role_id = $1", [
 			roleId,
 		]);
 		for (const permission of cleanPermissions) {
-			await db.query(
+			await client.query(
 				`insert into app_role_permissions (role_id, permission)
          values ($1, $2)
          on conflict do nothing`,
 				[roleId, permission],
 			);
 		}
-		await db.query("commit");
-	} catch (error) {
-		await db.query("rollback");
-		throw error;
-	}
+	});
 }
 
 module.exports = {
