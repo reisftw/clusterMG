@@ -71,6 +71,49 @@ test("notifications: authenticated ownership with PostgreSQL", async (t) => {
 			(await db.query("select current_schema() as name")).rows[0].name,
 			schema,
 		);
+		await t.test(
+			"compact dashboard preserves aggregates without personal fields",
+			async () => {
+				const { buildCompactDashboardDomain } = require("../publicDashboard");
+				const marker = "synthetic-private-" + crypto.randomUUID();
+				const privateFields = {
+					cpf: marker,
+					telefone: marker,
+					cliente_nome: marker,
+					endereco: marker,
+					contrato: marker,
+					email: marker,
+					token: marker,
+					evidencia: marker,
+				};
+				await client.query(
+					`insert into app_documents(path,collection_path,document_id,data)
+				 values('dashboard/Setembro','dashboard','Setembro',$1)`,
+					[
+						{
+							totalOS: 10,
+							...privateFields,
+							onnet: { totalOS: 3, ...privateFields },
+							onnetSempre: { totalOS: 7, ...privateFields },
+						},
+					],
+				);
+				async function check(totalOS) {
+					const snapshot = await buildCompactDashboardDomain();
+					assert.equal(JSON.stringify(snapshot).includes(marker), false);
+					const month = snapshot.painel.retiradas.result.Setembro;
+					assert.equal(month.totalOS, totalOS);
+					assert.equal(month.onnet.totalOS, 3);
+					assert.equal(month.onnetSempre.totalOS, 7);
+				}
+				await check(10);
+				await check(10);
+				await client.query(
+					"update app_documents set data=jsonb_set(data,'{totalOS}','11') where path='dashboard/Setembro'",
+				);
+				await check(11);
+			},
+		);
 		const password = crypto.randomBytes(24).toString("hex");
 		const hash = await auth.hashPassword(password);
 		for (const id of ["alpha", "beta"]) {
