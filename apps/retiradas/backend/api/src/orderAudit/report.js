@@ -26,6 +26,11 @@ const auditSql=selected=>`with orders as materialized (
 select o.*,coalesce(m.moves,'[]') moves,coalesce(r.exact,false) exact,r.macs from orders o
  left join movements m on m.os_numero=o.number left join receipts r using(number) order by o.closed_at desc,o.number`;
 const sql=auditSql(false),selectedSql=auditSql(true);
+function auditLevel(row,status){
+ if(status.startsWith("OK ·"))return "ok";
+ if(row.failed)return "error";
+ return row.evidence?"issue":"waiting";
+}
 function summarize(rows,query){
  const ranking=new Map(),items=[];
  const counts={total:0,ok:0,issue:0,waiting:0,error:0};
@@ -33,10 +38,7 @@ function summarize(rows,query){
  for(const row of rows){
   if(search&&![row.number,row.code,row.client,row.city,row.macs].some(x=>String(x||"").toLowerCase().includes(search)))continue;
   const status=row.removal?"OK · Removida da contagem":classify(row);
-  let level="issue";
-  if(status.startsWith("OK ·"))level="ok";
-  else if(row.failed)level="error";
-  else if(!row.evidence)level="waiting";
+  const level=auditLevel(row,status);
 
   if(!ranking.has(row.tech))ranking.set(row.tech,{tech:row.tech,total:0,ok:0,issue:0,waiting:0,error:0});
   const tech=ranking.get(row.tech);

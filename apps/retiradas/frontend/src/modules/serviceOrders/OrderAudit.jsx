@@ -32,7 +32,7 @@ function RemoveReview({rows,close,done}){
    <label>Motivo da remoção<textarea value={reason} onChange={e=>setReason(e.target.value)} required minLength={5} maxLength={500} disabled={busy}/></label>
    {error&&<p role="alert">{error}</p>}
    <footer><button type="button" onClick={close} disabled={busy}>Cancelar</button>
-   <button className="oa-danger" disabled={busy||reason.trim().length<5}>{busy?"Removendo…":"Confirmar remoção"}</button></footer>
+   <button type="submit" className="oa-danger" disabled={busy||reason.trim().length<5}>{busy?"Removendo…":"Confirmar remoção"}</button></footer>
   </form>
  </dialog>;
 }
@@ -134,10 +134,10 @@ export default function OrderAudit(){
       <b>{t.tech}</b><span>{t.issue} / {t.issue+t.ok} · {percent(t.issue,t.issue+t.ok)}</span>
       <progress max={t.issue+t.ok||1} value={t.issue}/></button>)}</aside>
     <article><h2>{labels[filters.level||"total"]} · {fmt(data.total)}</h2>
-     {notice&&<p role="status">{notice}</p>}
+     {notice&&<output>{notice}</output>}
      {!!eligible.length&&<div className="oa-bulk">
       <label><input type="checkbox" checked={selected.length===eligible.length} onChange={e=>setPicked(e.target.checked?eligible.map(r=>r.number):[])}/>Revisar nesta página ({selected.length}/{eligible.length})</label>
-      <button className="oa-danger" disabled={!selected.length} onClick={()=>setRemoving(selected)}><MinusCircle size={16}/>Remover da contagem ({selected.length})</button>
+      <button type="button" className="oa-danger" disabled={!selected.length} onClick={()=>setRemoving(selected)}><MinusCircle size={16}/>Remover da contagem ({selected.length})</button>
      </div>}
      <div className="oa-table"><table><thead><tr>{!!eligible.length&&<th>Selecionar</th>}{["Ordem / fechamento","Cliente / técnico","Fotos","Movimentos","Resultado"].map(x=><th key={x}>{x}</th>)}</tr></thead>
      <tbody>{data.items.map(r=><tr key={r.number}>
