@@ -90,7 +90,7 @@ async function contractMacs(row,request){
  for(const i of p.data.filter(i=>i.controle_patrimonial)){
   const direct=extract({equipamentos:[i]});
   if(direct.length&&String(i.id_vinculo)===row.service){
-   items.push(...direct.map(x=>({...x,field:"contrato"})));
+   items.push(...direct.map(x=>({...x,field:"contrato",...(i.produto?{product:i.produto}:{})})));
    continue;
   }
   if(!deviceProduct(i)||!i.id_produto)continue;
@@ -153,4 +153,4 @@ async function discover(client,request){
   if(failed>=2)break;
  }
 }
-module.exports={extract,discover,consult,movementIds,serials};
+module.exports={extract,discover,consult,movementIds,serials,contractMacs};

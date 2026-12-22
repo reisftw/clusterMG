@@ -14,6 +14,28 @@ test("Histórico e relatório usam o mesmo mês da alteração em São Paulo",()
  assert.deepEqual(listing({...q,history:"0",report:"1"}).values,["Ana",20]);
 });
 const input={number:"014326000000000001",reason:"Entrega incorreta",removed:true,version:"0"};
+test("Auditoria: lote exige motivo, versão e fechamentos únicos ainda em revisão",async()=>{
+ const {selections,checkReview}=require("./deliveryRemovals");
+ const item={...input,source_id:"31",closed_at:"2026-12-13T02:10:00Z"};
+ const batch={items:[item],reason:input.reason};
+ for(const change of [{items:[]},{items:[item,item]},{reason:" "},{items:Array(31).fill(item)}])
+  assert.throws(()=>selections({...batch,...change}),{publicStatus:400});
+ const rows=[{...item,evidence:{photos:0},tech:"A"}];
+ const db={query:async(sql,args)=>{
+  assert.match(sql,/os_number=any/);
+  assert.equal(args[0],"2026-12-12");
+  return {rows};
+ }};
+ await checkReview(db,selections(batch));
+ rows[0].evidence.photos=1;
+ await assert.rejects(checkReview(db,selections(batch)),{publicStatus:409});
+ rows[0].evidence.photos=0;
+ rows[0].removal={actor:"A",reason:input.reason};
+ await assert.rejects(checkReview(db,selections(batch)),{publicStatus:409});
+ const result=require("./orderAudit/report").summarize(rows,{level:"ok"});
+ assert.equal(result.items[0].status,"OK · Removida da contagem");
+ assert.equal(result.items[0].confirmation.reason,input.reason);
+});
 test("Preserva zeros e exige O.S. e motivo",()=>{
  assert.equal(validate(input).number,input.number);
  for(const bad of [{number:123},{reason:"    "},{removed:"false"},{version:null}])

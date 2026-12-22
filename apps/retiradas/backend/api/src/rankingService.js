@@ -717,6 +717,7 @@ async function loadOperationalProduction(query = {}) {
 
 module.exports = {
 	getOperationalProduction,
+	clearOperationalProductionCache: () => operationalProductionCache.clear(),
 	getDetail,
 	getRanking,
 	exportRankingXlsx,

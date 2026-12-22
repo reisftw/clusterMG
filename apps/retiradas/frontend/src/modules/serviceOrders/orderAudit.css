@@ -1,3 +1,11 @@
+.oa-bulk,.oa-bulk label,.oa-remove footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.oa-bulk{justify-content:space-between;background:#f2f6fc;padding:10px;margin:12px 0;border-radius:8px}
+.oa input[type=checkbox]{width:18px;height:18px;min-height:18px;padding:0;accent-color:#1459d4;cursor:pointer}
+.oa button.oa-danger{background:#b42332;color:white;border-color:#b42332}
+.oa-remove ul{max-height:32vh;overflow:auto;padding:0;list-style:none}
+.oa-remove li{border-bottom:1px solid #e1e9f4;padding-top:8px}
+.oa-remove textarea{width:100%;min-height:96px;margin:8px 0;padding:10px;border:1px solid #b4c7e1;border-radius:7px}
+.oa-remove footer{justify-content:flex-end}
 .oa{color:#102b4b;max-width:1650px;margin:auto;padding:20px;min-width:0;font-size:14px}
 .oa h1,.oa h2,.oa h3{font-weight:750;line-height:1.25;margin:0}
 .oa h1{font-size:26px}.oa h2{font-size:17px}.oa h3{font-size:15px;margin-top:22px}

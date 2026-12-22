@@ -1,16 +1,18 @@
 const db={query:(...args)=>require("../db").query(...args)};
 const {classify,read}=require("./evidence");
-const sql=`with orders as materialized (
+const auditSql=selected=>`with orders as materialized (
  select s.os_number as number,s.os_id::text source_id,s.closed_at,
  to_char(s.closed_at at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') as closing,
  s.raw_snapshot#>>'{rawExcerpt,cliente_nome}' client,s.raw_snapshot#>>'{rawExcerpt,codigo_cliente}' code,
  s.city_name city,coalesce(nullif(trim(s.technician_name),''),'Sem técnico informado') tech,
- a.evidence,a.failed,a.checked,
+ a.evidence,a.failed,a.checked,coalesce(last.id,0)::text as version,
+ case when last.removed then jsonb_build_object('actor',last.actor_name,'reason',last.reason,'at',last.created_at) end removal,
  case when h.number is not null then jsonb_build_object('actor',h.actor_name,'reason',h.reason,'at',h.created_at) end confirmation
  from equipment_recovery_snapshots s left join service_order_audit a on a.number=s.os_number and a.closed=s.closed_at and a.source_id=s.os_id::text
  and (a.failed or a.evidence->>'rule'='photo-presence-v1')
  left join service_order_confirmations h on h.number=s.os_number and h.source_id=s.os_id::text and h.closed_at=s.closed_at
- where s.os_number<>'' and s.closed_at<=now() and s.closed_at>=($1::date::timestamp at time zone 'America/Sao_Paulo')
+ left join lateral (select id,removed,actor_name,reason,created_at from delivery_removal_events where number=s.os_number order by id desc limit 1) last on true
+ where s.os_number<>'' ${selected?"and s.os_number=any($3::text[])":""} and s.closed_at<=now() and s.closed_at>=($1::date::timestamp at time zone 'America/Sao_Paulo')
  and s.closed_at<(($2::date+1)::timestamp at time zone 'America/Sao_Paulo')
 ), movements as (
  select m.os_numero,jsonb_agg(jsonb_build_object('id',m.movimento_estoque_id::text,'product',m.produto_nome,'serial',m.serie,'date',m.emitido_em)) moves
@@ -23,24 +25,27 @@ const sql=`with orders as materialized (
 )
 select o.*,coalesce(m.moves,'[]') moves,coalesce(r.exact,false) exact,r.macs from orders o
  left join movements m on m.os_numero=o.number left join receipts r using(number) order by o.closed_at desc,o.number`;
+const sql=auditSql(false),selectedSql=auditSql(true);
+function auditLevel(row,status){
+ if(status.startsWith("OK ·"))return "ok";
+ if(row.failed)return "error";
+ return row.evidence?"issue":"waiting";
+}
 function summarize(rows,query){
  const ranking=new Map(),items=[];
  const counts={total:0,ok:0,issue:0,waiting:0,error:0};
  const search=String(query.q||"").trim().toLowerCase();
  for(const row of rows){
   if(search&&![row.number,row.code,row.client,row.city,row.macs].some(x=>String(x||"").toLowerCase().includes(search)))continue;
-  const status=classify(row);
-  let level="issue";
-  if(status.startsWith("OK ·"))level="ok";
-  else if(row.failed)level="error";
-  else if(!row.evidence)level="waiting";
+  const status=row.removal?"OK · Removida da contagem":classify(row);
+  const level=auditLevel(row,status);
 
   if(!ranking.has(row.tech))ranking.set(row.tech,{tech:row.tech,total:0,ok:0,issue:0,waiting:0,error:0});
   const tech=ranking.get(row.tech);
   tech.total++;tech[level]++;
   if(query.tech&&row.tech!==query.tech)continue;
   counts.total++;counts[level]++;
-  if(!query.level||level===query.level)items.push({...row,status,level});
+  if(!query.level||level===query.level)items.push({...row,confirmation:row.removal||row.confirmation,status,level});
  }
  return {counts,items,ranking:[...ranking.values()].sort((a,b)=>b.issue-a.issue||b.total-a.total||a.tech.localeCompare(b.tech))};
 }
@@ -98,4 +103,4 @@ async function confirm(req,res,next){
   res.json(result.rows[0]);
  }catch(error){next(error);}
 }
-module.exports={confirm,report,photos,summarize,workbook,sql};
+module.exports={confirm,report,photos,summarize,workbook,sql,selectedSql};

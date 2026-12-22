@@ -67,20 +67,51 @@ async function apply(c,input,user){
  }
  return {event,docs};
 }
-async function adjust(input,user){
+function selections(body){
+ if(!Array.isArray(body?.items)||!body.items.length||body.items.length>30)deny("Selecione de 1 a 30 ordens.",400);
+ const inputs=body.items.map(item=>{
+  const input=validate({number:item?.number,removed:true,reason:body.reason,version:item?.version});
+  if(typeof item.source_id!=="string"||typeof item.closed_at!=="string"||!Number.isFinite(Date.parse(item.closed_at)))deny("Fechamento inválido.",400);
+  return {...input,source_id:item.source_id,closed_at:item.closed_at};
+ });
+ if(new Set(inputs.map(x=>x.number)).size!==inputs.length)deny("Seleção duplicada.",400);
+ return inputs;
+}
+async function checkReview(c,inputs){
+ const {selectedSql,summarize}=require("./orderAudit/report");
+ const dates=inputs.map(x=>new Date(x.closed_at).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"})).sort();
+ const {rows}=await c.query(selectedSql,[dates[0],dates.at(-1),inputs.map(x=>x.number)]);
+ const pending=summarize(rows,{level:"issue"}).items;
+ for(const x of inputs){
+  if(!pending.some(r=>r.number===x.number&&r.version===x.version&&r.source_id===x.source_id&&
+   +new Date(r.closed_at)===Date.parse(x.closed_at)))deny("A O.S. "+x.number+" mudou ou não está mais em Revisar. Atualize a lista.");
+ }
+}
+async function adjust(input,user,batch=false){
+ const inputs=batch?selections(input):[input];
  return serialize(require("./db"),async c=>{
   await c.query("begin isolation level repeatable read");
-  let result;
-  try{result=await apply(c,input,user);await c.query("commit");}
-  catch(error){await c.query("rollback");throw error;}
+  const events=[],docs=new Map();
   try{
-   for(const record of result.docs.values())require("./documents").notifyCommitted(record);
+   if(batch)await checkReview(c,inputs);
+   for(const entry of inputs){
+    const result=await apply(c,entry,user);
+    events.push(result.event);
+    for(const [key,value] of result.docs)docs.set(key,value);
+   }
+   await c.query("commit");
+  }
+  catch(error){await c.query("rollback");throw error;}
+  const response=batch?{events}:events[0];
+  try{
+   require("./rankingService").clearOperationalProductionCache();
+   for(const record of docs.values())require("./documents").notifyCommitted(record);
    await require("./operationalImports").refreshDashboardSnapshot();
   }catch(error){
    console.error("[delivery-removal] snapshot",error.code||error.name);
-   return {...result.event,refreshPending:true};
+   return {...response,refreshPending:true};
   }
-  return result.event;
+  return response;
  });
 }
 function listing(query){
@@ -127,4 +158,11 @@ function router(auth,manage,csrf){
  });
  return routes;
 }
-module.exports={serialize,adjust,apply,router,validate,checkDelta,totals,searchSql,listing};
+async function removeReviewed(req,res,next){
+ try{res.json(await adjust(req.body,req.user,true));}
+ catch(err){
+  if(err.publicStatus)return res.status(err.publicStatus).json({error:err.message});
+  next(err);
+ }
+}
+module.exports={serialize,adjust,apply,router,validate,checkDelta,totals,searchSql,listing,removeReviewed,selections,checkReview};
