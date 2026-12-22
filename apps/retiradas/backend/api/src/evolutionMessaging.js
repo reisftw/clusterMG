@@ -1015,7 +1015,7 @@ async function pauseQueueForDisconnectedEvolution({
 	const log = await appendDisconnectLog({
 		state,
 		reason: finalReason,
-		number: connection.number || extractConnectedNumber(payload) || "",
+		number: connection.number || extractConnectedNumber(currentConfig.evolutionInstance, payload),
 		instance: currentConfig.evolutionInstance || "",
 		pausedQueue: true,
 		source,
@@ -1025,40 +1025,25 @@ async function pauseQueueForDisconnectedEvolution({
 	return log;
 }
 
-function extractConnectedNumber(...payloads) {
-	const candidates = [];
-	const walk = (value) => {
-		if (!value || typeof value !== "object") return;
-		if (Array.isArray(value)) {
-			value.forEach(walk);
-			return;
-		}
-		Object.entries(value).forEach(([key, inner]) => {
-			const lowerKey = key.toLowerCase();
-			if (
-				typeof inner === "string" &&
-				[
-					"number",
-					"phone",
-					"owner",
-					"ownerjid",
-					"remotejid",
-					"jid",
-					"profileid",
-				].some((part) => lowerKey.includes(part))
-			) {
-				candidates.push(inner);
-			}
-			if (inner && typeof inner === "object") walk(inner);
-		});
-	};
-	payloads.forEach(walk);
-	const raw = candidates.find((value) =>
-		/@s\.whatsapp\.net|^\d{10,15}/.test(String(value)),
-	);
-	if (!raw) return "";
-	const digits = normalizeDigits(String(raw).split("@")[0]);
-	return digits ? `+${digits}` : String(raw);
+function instanceNumber(instance) {
+	const raw = instance?.ownerJid || instance?.owner || instance?.number;
+	if (typeof raw !== "string") return "";
+	const match = /^\+?(\d{10,15})(?::\d+)?(?:@s\.whatsapp\.net)?$/.exec(raw.trim());
+	return match ? `+${match[1]}` : "";
+}
+
+function extractConnectedNumber(instanceName, payload) {
+	const data = payload?.data ?? payload;
+	const list = data?.instances ?? data;
+	const entries = Array.isArray(list) ? list : [list];
+	const matches = entries
+		.map((row) => typeof row?.instance === "object" ? row.instance : row)
+		.filter((row) => (row?.instanceName || row?.name) === instanceName);
+	if (matches.length !== 1) return "";
+	const target = matches[0];
+	const state = target.connectionStatus || target.state || target.status;
+	if (state && state !== "open") return "";
+	return instanceNumber(target);
 }
 
 async function getConnectionInfo(config = null) {
@@ -1107,7 +1092,7 @@ async function getConnectionInfo(config = null) {
 		configured: true,
 		connected: state === "open",
 		state,
-		number: extractConnectedNumber(connection, instances),
+		number: state === "open" ? extractConnectedNumber(instanceName, instances) : "",
 		connection,
 	};
 }
