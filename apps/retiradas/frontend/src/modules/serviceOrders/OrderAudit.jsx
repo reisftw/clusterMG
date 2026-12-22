@@ -1,5 +1,7 @@
 import {useState,useEffect,useRef} from "react";
-import {ChevronLeft,ChevronRight,Download,RefreshCw,X,Camera,ClipboardCheck} from "lucide-react";
+import {ChevronLeft,ChevronRight,Download,RefreshCw,X,Camera,ClipboardCheck,MinusCircle} from "lucide-react";
+import {useAuthContext} from "../../context/AuthContext";
+import {hasAnyPermission} from "../../constants/roles";
 import {requestVpsApi} from "../../services/vpsApiClient";
 import "./orderAudit.css";
 
@@ -9,6 +11,31 @@ const fmt=n=>n.toLocaleString("pt-BR");
 const percent=(n,d)=>d?(100*n/d).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"–";
 const date=t=>t?new Date(t).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"–";
 
+function RemoveReview({rows,close,done}){
+ const ref=useRef(null);
+ const [reason,setReason]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ useEffect(()=>{ref.current.showModal();},[]);
+ async function submit(event){
+  event.preventDefault();
+  if(busy)return;
+  setBusy(true);
+  try{
+   const items=rows.map(({number,version,source_id,closed_at})=>({number,version,source_id,closed_at}));
+   done(await requestVpsApi(endpoint+"/remove",{method:"POST",body:JSON.stringify({items,reason})}));
+  }catch(e){setError(e.message);setBusy(false);}
+ }
+ return <dialog ref={ref} className="oa-detail oa-remove" aria-label="Remover da contagem" onCancel={e=>busy?e.preventDefault():close()}>
+  <form onSubmit={submit}>
+   <h2>Remover da contagem · {rows.length} O.S.</h2>
+   <p>As entregas serão descontadas dos respectivos dias e horários. A auditoria ficará como OK · Removida da contagem.</p>
+   <ul>{rows.map(r=><li key={r.number}><b>({r.code}) {r.client}</b><small>{r.number} · {r.closing} · {r.city}</small></li>)}</ul>
+   <label>Motivo da remoção<textarea value={reason} onChange={e=>setReason(e.target.value)} required minLength={5} maxLength={500} disabled={busy}/></label>
+   {error&&<p role="alert">{error}</p>}
+   <footer><button type="button" onClick={close} disabled={busy}>Cancelar</button>
+   <button className="oa-danger" disabled={busy||reason.trim().length<5}>{busy?"Removendo…":"Confirmar remoção"}</button></footer>
+  </form>
+ </dialog>;
+}
 function Detail({row,close,confirmed}){
  const [reason,setReason]=useState(""),[busy,setBusy]=useState(false),[failure,setFailure]=useState("");
  async function confirmOrder(event){
@@ -40,7 +67,7 @@ function Detail({row,close,confirmed}){
   <strong>O.S. {row.number}</strong><h2>{row.client}</h2>
   <p>{row.tech} · {row.closing} · {row.city}</p>
   <b>{row.status}</b>
-  {row.confirmation?<p>Confirmada por {row.confirmation.actor} · {date(row.confirmation.at)}<br/>{row.confirmation.reason}</p>:
+  {row.confirmation?<p>{row.removal?"Removida":"Confirmada"} por {row.confirmation.actor} · {date(row.confirmation.at)}<br/>{row.confirmation.reason}</p>:
    row.level!=="ok"&&<details><summary>Confirmar manualmente</summary><form onSubmit={confirmOrder}>
     <label>Motivo da confirmação<textarea rows={3} required minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} style={{display:"block",width:"100%",padding:10,border:"1px solid #c1d2e5",borderRadius:6,marginBlock:10}}/></label>
     {failure&&<p role="alert">{failure}</p>}
@@ -62,8 +89,11 @@ export default function OrderAudit(){
  const [filters,setFilters]=useState({from:today.slice(0,8)+"01",to:today,q:"",level:"",tech:"",page:1});
  const [revision,setRevision]=useState(0),[response,setResponse]=useState(null),[detail,setDetail]=useState(null);
  const params=new URLSearchParams(filters).toString();
- const change=fields=>setFilters(old=>({...old,page:1,...fields}));
- function refresh(){setRevision(v=>v+1);}
+ const {currentUser}=useAuthContext();
+ const canRemove=hasAnyPermission(currentUser,["manage_metas","destaque.metas.manage"]);
+ const [picked,setPicked]=useState([]),[removing,setRemoving]=useState(null),[notice,setNotice]=useState("");
+ function change(fields){setPicked([]);setNotice("");setFilters(old=>({...old,page:1,...fields}));}
+ function refresh(){setPicked([]);setRevision(v=>v+1);}
  useEffect(()=>{const id=setInterval(refresh,1800000);return ()=>clearInterval(id);},[]);
  useEffect(()=>{
   let active=true;
@@ -74,6 +104,8 @@ export default function OrderAudit(){
  },[params,revision]);
  const result=response?.params===params&&response.revision===revision?response:null;
  const data=result?.data,c=data?.counts;
+ const eligible=canRemove?data?.items.filter(r=>r.level==="issue")||[]:[];
+ const selected=eligible.filter(r=>picked.includes(r.number));
  const pct=c?.total?100*c.ok/c.total:null;
  const tier=value=>value>95?"Retiradas OK":value>=85?"Em acompanhamento":value>=70?"Atenção":"Crítico";
  const ceiling=c?.total?100*(c.ok+c.waiting+c.error)/c.total:0;
@@ -102,8 +134,14 @@ export default function OrderAudit(){
       <b>{t.tech}</b><span>{t.issue} / {t.issue+t.ok} · {percent(t.issue,t.issue+t.ok)}</span>
       <progress max={t.issue+t.ok||1} value={t.issue}/></button>)}</aside>
     <article><h2>{labels[filters.level||"total"]} · {fmt(data.total)}</h2>
-     <div className="oa-table"><table><thead><tr>{["Ordem / fechamento","Cliente / técnico","Fotos","Movimentos","Resultado"].map(x=><th key={x}>{x}</th>)}</tr></thead>
+     {notice&&<p role="status">{notice}</p>}
+     {!!eligible.length&&<div className="oa-bulk">
+      <label><input type="checkbox" checked={selected.length===eligible.length} onChange={e=>setPicked(e.target.checked?eligible.map(r=>r.number):[])}/>Revisar nesta página ({selected.length}/{eligible.length})</label>
+      <button className="oa-danger" disabled={!selected.length} onClick={()=>setRemoving(selected)}><MinusCircle size={16}/>Remover da contagem ({selected.length})</button>
+     </div>}
+     <div className="oa-table"><table><thead><tr>{!!eligible.length&&<th>Selecionar</th>}{["Ordem / fechamento","Cliente / técnico","Fotos","Movimentos","Resultado"].map(x=><th key={x}>{x}</th>)}</tr></thead>
      <tbody>{data.items.map(r=><tr key={r.number}>
+      {!!eligible.length&&<td>{r.level==="issue"&&<input type="checkbox" aria-label={"Selecionar O.S. "+r.number} checked={picked.includes(r.number)} onChange={e=>setPicked(e.target.checked?[...picked,r.number]:picked.filter(n=>n!==r.number))}/>}</td>}
       <td><button onClick={()=>setDetail(r)}>{r.number}</button><small>{r.closing}</small></td>
       <td><b>({r.code}) {r.client}</b><small>{r.tech} · {r.city}</small></td>
       <td>{r.evidence?.photos??"–"}</td><td>{r.moves.length}</td>
@@ -114,6 +152,10 @@ export default function OrderAudit(){
       <button aria-label="Próxima" disabled={filters.page*30>=data.total} onClick={()=>change({page:filters.page+1})}><ChevronRight size={17}/></button></footer>}
     </article>
    </div></>}
+   {removing&&<RemoveReview rows={removing} close={()=>setRemoving(null)} done={({events,refreshPending})=>{
+    setRemoving(null);change({});refresh();
+    setNotice(events.length+" O.S. removida(s) da contagem. Histórico salvo em Remoção."+(refreshPending?" Atualização do painel pendente.":""));
+   }}/>}
    {detail&&<Detail row={detail} confirmed={row=>{setDetail(row);change({});refresh();}} close={()=>setDetail(null)}/>}
  </main>;
 }

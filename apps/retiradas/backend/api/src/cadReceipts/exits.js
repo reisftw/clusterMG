@@ -78,6 +78,8 @@ async function scan(db,request){
   let items;
   try{
    items=await lookup(row,request);
+   if(!items.length&&row.number.startsWith("loja:")&&
+    await require("./storeContract").checkContract(db,row,request))continue;
    if(items.length&&row.number.startsWith("loja:")){
     const result=await db.query(`select count(distinct number)::int n from cad_orders
      where info->>'service'=$1 and (closed at time zone 'America/Sao_Paulo')::date=$2`,[row.service,row.day]);
