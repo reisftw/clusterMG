@@ -1,8 +1,32 @@
 const {mac}=require("./parse");
+const {sameModel}=require("./comparison");
+const normalize=value=>String(value||"").trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+const sku=value=>value.match(/\bS\d+(?:\.\d+){3,}\b/)?.[0];
+
+// A device can pass through several CADs. Attribute only its first evidenced receipt.
+function firstReceipt(order,entries){
+ if(!mac(order.serial)||/^(.)\1+$/.test(order.serial))return null;
+ const candidates=entries.map(entry=>({
+  entry,days:(Date.parse(entry.day)-Date.parse(order.day))/86400000
+ })).filter(x=>x.days>=-14&&x.days<=90);
+ if(!candidates.length)return null;
+ const [{entry,days},next]=candidates;
+ if(next&&(next.days===days||days<0))return null;
+ const product=normalize(order.product),model=normalize(entry.product);
+ const city=normalize(order.city);
+ const local=city.length>2&&city===normalize(entry.city);
+ const match=(sku(product)&&sku(product)===sku(model))||sameModel(product,model);
+ if(!local&&(days<0||!match))return null;
+ return {item:order.key,receipt:entry.key,reason:days<0?"Recebido antes da baixa":null};
+}
 // Pair only isolated withdrawal/receipt runs. Dates have day precision in Sao Paulo.
 function pair(events){
  // A repeat receipt for the sole order cannot invalidate its existing evidence.
  const orders=events.filter(e=>e.kind===0);
+ if(orders.length===1&&!orders[0].previous&&events.length>2){
+  const decision=firstReceipt(orders[0],events.filter(e=>e.kind===1));
+  if(decision)return [decision];
+ }
  if(orders.length===1&&orders[0].previous){
   const prior=events.find(e=>e.kind===1&&e.key===orders[0].previous);
   if(prior)return [{item:orders[0].key,receipt:prior.key,reason:prior.day<orders[0].day?"Recebido antes da baixa":null}];
@@ -162,8 +186,10 @@ async function reconcile(db,batch){
  await db.query("insert into affected select serial from superseded; update cad_orders set receipt=null,info=info-'comparison' where item in(select item from superseded)");
 
  const {rows}=await db.query(`select * from (
- select serial,item as key,(closed at time zone 'America/Sao_Paulo')::date as day,0 as kind,receipt::text as previous from cad_orders where serial in(select serial from affected)
- union all select serial,id::text,received,1,null::text from cad_receipts where serial in(select serial from affected)
+ select serial,item as key,(closed at time zone 'America/Sao_Paulo')::date::text as day,0 as kind,receipt::text as previous,
+ info->>'city' city,info->>'product' product from cad_orders where serial in(select serial from affected)
+ union all select serial,id::text,received::text,1,null::text,source#>>'{metadata,CIDADE ORIGEM}',source#>>'{metadata,DESCRICAO}'
+ from cad_receipts where serial in(select serial from affected)
  ) e order by serial,day,kind,key`);
  const byMac=new Map();
  for(const row of rows){

@@ -22,6 +22,30 @@ test("Recebimento anterior isolado é sinalizado",()=>assert.equal(pair([r,o])[0
 test("Mais de uma entrada possível",()=>assert.equal(pair([o,r,r])[0].receipt,null));
 test("Mais de uma ordem possível",()=>assert.ok(pair([o,o,r]).every(x=>!x.receipt)));
 test("Entrada sem ordem",()=>assert.deepEqual(pair([r]),[]));
+const sale={...o,serial,day:"2026-04-15",city:"Patrocínio",product:"ONT EG8041X6-10 (S1.09.084.01)"};
+const first={...r,serial,day:"2026-04-16",city:"PATROCINIO",product:sale.product};
+const last={...first,key:"5",day:"2026-06-01"};
+test("Um aparelho passando por dois CADs conta só na primeira entrada",()=>{
+ assert.deepEqual(pair([sale,first,last]),[{item:"1",receipt:"2",reason:null}]);
+ assert.equal(pair([{...sale,previous:"5"},first,last])[0].receipt,"5");
+ assert.equal(pair([sale,{...first,city:"Betim"},last])[0].receipt,"2");
+ assert.equal(pair([{...sale,product:null},first,last])[0].receipt,"2");
+});
+test("Não decide entre CADs empatados nem ignora divergências",()=>{
+ assert.equal(pair([sale,{...first,product:"ROTEADOR (S1.09.084.02)"},last])[0].receipt,"2");
+ for(const conflicting of [{city:"Betim",product:""},{city:"Betim",product:"ROTEADOR"},{day:last.day}]){
+  assert.equal(pair([sale,{...first,...conflicting},last])[0].receipt,null);
+ }
+ assert.equal(pair([sale,{...sale,key:"7"},first,last]).filter(d=>d.receipt).length,0);
+ assert.equal(pair([{...sale,day:"2026-01-01"},first,last])[0].receipt,null);
+});
+test("Recebimento anterior exige cidade e ausência de outro candidato próximo",()=>{
+ const early={...first,day:"2026-04-14"};
+ const far={...last,day:"2026-12-01"};
+ assert.equal(pair([early,sale,far])[0].reason,"Recebido antes da baixa");
+ assert.equal(pair([{...early,city:"Betim"},sale,far])[0].receipt,null);
+ assert.equal(pair([early,sale,last])[0].receipt,null);
+});
 test("Vários itens sem duplicar",()=>assert.equal(expand({ids:[serial,serial,"0123456789AB"]}).length,2));
 test("MAC documentado e não protocolo",()=>{
  const result=extract({descricao_fechamento:"protocolo 123456789012 MAC: "+serial});

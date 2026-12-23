@@ -1,4 +1,3 @@
-const {sameModel}=require("./comparison");
 const {mac}=require("./parse");
 const {contractMacs}=require("./discover");
 
@@ -6,9 +5,9 @@ const {contractMacs}=require("./discover");
 async function saveContract(db,row,device){
  const serial=mac(device.serial);
  if(!serial||!row.number.startsWith("loja:")||!row.code||!row.service)return false;
- const {rows}=await db.query(`select id::text,source#>>'{metadata,DESCRICAO}' model
+ const {rows}=await db.query(`select id::text
   from cad_receipts where serial=$1`,[serial]);
- if(rows.length!==1||!sameModel(device.product,rows[0].model))return false;
+ if(rows.length!==1)return false;
  const item={field:"contrato_cad",serial,product:device.product,service:row.service,
   code:row.code,day:row.day,receipt:rows[0].id};
  const result=await db.query(`insert into cad_mac_checks(os,source_id,items,status,checked)
