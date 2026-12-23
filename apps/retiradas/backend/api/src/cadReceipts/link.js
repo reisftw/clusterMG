@@ -98,7 +98,7 @@ const source=`with models as materialized (
  and upper(trim(m.produto_nome))=upper(trim(d.product))
  union all
  select os_numero as number,serie as raw from movements where os_numero<>'' and serie<>''
- union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field' not in ('contrato','contrato_cad') and c.os not like 'aberta:%'
+ union all select c.os,i->>'serial' from cad_mac_checks c cross join lateral jsonb_array_elements(c.items) i where i->>'field' not in ('contrato','contrato_cad') and c.os not like 'aberta:%' and c.os not like 'contrato:loja:%'
  union all select d.number,i->>'serial' from closed d join cad_mac_checks c on c.os=d.number
  cross join lateral jsonb_array_elements(c.items) i
  join cad_receipts r on r.id::text=i->>'receipt' and r.serial=i->>'serial'

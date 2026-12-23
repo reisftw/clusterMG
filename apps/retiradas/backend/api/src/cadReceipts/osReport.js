@@ -91,6 +91,7 @@ const eligible= `with source as (
 ), occupied as materialized (
  select serial from cad_orders where serial is not null
  union select upper(i->>'serial') from cad_mac_checks cross join lateral jsonb_array_elements(items) i
+ where os not like 'contrato:loja:%'
  union select upper(regexp_replace(v,'[^a-fA-F0-9]','','g')) from ordens_servico o
  cross join lateral jsonb_array_elements_text(jsonb_build_array(o.mac_addr)||coalesce(o.macs_equipamento,'[]'::jsonb)) v
 )
