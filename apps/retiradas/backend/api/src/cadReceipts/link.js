@@ -2,7 +2,6 @@ const {mac}=require("./parse");
 const {sameModel}=require("./comparison");
 const normalize=value=>String(value||"").trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
 const sku=value=>value.match(/\bS\d+(?:\.\d+){3,}\b/)?.[0];
-const family=value=>value.match(/\b(ONT|ONU|ROTEADOR|CAMERA)\b/)?.[0];
 
 // A device can pass through several CADs. Attribute only its first evidenced receipt.
 function firstReceipt(order,entries){
@@ -14,12 +13,10 @@ function firstReceipt(order,entries){
  const [{entry,days},next]=candidates;
  if(next&&(next.days===days||days<0))return null;
  const product=normalize(order.product),model=normalize(entry.product);
- if(sku(product)&&sku(model)&&sku(product)!==sku(model))return null;
- if(family(product)&&family(model)&&family(product)!==family(model))return null;
  const city=normalize(order.city);
  const local=city.length>2&&city===normalize(entry.city);
  const match=(sku(product)&&sku(product)===sku(model))||sameModel(product,model);
- if(days<0?!(local&&match):!(local||match))return null;
+ if(!local&&(days<0||!match))return null;
  return {item:order.key,receipt:entry.key,reason:days<0?"Recebido antes da baixa":null};
 }
 // Pair only isolated withdrawal/receipt runs. Dates have day precision in Sao Paulo.

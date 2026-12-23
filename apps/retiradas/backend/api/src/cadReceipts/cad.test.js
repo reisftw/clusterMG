@@ -32,13 +32,14 @@ test("Um aparelho passando por dois CADs conta só na primeira entrada",()=>{
  assert.equal(pair([{...sale,product:null},first,last])[0].receipt,"2");
 });
 test("Não decide entre CADs empatados nem ignora divergências",()=>{
- for(const conflicting of [{city:"Betim",product:""},{product:"ROTEADOR"},{product:"ONT (S1.09.084.02)"},{day:last.day}]){
+ assert.equal(pair([sale,{...first,product:"ROTEADOR (S1.09.084.02)"},last])[0].receipt,"2");
+ for(const conflicting of [{city:"Betim",product:""},{city:"Betim",product:"ROTEADOR"},{day:last.day}]){
   assert.equal(pair([sale,{...first,...conflicting},last])[0].receipt,null);
  }
  assert.equal(pair([sale,{...sale,key:"7"},first,last]).filter(d=>d.receipt).length,0);
  assert.equal(pair([{...sale,day:"2026-01-01"},first,last])[0].receipt,null);
 });
-test("Recebimento anterior exige cidade, modelo e ausência de outro candidato próximo",()=>{
+test("Recebimento anterior exige cidade e ausência de outro candidato próximo",()=>{
  const early={...first,day:"2026-04-14"};
  const far={...last,day:"2026-12-01"};
  assert.equal(pair([early,sale,far])[0].reason,"Recebido antes da baixa");

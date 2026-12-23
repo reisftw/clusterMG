@@ -2,17 +2,18 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {lookup,scan}=require("./exits");
 const row={number:"001",oid:"1",client:"90",service:"42",code:"900",day:"2026-12-18"};
-test("Loja: contrato sem recebimento único e modelo compatível não comprova entrega",async()=>{
+test("Loja: MAC exato exige recebimento único, sem depender da descrição do CAD",async()=>{
  const {checkContract}=require("./storeContract");
  const shop={...row,number:"loja:1"};
  const device={controle_patrimonial:true,id_vinculo:42,produto:"ONT HG6145F3",mac_address:"001122334455"};
  const req=async()=>({produtos:{data:[device],total:1}});
  const receipt={id:"19",model:"INTELBRAS HG6145F3"};
- for(const rows of [[],[receipt,receipt],[{...receipt,model:"ROTEADOR EC220"}]]){
+ for(const rows of [[],[receipt,receipt]]){
   assert.equal(await checkContract({query:async()=>({rows})},shop,req),false);
  }
  const db={query:async(sql,args)=>{
-  if(args.length===1)return {rows:[receipt]};
+  if(args.length===1)return {rows:[{...receipt,model:"ROTEADOR EC220"}]};
+  assert.equal(JSON.parse(args[2])[0].product,device.produto);
   assert.equal(JSON.parse(args[2])[0].field,"contrato_cad");
   assert.equal(args[3],"19");
   return {rowCount:1};

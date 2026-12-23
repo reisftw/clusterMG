@@ -83,15 +83,15 @@ function readRow({cells,cad,col,header,today,line,epoch},result,seen){
    const get=j=>String(cells[j]?.v??"").trim().slice(0,1500);
    const raw=get(col),serial=mac(raw),day=date(cells[0]?.v,epoch);
    const source={cad,line,raw,rawDate:get(0)};
+   const metadata={};
+   for(const [n,label] of header.entries())if(n&&label&&n!==col&&n<18)metadata[label]=get(n);
    if(!serial||!day||day>today||day<"2000-01-01"||cells[0]?.f||cells[col]?.f){
     let error="Data inválida";
     if(!serial)error="MAC inválido";
     else if(cells[col]?.f||cells[0]?.f)error="Fórmula na identificação";
-    issues.push({...source,error});
+    issues.push({...source,error,metadata,day});
     return;
    }
-   const metadata={};
-   for(const [n,label] of header.entries())if(n&&label&&n!==col&&n<18)metadata[label]=get(n);
    const item={...source,serial,day,metadata};
    const key=[cad,serial,day].join("|");
    const signature=JSON.stringify(metadata);
@@ -104,7 +104,7 @@ function readRow({cells,cad,col,header,today,line,epoch},result,seen){
    }
   }
 
-module.exports={parse,mac,date,guard};
+module.exports={parse,mac,date,guard,sheets};
 if(require.main===module){
  process.on("message",file=>{
   try{process.send(parse(require("node:fs").readFileSync(file)));}

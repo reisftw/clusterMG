@@ -64,7 +64,8 @@ const source=`with regions as (
 ), listing as (
  select o.item, o.info->>'channel' channel,o.complete,o.linked, (o.serial is not null or nullif(trim(o.info->>'product'),'') is not null) as eligible,
  coalesce(g.regional,'Sem regional') regional, o.info->>'name' client, r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)) i where i->>'field'='contrato') contract_mac,r.received::text received,
- coalesce(r.source#>>'{metadata,DESCRICAO}',o.info->>'product') model,r.source#>>'{metadata,STATUS}' condition,
+ coalesce(case when c.items#>>'{0,serial}'=o.serial then nullif(trim(c.items#>>'{0,product}'),'') end,
+ nullif(trim(o.info->>'product'),''),r.source#>>'{metadata,DESCRICAO}') model,r.source#>>'{metadata,STATUS}' condition,
  o.info->>'city' city,
  o.number,o.info->>'tech' technician,(o.closed at time zone 'America/Sao_Paulo')::date::text closed,
  case when o.reason is null then r.received-(o.closed at time zone 'America/Sao_Paulo')::date end days,
@@ -78,10 +79,15 @@ const source=`with regions as (
  left join cad_mac_checks a on a.os='aberta:'||o.number and a.source_id=(o.info->>'oid')||':'||(o.info->>'service')
 )`;
 const issues=`with listing as (select id,batch,source->>'cad' cad,source->>'line' line,source->>'raw' mac,
- source->>'rawDate' received,source->>'error' reason from cad_issues)`;
+ source->>'rawDate' received,source->>'error' reason,source#>>'{metadata,OBSERVACAO}' note
+ from cad_issues)`;
+const complementary="reason in ('Duplicado com informações divergentes','Alteração de dados complementares')";
 const allowed=["regional","mac","cad","city","model","condition","logistics","state","number","batch","from","to","technician"];
 function filters(query){
  const args=[],conditions=[];
+ if(query.issues&&!query.batch)conditions.push("batch=(select max(id) from cad_imports where status in ('Concluído','Com inconsistências'))");
+ if(query.issues&&query.invalid==="1")conditions.push("reason='MAC inválido'");
+ if(query.issues)conditions.push(query.notes==="1"?complementary:"not ("+complementary+")");
  for(const key of allowed){
   if(!query[key]||query.issues&&!["mac","cad","batch"].includes(key))continue;
   args.push(String(query[key]).trim().slice(0,150));
@@ -108,6 +114,19 @@ async function list(req,res,next){
  try{
   const {args,sql}=filters(req.query);
   res.set("Cache-Control","private, no-store");
+  if(req.query.issues){
+   const {describe,workbook}=require("./issueReport");
+   if(req.query.download==="xlsx"){
+    const rows=(await db.query(sql,args)).rows.map(describe);
+    return res.attachment("REVO-inconsistencias-CAD.xlsx").send(workbook(rows));
+   }
+   if(!req.query.download){
+    const start=Math.max(0,Number.parseInt(req.query.page,10)-1||0)*30;
+    const pageSql=sql.replace("select * from listing","select *,count(*) over()::int as total,count(*) filter(where reason='MAC inválido') over()::int as invalid_count from listing");
+    const {rows}=await db.query(pageSql+" limit 30 offset $"+(args.length+1),[...args,start]);
+    return res.json({items:rows.map(describe),total:rows[0]?.total||0,invalid:rows[0]?.invalid_count||0});
+   }
+  }
   if(req.query.download){
    const client=await db.connect();
    try{

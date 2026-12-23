@@ -77,9 +77,11 @@ export default function CadReceipts(){
  const [tick,setTick]=useState(0);
  const refresh=()=>setTick(t=>t+1);
  const running=runs[0]&&!runs[0].finished;
- const issues=panel==="Inconsistências", operation=panel==="Operação", orders=["orders","stores"].includes(detail.key);
+ const notes=panel==="Dados complementares";
+ const issues=panel==="Inconsistências"||notes, operation=panel==="Operação", orders=["orders","stores"].includes(detail.key);
  const common=new URLSearchParams(filters).toString();
- const query=new URLSearchParams(issues?{issues:1,page}:{...filters,page,scope:orders?detail.key:"items",cad:detail.cad,logistics:tabs.find(([k])=>k===detail.key)?.[2]||""}).toString();
+ const [invalid,setInvalid]=useState(false);
+ const query=new URLSearchParams(issues?{issues:1,page,notes:notes?"1":"0",invalid:invalid&&!notes?"1":"0"}:{...filters,page,scope:orders?detail.key:"items",cad:detail.cad,logistics:tabs.find(([k])=>k===detail.key)?.[2]||""}).toString();
  useEffect(()=>{
   let active=true;
   if(manage)requestVpsApi(base+"/history").then(r=>{if(active)setRuns(r);}).catch(e=>{if(active)setError(e.message);});
@@ -133,7 +135,7 @@ export default function CadReceipts(){
  {manage&&<label className={btn+" wr-upload"} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void send(e.dataTransfer.files[0]);}}>
  <UploadCloud size={17}/>{busy?"Enviando "+progress+"%":running?runs[0].status:"Importar planilha"}
  <input className="sr-only" type="file" accept=".xlsx" disabled={busy||running} onChange={e=>{void send(e.target.files[0]);e.target.value="";}}/></label>}</div></header>
- {manage&&<nav>{["Operação","Importações","Inconsistências"].map(name=><button key={name} aria-pressed={panel===name} onClick={()=>{setPanel(name);setPage(1);setError("");}}>{name}</button>)}</nav>}
+ {manage&&<nav>{["Operação","Importações","Inconsistências","Dados complementares"].map(name=><button key={name} aria-pressed={panel===name} onClick={()=>{setPanel(name);setPage(1);setError("");}}>{name}</button>)}</nav>}
  {error&&<p role="alert">{error}</p>}
  {manage&&runs[0]?.accumulated!=null&&!issues&&<div className="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border bg-white p-4 text-sm text-slate-800">
   <span>Equipamentos conciliados desde 01/01/2026 · O.S. e loja <strong className="ml-2 text-xl text-emerald-700">{fmt(runs[0].accumulated)}</strong></span>
@@ -152,7 +154,11 @@ export default function CadReceipts(){
  </>}
  {panel==="Importações"?<History runs={runs} select={batch=>{change({batch});setPanel("Operação");}}/>:<section id="wr-list">
  <header><h2>{issues?panel:orders?detail.key==="stores"?"Entregas em loja":"Ordens fechadas":"Detalhamento dos equipamentos"}{operation&&detail.cad?" · "+detail.cad:""}</h2>
- {manage&&<a className={btn} href={"/api"+base+"?"+query+"&download=1"}><Download size={16}/>CSV</a>}</header>
+ {manage&&<a className={btn} href={"/api"+base+"?"+query+"&download="+(issues?"xlsx":"1")}><Download size={16}/>{issues?"Exportar XLSX por CAD":"CSV"}</a>}</header>
+ {notes&&<p className="px-4 text-sm">Última carga concluída · Diferenças de plano e descrição não impedem a conciliação. O modelo do HubSoft tem prioridade.</p>}
+ {issues&&!notes&&<><p className="px-4 text-sm">Última carga concluída · Contagem por linha da planilha.</p>
+ <nav><button aria-pressed={!invalid} onClick={()=>{setInvalid(false);setPage(1);}}>Todas as inconsistências</button>
+ <button aria-pressed={invalid} onClick={()=>{setInvalid(true);setPage(1);}}>MAC inválido ({result?fmt(result.invalid):"..."})</button></nav></>}
  {operation&&summary&&<nav>{tabs.map(([k,v])=><button key={k} aria-pressed={detail.key===k&&!detail.cad} onClick={()=>choose(k)}>{v} ({fmt(summary[k])})</button>)}</nav>}
  <div className="wr-scroll"><table><thead><tr>{headings.map(k=><th key={k}>{columns[k]}</th>)}</tr></thead>
  <tbody>{result?.items.map(r=><tr key={r.item||r.id}>{headings.map(k=><td key={k} data-label={columns[k]}>{orders&&k==="number"?<button onClick={()=>change({...filters,number:r.number,mac:""})}>{r.number.replace(/^loja:/,"")}</button>:cell(r,k)}</td>)}</tr>)}</tbody></table></div>
