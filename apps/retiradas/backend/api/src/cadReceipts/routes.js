@@ -63,7 +63,7 @@ const source=`with regions as (
  bool_or(receipt is not null) over(partition by number) as linked from counted_cad_orders
 ), listing as (
  select o.item, o.info->>'channel' channel,o.complete,o.linked, (o.serial is not null or nullif(trim(o.info->>'product'),'') is not null) as eligible,
- coalesce(g.regional,'Sem regional') regional, o.info->>'name' client, r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(i->>'serial',', ') from jsonb_array_elements(coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)) i where i->>'field'='contrato') contract_mac,r.received::text received,
+ coalesce(g.regional,'Sem regional') regional, o.info->>'name' client, r.id,r.batch,r.cad,coalesce(r.serial,o.serial) mac,(select string_agg(distinct coalesce(i->>'candidate',i->>'serial'),', ') from jsonb_array_elements(coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)||coalesce(k.items,'[]'::jsonb)) i where i->>'field'='contrato' and coalesce(i->>'candidate',i->>'serial') is distinct from o.serial) contract_mac,r.received::text received,
  coalesce(case when c.items#>>'{0,serial}'=o.serial then nullif(trim(c.items#>>'{0,product}'),'') end,
  nullif(trim(o.info->>'product'),''),r.source#>>'{metadata,DESCRICAO}') model,r.source#>>'{metadata,STATUS}' condition,
  o.info->>'city' city,
@@ -76,6 +76,8 @@ const source=`with regions as (
  r.source->>'line' as line
  from orders o left join cad_receipts r on o.receipt=r.id and (r.serial=o.serial or (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))
  left join regions g on g.city=lower(trim(o.info->>'city')) left join cad_mac_checks c on c.os=o.number
+ left join cad_mac_checks k on k.os='contrato:'||o.number and o.serial is null
+ and k.source_id=(o.info->>'service')||':'||(o.info->>'code')||':'||(o.closed at time zone 'America/Sao_Paulo')::date::text
  left join cad_mac_checks a on a.os='aberta:'||o.number and a.source_id=(o.info->>'oid')||':'||(o.info->>'service')
 )`;
 const issues=`with listing as (select id,batch,source->>'cad' cad,source->>'line' line,source->>'raw' mac,

@@ -125,11 +125,13 @@ const sql = `with regions as (
  o.info->>'service' as service, o.info->>'code' code,o.info->>'name' as name,o.info->>'city' city,
  o.info->>'tech' tech,o.info->>'channel' channel,o.info->>'product' product,o.serial,o.reason,
  r.cad,r.received::text received,r.source->>'line' line,r.serial stock_mac,
- c.status,coalesce(c.checked,a.checked) checked,coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb) evidence
+ coalesce(c.status,k.status) status,coalesce(c.checked,a.checked,k.checked) checked,coalesce(c.items,'[]'::jsonb)||coalesce(a.items,'[]'::jsonb)||coalesce(k.items,'[]'::jsonb) evidence
  from counted_cad_orders o left join equipment_recovery_snapshots es on es.os_number=o.number
  left join cad_receipts r on r.id=o.receipt and (r.serial=o.serial or
  (o.info#>>'{comparison,accepted}'='true' and o.info#>>'{comparison,options,0,id}'=r.id::text and o.info#>>'{comparison,options,0,stock}'=r.serial))
  left join cad_mac_checks c on c.os=o.number and c.source_id=o.info->>'oid'
+ left join cad_mac_checks k on k.os='contrato:'||o.number and o.serial is null
+ and k.source_id=(o.info->>'service')||':'||(o.info->>'code')||':'||(o.closed at time zone 'America/Sao_Paulo')::date::text
  left join cad_mac_checks a on a.os='aberta:'||o.number and a.source_id=(o.info->>'oid')||':'||(o.info->>'service')
  where (o.number like 'loja:%' or es.os_type=any($3::text[])) and o.closed>=($1::date::timestamp at time zone 'America/Sao_Paulo') and o.closed<least(now(),(($2::date+1)::timestamp at time zone 'America/Sao_Paulo'))
  union all
@@ -145,7 +147,7 @@ select stage,os_type,number,d.review_mac,(event at time zone 'America/Sao_Paulo'
  (checked at time zone 'America/Sao_Paulo')::date::text checked,coalesce(regional,'Sem regional') regional,
  case when stage<>'Aberta' then s.locations end locations,
  (select string_agg(distinct e->>'field',', ') from jsonb_array_elements(evidence) e where e->>'serial'=x.serial) origin,
- (select string_agg(distinct e->>'serial',', ') from jsonb_array_elements(evidence) e where e->>'field'='contrato') candidate
+ (select string_agg(distinct coalesce(e->>'candidate',e->>'serial'),', ') from jsonb_array_elements(evidence) e where e->>'field'='contrato') candidate
  from items x left join disputed d on d.os_numero=x.number and x.stage='Fechada'
  left join regions g on g.city=lower(trim(x.city)) left join stock s on x.serial=s.serial`;
 function dateOk(value) {

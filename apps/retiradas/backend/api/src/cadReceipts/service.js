@@ -39,6 +39,7 @@ async function project(client,id,data){
  await client.query("begin");
  await client.query("create temporary table affected(serial text) on commit drop");
  const stats=data?await save(client,id,data):{};
+ if(data)Object.assign(stats,await require("./storeContract").onImport(client));
  await refreshOrders(client);
  stats.matched=await reconcile(client,id);
  if(id){

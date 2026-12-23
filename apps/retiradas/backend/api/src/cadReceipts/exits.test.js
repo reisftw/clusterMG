@@ -2,6 +2,37 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {lookup,scan}=require("./exits");
 const row={number:"001",oid:"1",client:"90",service:"42",code:"900",day:"2026-12-18"};
+test("Loja: guarda candidatos distintos sem ocupar o MAC ou vincular vários aparelhos por inferência",async()=>{
+ const {checkContract}=require("./storeContract");
+ let writes=0;
+ const shop={...row,number:"loja:1"};
+ const db={query:async(sql,args)=>{
+  writes++;
+  assert.equal(args[1],"42:900:2026-12-18");
+  const items=JSON.parse(args[2]);
+  assert.deepEqual(items.map(i=>i.candidate),["001122334455","AABBCCDDEEFF"]);
+  assert.ok(items.every(i=>!i.serial));
+ }};
+ const data=["001122334455","AABBCCDDEEFF","001122334455"].map(mac_address=>({controle_patrimonial:true,id_vinculo:42,mac_address}));
+ assert.equal(await checkContract(db,shop,async()=>({produtos:{data,total:3}})),false);
+ await assert.rejects(checkContract(db,shop,async()=>({produtos:{data,total:4}})),/incompleto/);
+ assert.equal(writes,1);
+});
+test("Loja: carga antecipa consultas e não duplica confirmação de contrato",async()=>{
+ const {onImport}=require("./storeContract");
+ let linked=false;
+ const db={query:async(sql,args)=>{
+  if(sql.startsWith("update"))return {rowCount:linked?0:4};
+  if(!args)return {rows:[{...row,number:"loja:1",serial:"001122334455"}]};
+  if(args.length===1)return {rows:[{id:"7"}]};
+  assert.equal(args[4],"001122334455");
+  const rowCount=linked?0:1;
+  linked=true;
+  return {rowCount};
+ }};
+ assert.deepEqual(await onImport(db),{storeQueued:4,storeConfirmed:1});
+ assert.deepEqual(await onImport(db),{storeQueued:0,storeConfirmed:0});
+});
 test("Loja: MAC exato exige recebimento único, sem depender da descrição do CAD",async()=>{
  const {checkContract}=require("./storeContract");
  const shop={...row,number:"loja:1"};
@@ -12,6 +43,10 @@ test("Loja: MAC exato exige recebimento único, sem depender da descrição do C
   assert.equal(await checkContract({query:async()=>({rows})},shop,req),false);
  }
  const db={query:async(sql,args)=>{
+  if(sql.includes("'contrato:'")){
+   assert.equal(JSON.parse(args[2])[0].field,"contrato");
+   return {rowCount:1};
+  }
   if(args.length===1)return {rows:[{...receipt,model:"ROTEADOR EC220"}]};
   assert.equal(JSON.parse(args[2])[0].product,device.produto);
   assert.equal(JSON.parse(args[2])[0].field,"contrato_cad");

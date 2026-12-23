@@ -5,10 +5,13 @@ const pending = `with missing as (
  select number, max(info->>'oid') oid,max(info->>'code') code,max(info->>'service') service,
  (max(closed) at time zone 'America/Sao_Paulo')::date::text as day
  from counted_cad_orders where closed>='2026-01-01 00:00-03' and closed<=now()
- group by number having count(serial)=0
+ group by number having count(serial)=0 and count(receipt)=0
 ), queue as (
  select m.*,c.checked from missing m left join cad_mac_checks c on c.os='saida:'||m.number
- where c.os is null or c.retry_at<=now()
+ where (c.os is null or c.retry_at<=now())
+ and not exists(select from cad_mac_checks linked where linked.os=m.number
+  and linked.items#>>'{0,field}'='contrato_cad' and linked.source_id=m.service
+  and linked.items#>>'{0,code}'=m.code and linked.items#>>'{0,day}'=m.day)
  order by c.checked nulls first,m.day desc,m.number limit 5
 )
 select q.*,coalesce(s.raw_snapshot#>>'{rawExcerpt,id_cliente}',l.client) client
