@@ -23,6 +23,19 @@ function loadRepository(dbQuery) {
 }
 
 describe("agendamentosRepository", () => {
+	it("dispensa o histórico de envios apenas no painel mantendo região e créditos", async () => {
+		const query = vi.fn(async () => ({ rows: [] }));
+		const repository = loadRepository(query);
+		const options = { startDate: "2026-12-01", endDate: "2026-12-31" };
+		await repository.listAppointments({ ...options, forDashboard: true });
+		await repository.listAppointments(options);
+		const [[compact, params], [full, originalParams]] = query.mock.calls;
+		expect(params).toEqual(originalParams);
+		expect(compact).toContain("regional_resolvida as regional");
+		expect(compact).toContain("reagendamentos_creditos");
+		expect(compact).not.toContain("h.total_envios");
+		expect(full).toContain("h.total_envios");
+	});
 	afterEach(() => {
 		clearModules();
 		vi.restoreAllMocks();

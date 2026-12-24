@@ -93,4 +93,11 @@ describe("service worker cache boundaries", () => {
 		expect(source).toContain("Promise.allSettled(");
 		expect(source).not.toContain("cache.addAll(APP_SHELL)");
 	});
+
+	it("limits eviction and fallback to the REVO cache and respects private responses", () => {
+		expect(source).toContain('key.startsWith("retiradas-pwa-")');
+		expect(source).toContain("cacheName: CACHE_NAME");
+		expect(source).toContain("no-store|private|no-cache");
+		expect(source).toContain('request.headers.has("authorization")');
+	});
 });

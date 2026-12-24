@@ -51,16 +51,17 @@ async function fetchDataJSON({ force = false } = {}) {
 			}))
 		.then((json) => {
 			if (generationAtStart !== cacheGeneration) {
-				pendingRequest = null;
-				return fetchDataJSON({ force: true });
+				return fetchDataJSON();
 			}
 			cache = json;
-			pendingRequest = null;
 			return json;
 		})
 		.catch((err) => {
-			pendingRequest = null;
+			if (generationAtStart !== cacheGeneration) return fetchDataJSON();
 			throw err;
+		})
+		.finally(() => {
+			if (generationAtStart === cacheGeneration) pendingRequest = null;
 		});
 
 	return pendingRequest;
@@ -104,9 +105,11 @@ export function useDashboardData(options = {}) {
 		};
 
 		loadData(Boolean(refreshKey), { silent: Boolean(refreshKey) });
-		refreshTimer = window.setTimeout(() => {
-			loadData(true, { silent: true });
-		}, 750);
+		if (cache && !refreshKey) {
+			refreshTimer = window.setTimeout(() => {
+				loadData(true, { silent: true });
+			}, 750);
+		}
 		if (refreshIntervalMs > 0) {
 			refreshInterval = window.setInterval(() => {
 				loadData(true, { silent: true });

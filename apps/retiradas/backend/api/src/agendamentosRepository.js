@@ -752,6 +752,7 @@ async function listAppointmentDocuments({
 	offset = 0,
 	startDate = "",
 	endDate = "",
+	forDashboard = false,
 } = {}) {
 	const start = normalizedDateFilter(startDate);
 	const end = normalizedDateFilter(endDate);
@@ -778,9 +779,9 @@ async function listAppointmentDocuments({
 	const offsetParam = params.length;
 	const config = CONFIG[COLLECTIONS.appointments];
 	const result = await db.query(
-		`select a.*, ${regionalStats.FIELDS}, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
+		`select a.*, ${forDashboard ? "a.regional_resolvida as regional" : regionalStats.FIELDS}, coalesce(r.creditos, '[]'::jsonb) as reagendamentos_creditos
 		 from ${regionalStats.BASE} a
-		 left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id
+		 ${forDashboard ? "" : `left join (${regionalStats.HISTORY}) h on h.agendamento_id=a.id`}
 		 left join (
 			select agendamento_id,
 			       jsonb_agg(jsonb_build_object(
@@ -809,9 +810,10 @@ async function listAppointments({
 	offset = 0,
 	startDate = "",
 	endDate = "",
+	forDashboard = false,
 } = {}) {
 	return dataListFromDocuments(
-		await listAppointmentDocuments({ limit, offset, startDate, endDate }),
+		await listAppointmentDocuments({ limit, offset, startDate, endDate, forDashboard }),
 	);
 }
 

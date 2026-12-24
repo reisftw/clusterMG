@@ -41,8 +41,10 @@ export const buscarAgendamentosDominio = async ({
 	max = 10000,
 	startDate = "",
 	endDate = "",
+	forDashboard = false,
 } = {}) => {
 	const params = new URLSearchParams({ max: String(max) });
+	if (forDashboard) params.set("view", "acompanhamento");
 	if (startDate) params.set("startDate", startDate);
 	if (endDate) params.set("endDate", endDate);
 	const response = await requestVpsApi(`/agendamentos?${params.toString()}`);

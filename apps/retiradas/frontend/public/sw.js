@@ -1,4 +1,4 @@
-const SW_VERSION = "v41-central-patrimonial-fase2";
+const SW_VERSION = "v42-static-isolation";
 const CACHE_NAME = `retiradas-pwa-${SW_VERSION}`;
 const EXCLUDED_APP_PREFIXES = ["/adm", "/liliane"];
 const APP_SHELL = [
@@ -54,11 +54,21 @@ function parsePushPayload(event) {
 	}
 }
 
+function mayStore(response) {
+	return response?.status === 200 && response.type === "basic" && !response.redirected &&
+		!response.headers.get("content-type")?.includes("text/html") &&
+		!/(?:no-store|private|no-cache)/i.test(response.headers.get("cache-control") || "");
+}
+
 self.addEventListener("install", (event) => {
 	event.waitUntil(
 		caches.open(CACHE_NAME).then(async (cache) => {
 			const results = await Promise.allSettled(
-				APP_SHELL.map((path) => cache.add(path)),
+				APP_SHELL.map(async (path) => {
+					const response = await fetch(path, { credentials: "omit" });
+					if (!mayStore(response)) throw new Error("Static asset not cacheable");
+					await cache.put(path, response);
+				}),
 			);
 			const failedPaths = results
 				.map((result, index) => result.status === "rejected" ? APP_SHELL[index] : null)
@@ -88,7 +98,7 @@ self.addEventListener("activate", (event) => {
 			.then((keys) =>
 				Promise.all(
 					keys
-						.filter((key) => key !== CACHE_NAME)
+						.filter((key) => key.startsWith("retiradas-pwa-") && key !== CACHE_NAME)
 						.map((key) => caches.delete(key)),
 				)
 				.catch((error) => {
@@ -132,15 +142,7 @@ function fetchNavigation(request) {
 
 function fetchAndCacheAsset(request) {
 	return fetch(request).then((response) => {
-		const contentType = response?.headers?.get("content-type") || "";
-		if (
-			!response ||
-			response.status !== 200 ||
-			response.type !== "basic" ||
-			contentType.includes("text/html")
-		) {
-			return response;
-		}
+		if (!mayStore(response)) return response;
 
 		const copy = response.clone();
 		caches
@@ -155,7 +157,7 @@ function fetchSameOriginAsset(request) {
 	const url = new URL(request.url);
 	if (url.pathname.startsWith("/assets/")) {
 		return fetchAndCacheAsset(request).catch(async (error) => {
-			const cached = await caches.match(request);
+			const cached = await caches.match(request, { cacheName: CACHE_NAME });
 			if (cached) {
 				reportSwEvent(
 					"NETWORK_FALLBACK",
@@ -174,7 +176,7 @@ function fetchSameOriginAsset(request) {
 	}
 
 	return caches
-		.match(request)
+		.match(request, { cacheName: CACHE_NAME })
 		.then(
 			(cached) =>
 				cached || fetchAndCacheAsset(request).catch((error) => {
@@ -189,7 +191,8 @@ function handleGetRequest(event) {
 	const url = new URL(request.url);
 	const isSameOrigin = url.origin === self.location.origin;
 
-	if (isSameOrigin && url.pathname.startsWith("/api/")) return;
+	if (isSameOrigin && (url.pathname === "/api" || url.pathname.startsWith("/api/"))) return;
+	if (request.headers.has("authorization")) return;
 	if (
 		isSameOrigin &&
 		EXCLUDED_APP_PREFIXES.some(
