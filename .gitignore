@@ -57,3 +57,4 @@ sonar-project.properties.txt
 # Environment files
 .env*
 !.env.example
+apps/retiradas/frontend/coverage-ci/

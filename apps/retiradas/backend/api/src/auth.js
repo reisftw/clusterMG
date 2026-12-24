@@ -37,9 +37,10 @@ const OKTA_OAUTH_CONFIG_PATH = "config/okta_oauth";
 const GOOGLE_OAUTH_DEFAULT_AUTO_ROLE = "visitante";
 const OKTA_OAUTH_DEFAULT_AUTO_ROLE = "visitante";
 const oktaJwksCache = new Map();
-const AUTH_REQUEST_CACHE_TTL_MS = Math.max(
-	Number(process.env.AUTH_REQUEST_CACHE_TTL_MS || 2000),
-	0,
+// Bound cross-process staleness even if a deployment requests a longer TTL.
+const AUTH_REQUEST_CACHE_TTL_MS = Math.min(
+	2000,
+	Math.max(Number(process.env.AUTH_REQUEST_CACHE_TTL_MS || 2000), 0),
 );
 const authRequestCache = new Map();
 const PRESENCE_TOUCH_INTERVAL_MS = 60_000;
@@ -421,6 +422,15 @@ async function getLocalUserByUid(uid) {
 	return result.rows[0] || null;
 }
 
+// Do not repopulate the local cache from a lookup started before invalidation.
+let authCacheGeneration = 0;
+function invalidateSessionCache(matches) {
+	authCacheGeneration++;
+	for (const [key, cached] of authRequestCache) {
+		if (matches(cached.user)) authRequestCache.delete(key);
+	}
+}
+
 async function revokeSession(jti) {
 	if (!jti) return;
 	await db.query(
@@ -430,6 +440,7 @@ async function revokeSession(jti) {
         and revoked_at is null`,
 		[jti],
 	);
+	invalidateSessionCache((user) => user.jti === jti);
 }
 
 async function revokeUserSessions(uid, { exceptJti = "" } = {}) {
@@ -441,6 +452,7 @@ async function revokeUserSessions(uid, { exceptJti = "" } = {}) {
         and ($2::text = '' or jti <> $2)`,
 		[uid, String(exceptJti || "")],
 	);
+	invalidateSessionCache((user) => user.uid === uid && user.jti !== exceptJti);
 }
 
 async function createSession({ uid, email, role, sessionVersion }) {
@@ -505,19 +517,20 @@ function getCachedAuthenticatedUser(payload = {}) {
 	const key = authCacheKey(payload);
 	const cached = authRequestCache.get(key);
 	if (!cached) return null;
-	if (Date.now() - cached.createdAt > AUTH_REQUEST_CACHE_TTL_MS) {
+	if (performance.now() - cached.createdAt >= AUTH_REQUEST_CACHE_TTL_MS) {
 		authRequestCache.delete(key);
 		return null;
 	}
 	return cached.user;
 }
 
-function setCachedAuthenticatedUser(payload = {}, user) {
+function setCachedAuthenticatedUser(payload = {}, user, createdAt) {
 	if (!AUTH_REQUEST_CACHE_TTL_MS || !payload?.jti || !payload?.uid || !user)
 		return;
-	authRequestCache.set(authCacheKey(payload), { createdAt: Date.now(), user });
+	if (performance.now() - createdAt >= AUTH_REQUEST_CACHE_TTL_MS) return;
+	authRequestCache.set(authCacheKey(payload), { createdAt, user });
 	if (authRequestCache.size > 1000) {
-		const expiredAt = Date.now() - AUTH_REQUEST_CACHE_TTL_MS;
+		const expiredAt = performance.now() - AUTH_REQUEST_CACHE_TTL_MS;
 		for (const [key, value] of authRequestCache.entries()) {
 			if (value.createdAt < expiredAt || authRequestCache.size > 1000)
 				authRequestCache.delete(key);
@@ -581,6 +594,7 @@ async function touchAuthenticatedPresence(user = {}, req = null) {
 function invalidateAuthenticatedUsersByRole(role) {
 	const normalizedRole = normalizeRole(role);
 	if (!normalizedRole) return 0;
+	authCacheGeneration++;
 	let invalidated = 0;
 	for (const [key, cached] of authRequestCache.entries()) {
 		const cachedRole = normalizeRole(
@@ -947,6 +961,7 @@ async function updateLocalUser(uid, data = {}) {
 			shouldInvalidateSessions,
 		],
 	);
+	invalidateSessionCache((user) => user.uid === uid);
 
 	const saved = await getLocalUserByUid(uid);
 	await syncProfileDocument(saved);
@@ -955,6 +970,7 @@ async function updateLocalUser(uid, data = {}) {
 
 async function deleteLocalUser(uid) {
 	await db.query("delete from app_users where uid = $1", [uid]);
+	invalidateSessionCache((user) => user.uid === uid);
 }
 
 async function resetLocalUserPassword(uid, password = makeTemporaryPassword()) {
@@ -974,6 +990,7 @@ async function resetLocalUserPassword(uid, password = makeTemporaryPassword()) {
 			passwordData.passwordAlgorithm,
 		],
 	);
+	invalidateSessionCache((user) => user.uid === uid);
 	const user = await getLocalUserByUid(uid);
 	if (!user) throw new Error("Usuario nao encontrado.");
 	await syncProfileDocument(user, { mustChangePassword: true });
@@ -1662,6 +1679,8 @@ async function requireAuthenticated(req, res, next) {
 			return;
 		}
 
+		const generation = authCacheGeneration;
+		const lookupStarted = performance.now();
 		await requireActiveSession(decoded);
 		const [user, profile] = await Promise.all([
 			getLocalUserByUid(decoded.uid),
@@ -1683,7 +1702,9 @@ async function requireAuthenticated(req, res, next) {
 			profile,
 			role: normalizeRole(profile.role),
 		};
-		setCachedAuthenticatedUser(decoded, req.user);
+		if (generation === authCacheGeneration) {
+			setCachedAuthenticatedUser(decoded, req.user, lookupStarted);
+		}
 		req.authPayload = decoded;
 		req.authToken = token;
 		await touchAuthenticatedPresence(req.user, req);

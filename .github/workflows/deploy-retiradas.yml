@@ -58,6 +58,12 @@ jobs:
     needs: sonar-gate
     runs-on: ubuntu-latest
     environment: release-retiradas
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      archive: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.upload.outputs.artifact-digest }}
 
     services:
       postgres:
@@ -89,6 +95,14 @@ jobs:
             package-lock.json
             apps/retiradas/backend/package-lock.json
 
+      - name: Require security checks on the tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/security.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1" --jq '.workflow_runs[0].conclusion // "missing"')
+          test "$result" = success || { echo "Security Checks: $result"; exit 1; }
+
       - name: Install dependencies
         run: |
           npm ci --no-audit --no-fund
@@ -112,6 +126,9 @@ jobs:
             apps/retiradas/backend/api/src/whatsappCloud/whatsappCloudService.test.js
           npm run test:contracts
 
+      - name: Check API contract classifications
+        run: node apps/retiradas/backend/scripts/api-contracts.js
+
       - name: Validate observability migration on PostgreSQL
         env:
           OBSERVABILITY_TEST_DATABASE_URL: postgres://retiradas_test:retiradas_test@127.0.0.1:5432/retiradas_observability_test
@@ -124,6 +141,7 @@ jobs:
           apps/retiradas/backend/sql/122_retorninho_ia.integration.test.js
           apps/retiradas/backend/sql/124_tentativas_bairro_solicitacoes.integration.test.js
           apps/retiradas/backend/sql/125_webhook_claims_and_reliability.integration.test.js
+          apps/retiradas/backend/api/src/notifications/ownership.integration.test.js
           apps/retiradas/backend/scripts/run-sql-migrations.integration.test.js
 
       - name: Validate migration rollback compatibility
@@ -139,6 +157,11 @@ jobs:
           export VITE_APP_VERSION="${GITHUB_SHA::7}"
           npm run build:retiradas
 
+      - name: Generate software inventory
+        run: |
+          npm sbom --sbom-format=cyclonedx > frontend.cdx.json
+          npm --prefix apps/retiradas/backend sbom --sbom-format=cyclonedx > backend.cdx.json
+
       - name: Package candidate
         run: |
           tar -czf retiradas-frontend.tar.gz dist
@@ -148,7 +171,7 @@ jobs:
             --exclude="apps/retiradas/backend/.env" \
             -czf retiradas-backend.tar.gz \
             apps/retiradas/backend ops/vm-migration/vendor
-          sha256sum retiradas-frontend.tar.gz retiradas-backend.tar.gz > SHA256SUMS.txt
+          sha256sum retiradas-frontend.tar.gz retiradas-backend.tar.gz frontend.cdx.json backend.cdx.json > SHA256SUMS.txt
 
       - name: Write release metadata
         env:
@@ -159,7 +182,7 @@ jobs:
           "$RELEASE_VERSION" --checksums SHA256SUMS.txt --output release-manifest.json
 
       - name: Upload release artifact
-        continue-on-error: true
+        id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: retiradas-release
@@ -170,6 +193,8 @@ jobs:
             retiradas-backend.tar.gz
             SHA256SUMS.txt
             release-manifest.json
+            frontend.cdx.json
+            backend.cdx.json
 
       - name: Publication adapter status
         run: |
@@ -185,6 +210,7 @@ jobs:
 
     permissions:
       contents: read
+      actions: read
 
     env:
       VPS_HOST: ${{ secrets.VPS_HOST || '145.223.27.204' }}
@@ -200,37 +226,19 @@ jobs:
       - name: Checkout verified revision
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Rebuild verified production revision
+      - name: Retrieve the verified production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_ID: ${{ needs.prepare.outputs.archive }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
         run: |
-          export VITE_APP_ENV_LABEL="Producao"
-          export VITE_APP_VERSION="${GITHUB_SHA::7}"
-          npm run build:retiradas
-
-      - name: Package and checksum production release
-        run: |
-          tar -czf retiradas-frontend.tar.gz dist
-          tar \
-            --exclude="apps/retiradas/backend/node_modules" \
-            --exclude="apps/retiradas/backend/output" \
-            --exclude="apps/retiradas/backend/.env" \
-            -czf retiradas-backend.tar.gz \
-            apps/retiradas/backend ops/vm-migration/vendor
-          sha256sum retiradas-frontend.tar.gz retiradas-backend.tar.gz > SHA256SUMS.txt
-          node ops/release-metadata.mjs \
-            --product retiradas \
-            --version "${{ inputs.release_version }}" \
-            --checksums SHA256SUMS.txt \
-            --output release-manifest.json
+          set -euo pipefail
+          [[ "$ARCHIVE_ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE_ID/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$DIGEST" | sha256sum -c -
+          unzip -q candidate.zip
+          jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '.product=="retiradas" and .commit==$sha and .workflowRunId==$run' release-manifest.json
 
       - name: Verify artifact checksums
         run: sha256sum -c SHA256SUMS.txt

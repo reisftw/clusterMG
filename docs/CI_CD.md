@@ -57,9 +57,12 @@ upgrade checklist.
 The Mercado and Operacao release workflows create verified artifacts only.
 The Retiradas workflow additionally publishes its verified frontend revision
 when manually dispatched from \`master\` through the
-\`production-retiradas\` environment. The production job rebuilds the exact
-SHA accepted by the validation job and verifies its checksum before upload, so
-publication does not depend on GitHub artifact storage availability.
+\`production-retiradas\` environment. Retiradas requires a successful Security
+Checks push run for that SHA and archives both CycloneDX inventories alongside
+the tested packages for 30 days. The production job verifies the archive digest,
+commit, workflow run and package checksums before SSH. If storage is unavailable
+or a required check is missing, publication stops; do not rebuild in production.
+Mercado and Operacao release jobs are unchanged.
 
 Each manual release requires a module-local \`release_version\` and uploads a
 \`release-manifest.json\` beside the checksummed artifacts. The manifest records

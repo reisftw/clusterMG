@@ -2367,7 +2367,7 @@ function findDocumentDeletePermissionError(req, item) {
 	return null;
 }
 
-function createApp() {
+function createApp({ backgroundJobs = true } = {}) {
 	const app = express();
 	const allowedOrigins = getAllowedOrigins();
 	if (isProduction() && allowedOrigins.length === 0) {
@@ -2428,6 +2428,10 @@ function createApp() {
 	});
 
 	app.set("trust proxy", "loopback");
+	app.use(["/api/auth", "/api/admin", "/api/notifications"], (_req, res, next) => {
+		res.set("Cache-Control", "private, no-store");
+		next();
+	});
 	const mapsCspOrigins = String(
 		process.env.MAPS_CSP_ORIGINS ||
 			"https://tiles.openfreemap.org https://*.openfreemap.org",
@@ -2493,7 +2497,7 @@ function createApp() {
 		}),
 	);
 	app.use(maintenanceService.maintenanceMiddleware);
-	metrics.initMetrics().catch((error) => {
+	if (backgroundJobs) metrics.initMetrics().catch((error) => {
 		console.error("[metrics] Falha ao inicializar metricas:", error);
 	});
 	app.use(metrics.metricsMiddleware);
@@ -3403,8 +3407,12 @@ function createApp() {
 		},
 	);
 
-	app.get("/api/auth/mfa/totp/status", requireAuthenticated, async (req, res) => {
-		res.json({ ok: true, ...(await getOwnMfaStatus(req.user.uid)) });
+	app.get("/api/auth/mfa/totp/status", requireAuthenticated, async (req, res, next) => {
+		try {
+			res.json({ ok: true, ...(await getOwnMfaStatus(req.user.uid)) });
+		} catch (error) {
+			next(error);
+		}
 	});
 
 	app.post(
@@ -6078,6 +6086,12 @@ function createApp() {
 		}
 	});
 
+	if (backgroundJobs) startBackgroundJobs(app);
+	app.use(handleApiError);
+	return app;
+}
+
+function startBackgroundJobs(app) {
 	if (!app.locals.insumosExpirationTimer) {
 		const timer = setInterval(
 			() => {
@@ -6185,8 +6199,9 @@ function createApp() {
 		app.locals.upgradeEquipmentAuditBootstrapTimer = bootstrap;
 		app.locals.upgradeEquipmentAuditTimer = timer;
 	}
+}
 
-	app.use((error, req, res, next) => {
+function handleApiError(error, req, res, next) {
 		if (res.headersSent) {
 			next(error);
 			return;
@@ -6206,9 +6221,6 @@ function createApp() {
 			body.fields = error.fields;
 		}
 		res.status(status).json(body);
-	});
-
-	return app;
 }
 
 module.exports = {
