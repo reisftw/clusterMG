@@ -205,7 +205,7 @@ function mergeAggregate(target, source) {
 	target.poolWaitMaxMs = Math.max(target.poolWaitMaxMs, source.poolWaitMaxMs);
 	target.poolTimeouts += source.poolTimeouts;
 	target.longTransactions += source.longTransactions;
-	target.lastErrorCode = source.lastErrorCode || target.lastErrorCode;
+	if (source.errors5xx || !target.errors5xx) target.lastErrorCode = source.lastErrorCode || target.lastErrorCode;
 	for (let index = 0; index < LATENCY_COLUMNS.length; index += 1) {
 		target.latencyBuckets[index] += source.latencyBuckets[index];
 	}
@@ -242,8 +242,8 @@ function recordAggregateRequest(item) {
 	aggregate.poolWaitMaxMs = Math.max(aggregate.poolWaitMaxMs, Number(item.poolWaitMaxMs) || 0);
 	aggregate.poolTimeouts += Math.max(0, Number(item.poolTimeouts) || 0);
 	aggregate.longTransactions += Math.max(0, Number(item.longTransactions) || 0);
-	if (item.errorCode) {
-		aggregate.lastErrorCode = sanitizeLabel(item.errorCode, 80);
+	if (statusCode >= 500 || (item.errorCode && !aggregate.errors5xx)) {
+		aggregate.lastErrorCode = sanitizeLabel(item.errorCode || `HTTP_${statusCode}`, 80);
 	}
 	aggregateBuffer.set(key, aggregate);
 }
@@ -429,7 +429,9 @@ async function flushAggregates(items) {
 			  pool_wait_max_ms=greatest(maintenance_route_metrics_hourly.pool_wait_max_ms,excluded.pool_wait_max_ms),
 			  pool_timeouts=maintenance_route_metrics_hourly.pool_timeouts+excluded.pool_timeouts,
 			  long_transactions=maintenance_route_metrics_hourly.long_transactions+excluded.long_transactions,
-			  last_error_code=coalesce(excluded.last_error_code,maintenance_route_metrics_hourly.last_error_code),
+			  last_error_code=case when maintenance_route_metrics_hourly.errors_5xx>0 and excluded.errors_5xx=0
+			    then maintenance_route_metrics_hourly.last_error_code
+			    else coalesce(excluded.last_error_code,maintenance_route_metrics_hourly.last_error_code) end,
 			  updated_at=now()`,
 			values,
 		);
@@ -643,22 +645,23 @@ function recordQuery({ query, durationMs, error }) {
 	});
 }
 
-function recordPoolEvent({ waitMs = 0, error = null, transactionMs = 0 } = {}) {
+function recordPoolEvent({ waitMs = 0, error = null, transactionMs } = {}) {
 	if (!OBSERVABILITY_ENABLED) return;
 	const context = asyncLocal.getStore();
 	const timeout = Boolean(error) && /timeout|tempo esgotado|connection terminated/i.test(String(error?.message || error));
-	if (context) {
+	const transaction = transactionMs != null;
+	if (context && !transaction) {
 		context.poolWaitCount = (context.poolWaitCount || 0) + 1;
 		context.poolWaitTotalMs = (context.poolWaitTotalMs || 0) + Math.max(0, Number(waitMs) || 0);
 		context.poolWaitMaxMs = Math.max(context.poolWaitMaxMs || 0, Number(waitMs) || 0);
 		context.poolTimeouts = (context.poolTimeouts || 0) + (timeout ? 1 : 0);
-		context.longTransactions = (context.longTransactions || 0) + (Number(transactionMs) >= 2000 ? 1 : 0);
 	}
+	if (context && transactionMs >= 2000) context.longTransactions = (context.longTransactions || 0) + 1;
 	recordOperation({
 		kind: "database",
 		name: "postgresql",
-		stage: transactionMs ? "rls_transaction" : "pool_wait",
-		durationMs: transactionMs || waitMs,
+		stage: transaction ? "rls_transaction" : "pool_wait",
+		durationMs: transactionMs ?? waitMs,
 		success: !error,
 		timeout,
 	});
@@ -666,7 +669,7 @@ function recordPoolEvent({ waitMs = 0, error = null, transactionMs = 0 } = {}) {
 
 async function observeOperation(definition, callback) {
 	if (!OBSERVABILITY_ENABLED) return callback();
-	const parent = asyncLocal.getStore();
+	const parent = definition.kind === "job" ? null : asyncLocal.getStore();
 	const context = parent || {
 		queryCount: 0, queryErrors: 0, queryTotalMs: 0, queryDurationMaxMs: 0,
 		poolWaitCount: 0, poolWaitTotalMs: 0, poolWaitMaxMs: 0,
@@ -735,10 +738,10 @@ function approximateP95(row = {}) {
 	return approximatePercentile(row, 0.95);
 }
 
-function approximateP95Range(row = {}) {
+function approximateP95Range(row = {}, percentile = 0.95) {
 	const requests = numberValue(row.requests ?? row.total_requests);
 	if (!requests) return { lower: 0, upper: 0 };
-	const threshold = Math.max(1, Math.ceil(requests * 0.95));
+	const threshold = Math.max(1, Math.ceil(requests * percentile));
 	let accumulated = 0;
 	for (let index = 0; index < LATENCY_COLUMNS.length; index += 1) {
 		accumulated += numberValue(row[LATENCY_COLUMNS[index]]);
@@ -760,6 +763,8 @@ function approximateP95Range(row = {}) {
 function mapAggregateRow(row = {}, requestsField = "requests") {
 	const requests = numberValue(row[requestsField]);
 	const p95Range = approximateP95Range({ ...row, requests });
+	const p50 = approximateP95Range({ ...row, requests }, 0.5);
+	const p99 = approximateP95Range({ ...row, requests }, 0.99);
 	return {
 		...row,
 		[requestsField]: requests,
@@ -771,6 +776,10 @@ function mapAggregateRow(row = {}, requestsField = "requests") {
 		p95_ms: approximateP95({ ...row, requests }),
 		p50_ms: approximatePercentile({ ...row, requests }, 0.5),
 		p99_ms: approximatePercentile({ ...row, requests }, 0.99),
+		p50_lower_bound_ms: p50.lower,
+		p50_upper_bound_ms: p50.upper,
+		p99_lower_bound_ms: p99.lower,
+		p99_upper_bound_ms: p99.upper,
 		p95_lower_bound_ms: p95Range.lower,
 		p95_upper_bound_ms: p95Range.upper,
 		max_ms: Math.round(numberValue(row.duration_max_ms) * 100) / 100,
@@ -883,7 +892,11 @@ async function getMaintenanceMetrics({ hours = 24 } = {}) {
 			 coalesce(sum(duration_total_ms),0)::float duration_total_ms,
 			 coalesce(max(duration_max_ms),0)::float duration_max_ms,
 			 coalesce(sum(response_bytes),0)::bigint response_bytes,
-			 coalesce(max(last_error_code),'') last_error_code,
+			 coalesce(sum(query_count),0)::bigint query_count,
+			 coalesce(sum(query_total_ms),0)::float query_total_ms,
+			 coalesce(sum(pool_timeouts),0)::bigint pool_timeouts,
+			 coalesce((array_agg(last_error_code order by (errors_5xx>0) desc,bucket_start desc)
+			   filter(where nullif(last_error_code,'') is not null))[1],'') last_error_code,
 			 ${aggregateColumns}
 			 from maintenance_route_metrics_hourly
 			 where bucket_start>=now()-($1::numeric*interval '1 hour')
@@ -918,6 +931,10 @@ async function getMaintenanceMetrics({ hours = 24 } = {}) {
 			p50_ms: totals.p50_ms,
 			p95_ms: totals.p95_ms,
 			p99_ms: totals.p99_ms,
+			p50_lower_bound_ms: totals.p50_lower_bound_ms,
+			p50_upper_bound_ms: totals.p50_upper_bound_ms,
+			p99_lower_bound_ms: totals.p99_lower_bound_ms,
+			p99_upper_bound_ms: totals.p99_upper_bound_ms,
 			p95_lower_bound_ms: totals.p95_lower_bound_ms,
 			p95_upper_bound_ms: totals.p95_upper_bound_ms,
 			max_ms: totals.max_ms,
@@ -1060,6 +1077,8 @@ async function resetMetricsController(_req, res, next) {
 
 module.exports = {
 	__testing: {
+		recordPoolEvent,
+		recordQuery,
 		LATENCY_COLUMNS,
 		approximatePercentile,
 		approximateP95,

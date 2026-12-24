@@ -6,6 +6,35 @@ process.env.PGPASSWORD ||= "test";
 
 const { __testing, metricsMiddleware } = require("./metrics");
 
+test("P99 indica a faixa, não cinco segundos exatos", () => {
+	const row = __testing.mapAggregateRow({ requests: 100, duration_le_100: 98,
+		duration_le_5000: 1, duration_gt_5000: 1, duration_max_ms: 6900 });
+	assert.equal(row.p99_lower_bound_ms, 2501);
+	assert.equal(row.p99_upper_bound_ms, 5000);
+	assert.equal(row.p50_upper_bound_ms, 100);
+});
+
+test("não soma SQL de job ou timeout de transação à espera HTTP e mantém o 5xx", async () => {
+	__testing.resetAggregateBuffer();
+	const res = Object.assign(new EventEmitter(), { locals: {}, statusCode: 504, setHeader() {}, getHeader() {} });
+	const req = { method: "POST", originalUrl: "/api/sample", url: "/api/sample" };
+	await new Promise((resolve, reject) => metricsMiddleware(req, res, () => {
+		__testing.recordPoolEvent({ waitMs: 9 });
+		__testing.recordPoolEvent({ transactionMs: 2500, error: new Error("timeout") });
+		require("./metrics").observeOperation({ kind: "job", name: "cad", stage: "review" }, async () => {
+			__testing.recordQuery({ query: "select 1", durationMs: 8 });
+		}).then(() => { res.emit("finish"); resolve(); }, reject);
+	}));
+	const [row] = __testing.getAggregateBuffer();
+	__testing.recordAggregateRequest({ route: row.route, method: row.method, statusCode: 409, errorCode: "HTTP_409" });
+	assert.equal(row.lastErrorCode, "HTTP_504");
+	assert.equal(row.poolWaitCount, 1);
+	assert.equal(row.poolTimeouts, 0);
+	assert.equal(row.longTransactions, 1);
+	assert.equal(row.queryCount, 0);
+	__testing.resetAggregateBuffer();
+});
+
 test("normaliza identificadores dinamicos sem multiplicar rotas", () => {
 	assert.equal(
 		__testing.normalizePath("/api/users/123456/profile?full=true"),

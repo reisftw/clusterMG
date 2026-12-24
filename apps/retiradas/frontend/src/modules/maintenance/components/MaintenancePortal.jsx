@@ -67,9 +67,9 @@ function fileSize(value) {
 	return `${(bytes / 1024 ** index).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${units[index]}`;
 }
 
-function latencyRange(totals = {}) {
-	const lower = Number(totals.p95_lower_bound_ms || 0);
-	const upper = Number(totals.p95_upper_bound_ms || totals.p95_ms || 0);
+function latencyRange(totals = {}, metric = "p95") {
+	const lower = Number(totals[`${metric}_lower_bound_ms`] || 0);
+	const upper = Number(totals[`${metric}_upper_bound_ms`] || totals[`${metric}_ms`] || 0);
 	if (!upper) return "0 ms";
 	if (!lower || lower >= upper) return `ate ${number(upper)} ms`;
 	return `${number(lower)}-${number(upper)} ms`;
@@ -224,7 +224,7 @@ function OverviewTab({ dashboard }) {
 				<MetricCard icon={Database} label="Consultas SQL" value={number(queries.total_queries)} note={`${number(queries.errors)} com erro`} tone={Number(queries.errors) ? "red" : "blue"} />
 				<MetricCard icon={Database} label="Pool PostgreSQL" value={`${number(livePool.inUse)}/${number(livePool.max)}`} note={`${number(livePool.waiting)} aguardando · ${number(livePool.idle)} ociosa(s)`} tone={Number(livePool.waiting) ? "orange" : "green"} />
 				<MetricCard icon={Clock3} label="Espera do pool" value={`${number(pool.wait_avg_ms)} ms`} note={`Max ${number(pool.wait_max_ms)} ms · ${number(pool.timeouts)} timeout(s)`} tone={Number(pool.timeouts) ? "red" : Number(pool.wait_max_ms) > 500 ? "orange" : "green"} />
-				<MetricCard icon={Download} label="Resposta HTTP" value={fileSize(totals.response_bytes)} note={`P50 ${number(totals.p50_ms)} ms · P99 ${number(totals.p99_ms)} ms`} />
+				<MetricCard icon={Download} label="Resposta HTTP" value={fileSize(totals.response_bytes)} note={`P50 ${latencyRange(totals, "p50")} · P99 ${latencyRange(totals, "p99")}`} />
 				<MetricCard icon={Smartphone} label="Service worker" value={number(sw.clients)} note={`${number(sw.failures)} falha(s) critica(s) · ${number(sw.network_failures)} oscilacao(oes) de rede`} tone={Number(sw.failures) ? "red" : Number(sw.network_failures) ? "orange" : "green"} />
 			</section>
 
