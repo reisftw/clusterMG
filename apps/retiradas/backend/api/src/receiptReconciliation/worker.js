@@ -136,7 +136,10 @@ async function locked(job,execute) {
   client=await db.connect();
   const {rows}=await client.query("select pg_try_advisory_lock(hashtext($1)) as ok",["receipt:"+job]);
   if(!rows[0].ok) return false;
-  try{await execute();return true;}
+  try{
+   await require("../metrics").observeOperation({kind:"job",name:"receipt_reconciliation",stage:job},execute);
+   return true;
+  }
   finally{await client.query("select pg_advisory_unlock(hashtext($1))",["receipt:"+job]);}
  } finally {client?.release();running.delete(job);}
 }

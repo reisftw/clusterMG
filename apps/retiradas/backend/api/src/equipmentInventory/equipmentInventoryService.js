@@ -42,8 +42,7 @@ let dashboardBaseCache = null;
 let dashboardBasePromise = null;
 const dashboardResultCache = new Map();
 const dashboardResultPromises = new Map();
-let analyticsCache = null;
-let analyticsPromise = null;
+let analyticsCache = {};
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
@@ -687,7 +686,7 @@ async function saveSnapshot(data) {
 	await persistAssets(data);
 	dashboardBaseCache = null;
 	dashboardResultCache.clear();
-	analyticsCache = null;
+	analyticsCache = {};
 	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
 
@@ -1432,21 +1431,20 @@ async function computeAnalytics() {
 		when current_date-order_opened_at::date<=15 then '8_A_15' when current_date-order_opened_at::date<=30 then '16_A_30'
 		when current_date-order_opened_at::date<=60 then '31_A_60' when current_date-order_opened_at::date<=90 then '61_A_90'
 		when current_date-order_opened_at::date<=180 then '91_A_180' else 'ACIMA_180' end`;
-	const groupQuery = (expression) => db.query(`select coalesce(nullif(${expression},''),'Nao informado') name,
-		count(distinct coalesce(nullif(client_id,''),client_code))::int clients,count(*)::int equipment,
-		coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
-		count(*) filter(where technology='AX')::int ax,count(*) filter(where technology='AC')::int ac,
-		count(*) filter(where technology='FAST')::int fast,count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown
-		from patrimonial_assets where ${base} group by 1 order by current_value desc`);
-	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, deliveries, statusRows, recoveryPeriodsResult] = await Promise.all([
+	const [summaryResult, groups, statusRows] = await Promise.all([
 		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
 			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
 			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where order_opened_at is null)::int without_age,
 			count(*) filter(where regional is null or regional='' or regional='Sem Regional')::int without_regional,
 			count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown from patrimonial_assets where ${base}`),
-		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
-		recoveredSummary(), queueSummary(), deliveryControl(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
+		require("./analyticsGroups").readGroups(db, base, aging),
+		db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
 			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
+	]);
+	const [technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult] = groups;
+	const [recovery, queue] = await Promise.all([recoveredSummary(), queueSummary()]);
+	const [deliveries, recoveryPeriodsResult] = await Promise.all([
+		deliveryControl(),
 		db.query(`with recovered as (
 			select closed_at occurred_at,
 				case when equipment_type in ('FAST','AC','AX') then coalesce(equipment_unit_value,0) else 0 end value
@@ -1490,20 +1488,10 @@ function normalizeRecoveryPeriods(row = {}) {
 }
 
 async function analytics() {
-	if (analyticsCache) {
-		if (analyticsCache.expiresAt <= Date.now() && !analyticsPromise) void refreshAnalytics().catch(() => {});
-		return analyticsCache.payload;
-	}
-	return refreshAnalytics();
-}
-
-async function refreshAnalytics() {
-	if (analyticsPromise) return analyticsPromise;
-	analyticsPromise = computeAnalytics().then((payload) => {
-		analyticsCache = { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS };
-		return payload;
-	}).finally(() => { analyticsPromise = null; });
-	return analyticsPromise;
+	const { readStaleWhileRevalidate } = require("../staleWhileRevalidateCache");
+	const { data, cacheStatus } = await readStaleWhileRevalidate(analyticsCache, computeAnalytics, READ_CACHE_TTL_MS);
+	require("../metrics").recordOperation({ kind: "cache", name: "inventory_analytics", stage: cacheStatus });
+	return data;
 }
 
 const operationalEvents=`(select e.*,coalesce(o.closed,e.occurred_at) as competence from cad_events e left join cad_orders o on e.source_type='CAD_XLSX' and o.receipt=-e.id where e.source_type is distinct from 'CAD_XLSX' or o.receipt is not null)`;

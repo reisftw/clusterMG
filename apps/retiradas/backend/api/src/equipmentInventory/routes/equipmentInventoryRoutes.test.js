@@ -12,8 +12,8 @@ function app() {
 	server.use(express.json());
 	server.use("/api", createRouter({
 		requireAuthenticated(req, res, next) {
-			if (req.get("x-user") !== "yes") return res.status(401).json({ error: "Nao autenticado" });
-			req.user = { uid: "user-1" };
+			if (!req.get("x-user")) return res.status(401).json({ error: "Nao autenticado" });
+			req.user = { uid: req.get("x-user") };
 			next();
 		},
 		requireCsrfToken(_req, _res, next) { next(); },
@@ -34,6 +34,18 @@ function app() {
 
 test("exige autenticacao para a visao patrimonial", async () => {
 	assert.equal((await request(app()).get("/api/dashboard")).status, 401);
+});
+
+test("leituras simultâneas usam um carregamento por usuário e ainda exigem permissão", async t => {
+	const service = require("../equipmentInventoryService");
+	let calls = 0;
+	t.mock.method(service, "analytics", async () => ({ call: ++calls }));
+	const server = app();
+	const get = uid => request(server).get("/api/analytics").set("x-user", uid).set("x-permissions", "patrimonio.finance.view");
+	const responses = await Promise.all(Array.from({ length: 12 }, () => get("yes")));
+	assert.ok(responses.every(r => r.status === 200 && r.body.call === 1));
+	assert.equal((await request(server).get("/api/analytics").set("x-user", "yes")).status, 403);
+	assert.equal((await get("other")).body.call, 2);
 });
 
 test("perfil operacional nao acessa valores financeiros", async () => {

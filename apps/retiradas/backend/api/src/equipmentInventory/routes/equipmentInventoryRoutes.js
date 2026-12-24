@@ -5,7 +5,12 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 	const router = express.Router();
 	const readCache = new Map();
 	const cachedRead = (handler, ttlMs = 15000) => async (req, res, next) => {
-		const key = req.originalUrl;
+		const uid = req.user?.uid || req.user?.id;
+		if (!uid) {
+			try { res.json(await handler(req)); } catch (error) { next(error); }
+			return;
+		}
+		const key = JSON.stringify([uid, req.user.role, req.user.regional, req.user.profile?.regional, req.originalUrl]);
 		const cached = readCache.get(key);
 		if (cached?.expiresAt > Date.now()) {
 			try { res.json(await cached.promise); } catch (error) { next(error); }
@@ -14,7 +19,10 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 		const promise = Promise.resolve().then(() => handler(req));
 		readCache.set(key, { promise, expiresAt: Date.now() + ttlMs });
 		if (readCache.size > 100) readCache.delete(readCache.keys().next().value);
-		try { res.json(await promise); } catch (error) { readCache.delete(key); next(error); }
+		try { res.json(await promise); } catch (error) {
+			if (readCache.get(key)?.promise === promise) readCache.delete(key);
+			next(error);
+		}
 	};
 	const view = requireAnyPermission(["patrimonio.view", "estoque.consulta.view", "estoque.equipamentos.view", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);
 	const manage = requireAnyPermission(["patrimonio.manage", "estoque.equipamentos.manage", "manage_equipamentos"], adminRoles);

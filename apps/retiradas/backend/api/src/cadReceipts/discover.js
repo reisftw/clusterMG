@@ -56,12 +56,20 @@ async function movementMacs(row,client,request,order){
  cross join lateral jsonb_array_elements(r->'items') i
  where d.day=$1 and r->>'key'='os:'||$2 and i->>'movement' ~ '^[0-9]+$'`,[row.day,row.os_number]);
  const result=[];
- for(const mid of new Set([...rows.map(r=>r.mid),...await movementIds(order,request)])){
+ const ids=[...new Set([...rows.map(r=>r.mid),...await movementIds(order,request)])];
+ if(!ids.length)return result;
+ const linked=await client.query(`select distinct movimento_estoque_id::text mid,serie from movimentacoes_estoque
+  where movimento_estoque_id=any($1::text[]) and (coalesce(os_numero,'')='' or os_numero=$2)`,[ids,row.os_number]);
+ const devicesByMovement=new Map();
+ for(const {mid,serie} of linked.rows){
+  if(!devicesByMovement.has(mid))devicesByMovement.set(mid,[]);
+  devicesByMovement.get(mid).push({mac:serie});
+ }
+ for(const mid of ids){
   const details=await request("/api/v1/estoque/movimento_estoque/"+mid);
   const m=details.movimento_estoque;
   if(!row.service||String(m.id_ordem_servico)!==String(row.os_id)||String(m.origem?.id_cliente_servico)!==row.service)continue;
-  const linked=await client.query("select distinct serie from movimentacoes_estoque where movimento_estoque_id::text=$1 and (coalesce(os_numero,'')='' or os_numero=$2)",[mid,row.os_number]);
-  const devices=linked.rows.map(x=>({mac:x.serie})).concat(details.produtos?.lista||[]);
+  const devices=(devicesByMovement.get(mid)||[]).concat(details.produtos?.lista||[]);
   for(const item of extract({equipamentos:devices}))result.push({...item,field:"movimento",mid});
   for(const i of (details.produtos?.lista||[]).filter(deviceProduct)){
    if(!i.id_movimento_estoque_produto)continue;

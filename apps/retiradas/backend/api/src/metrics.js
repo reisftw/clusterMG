@@ -687,9 +687,9 @@ async function observeOperation(definition, callback) {
 			const summary = typeof definition.summarize === "function" ? definition.summarize(result) || {} : {};
 			recordOperation({
 				...definition,
-				...summary,
 				durationMs: elapsedMs(startedNs),
 				success: true,
+				...summary,
 				queryCount: (context.queryCount || 0) - before.queryCount,
 				queryErrors: (context.queryErrors || 0) - before.queryErrors,
 				queryTotalMs: (context.queryTotalMs || 0) - before.queryTotalMs,

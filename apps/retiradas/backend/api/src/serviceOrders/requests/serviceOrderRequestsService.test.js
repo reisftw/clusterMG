@@ -40,6 +40,31 @@ const metadata = {
 	],
 };
 
+test("resposta inválida não equivale a cliente sem O.S.", async () => {
+	const hubsoft = require(hubsoftPath);
+	hubsoft.automationRequest = async () => ({ raw: "unexpected" });
+	await assert.rejects(__testables.queryOpenOrders({}, "/read", {}), { statusCode: 502 });
+	hubsoft.automationRequest = async () => ({ ordens_servico: { data: [] } });
+	assert.deepEqual(await __testables.queryOpenOrders({}, "/read", {}), { ordens_servico: { data: [] } });
+});
+
+test("metadados: não guarda erro e recupera 502 transitório sem duplicar a fila", async () => {
+	const hubsoft = require(hubsoftPath);
+	hubsoft.automationRequest = async () => ({});
+	await assert.rejects(__testables.getAutomationMetadata({}), { statusCode: 502 });
+	let calls = 0;
+	hubsoft.automationRequest = async (_, path, options) => {
+		assert.equal(path, "/api/v1/ordem_servico/create");
+		assert.equal(options.method, "GET");
+		assert.equal(options.retryTransient, false);
+		if (++calls === 1) throw Object.assign(new Error("offline"), { statusCode: 502 });
+		return metadata;
+	};
+	const values = await Promise.all(Array.from({length:30}, () => __testables.getAutomationMetadata({})));
+	assert.ok(values.every(value => value === metadata));
+	assert.equal(calls, 2);
+});
+
 test("busca considera o tipo original e o tipo final da efetivacao", () => {
 	const types = __testables.candidateOrderTypes(metadata, "RETIRADA FTTH");
 	assert.deepEqual(

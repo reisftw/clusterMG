@@ -92,6 +92,41 @@ test("repete GET após resposta transitória e encerra no primeiro sucesso", asy
 	}
 });
 
+test("HubSoft: expira leitura do corpo sem reexecutar POST e devolve a vaga", async t => {
+	const controller = new AbortController();
+	const mock = t.mock.method(global, "fetch", async (_, { signal }) => ({
+		ok: true, status: 200, text: () => new Promise((resolve, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+			controller.abort();
+		}),
+	}));
+	await assert.rejects(__testables.fetchHubsoft("https://hubsoft.test/write", {
+		method: "POST", signal: controller.signal,
+	}), { statusCode: 504 });
+	assert.equal(mock.mock.callCount(), 1);
+});
+
+test("HubSoft: um pedido cancelado na fila não chega ao provedor", async t => {
+	const pending = [];
+	const mock = t.mock.method(global, "fetch", () => new Promise(resolve => pending.push(resolve)));
+	const busy = Array.from({ length: 6 }, () => __testables.fetchWithTimeout("https://hubsoft.test/busy"));
+	await nextTurn();
+	const controller = new AbortController();
+	const queued = __testables.fetchWithTimeout("https://hubsoft.test/queued", { signal: controller.signal });
+	controller.abort();
+	await assert.rejects(queued, { statusCode: 504 });
+	for (const resolve of pending) resolve({ status: 200 });
+	await Promise.all(busy);
+	assert.equal(mock.mock.callCount(), 6);
+});
+
+test("HubSoft: resposta 503 não dispara nova escrita", async t => {
+	const mock = t.mock.method(global, "fetch", async () => new Response("{}", { status: 503 }));
+	const response = await __testables.fetchHubsoft("https://hubsoft.test/write", { method: "POST" });
+	assert.equal(response.status, 503);
+	assert.equal(mock.mock.callCount(), 1);
+});
+
 test("lock usa ownership exclusivo e só é liberado pelo mesmo owner", async () => {
 	const originalQuery = db.query;
 	const calls = [];
