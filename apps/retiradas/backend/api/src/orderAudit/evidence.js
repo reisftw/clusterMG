@@ -39,7 +39,11 @@ async function collect(db,request){
   await db.query(`insert into service_order_audit as a(number,source_id,closed,evidence,checked,failed)
    values($1,$2,$3,$4,case when $4::jsonb is not null then now() end,$4::jsonb is null)
    on conflict(number) do update set source_id=excluded.source_id,closed=excluded.closed,
-   attempted=now(),failed=excluded.failed,evidence=excluded.evidence,checked=excluded.checked`,
+   attempted=now(),failed=excluded.failed,
+   evidence=case when excluded.failed and a.source_id=excluded.source_id and a.closed=excluded.closed
+     then a.evidence else excluded.evidence end,
+   checked=case when excluded.failed and a.source_id=excluded.source_id and a.closed=excluded.closed
+     then a.checked else excluded.checked end`,
    [row.number,row.source_id,row.closed_at,evidence]);
   await new Promise(resolve=>setTimeout(resolve,550));
  }

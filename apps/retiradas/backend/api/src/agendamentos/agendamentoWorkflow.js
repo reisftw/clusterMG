@@ -216,7 +216,12 @@ async function transition(id, { status, resend = false, version, reason = "", so
 		} else if (status === row.status) {
 			return { item: row, becameFine: false };
 		}
-		assertTransition(row.status, status, !automatic && source === "manual");
+		const confirmedCustomerReturn = row.status === STATUS.CUSTOMER && status === STATUS.COMPLETED &&
+			automatic === true && user?.uid === "scheduler_agendamentos" &&
+			String(data?.os || "").trim() === String(row.os || "").trim() &&
+			((source === "hubsoft_automatico" && ["evidence", "no_open_service_order"].includes(data?.evidence)) ||
+				(source === "playground_automatico" && Boolean(data?.movementId)));
+		if (!confirmedCustomerReturn) assertTransition(row.status, status, !automatic && source === "manual");
 		const by = actor(user);
 		const now = new Date().toISOString();
 		const recontact = status === STATUS.RECONTACT;

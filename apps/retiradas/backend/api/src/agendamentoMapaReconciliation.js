@@ -507,10 +507,10 @@ async function loadSynchronizedHubsoftOrders(appointments) {
 	try {
 		const result = await db.query(
 			`select distinct on (hubsoft_number)
-			 hubsoft_number,source_status,source_type,raw_excerpt,updated_at
+			 hubsoft_number,hubsoft_id,active,source_status,source_type,raw_excerpt,updated_at
 			 from hubsoft_sync_records
-			 where active=true and hubsoft_number=any($1::text[])
-			 order by hubsoft_number,updated_at desc`,
+			 where entity_type='order' and hubsoft_number=any($1::text[])
+			 order by hubsoft_number,active desc,updated_at desc`,
 			[numbers],
 		);
 		return new Map(result.rows.map((row) => [normalizeServiceOrder(row.hubsoft_number), row]));
@@ -611,6 +611,55 @@ function shouldPreserveOpenAppointment(data, today) {
 	return alreadyWaitingForCustomer || appointmentDate >= today;
 }
 
+async function readOrderState(data, context) {
+	const number = normalizeServiceOrder(data.os);
+	const synced = context.synchronizedOrders.get(number);
+	if (synced?.active && synced.source_status) {
+		return classifyServiceOrderState(synced, number);
+	}
+	// An inactive snapshot can locate an order, but cannot prove its current status.
+	try {
+		if (number && /^\d+$/.test(synced?.hubsoft_id || "")) {
+			const response = await context.requestHubsoft("/api/v1/ordem_servico/" + synced.hubsoft_id, {
+				signal: AbortSignal.timeout(15000), retryTransient: false,
+			});
+			const order = response?.ordem_servico;
+			if (normalizeServiceOrder(order?.numero_ordem_servico) !== number ||
+				String(order?.id_ordem_servico) !== String(synced.hubsoft_id) || !normalizeText(order.status)) {
+				return { state: "unknown" };
+			}
+			const type = order.tipo_ordem_servico?.descricao ||
+				(typeof order.tipo_ordem_servico === "string" && order.tipo_ordem_servico) || synced.source_type;
+			return classifyServiceOrderState({ numero_os: number, status: order.status, tipo: type }, number, { onlineResponse: true });
+		}
+		const payload = await context.hubsoftIntegration.searchOrdensServico({
+			busca: data.os ? "numero_ordem_servico" : "codigo_cliente",
+			termo_busca: data.os || data.codigo_cliente,
+			limit: 20,
+			exibir_atendimento: true,
+		});
+		const list = [payload?.ordens_servico, payload?.ordem_servico, payload?.data?.ordens_servico,
+			payload?.data?.ordem_servico, payload?.data?.data, payload?.data, payload?.results, payload].find(Array.isArray);
+		if (!list || payload?.sucesso === false || payload?.error || payload?.erro) return { state: "unknown" };
+		const orders = list.filter(item => !number || normalizeServiceOrder(firstText(item,
+			["numero_ordem_servico", "os", "numero_os", "num_os", "numero"])) === number);
+		if (list.length && !orders.length) return { state: "unknown" };
+		const rows = orders.map(item => ({
+			status: firstText(item, ["status", "source_status", "situacao", "descricao_status"]) || item?.ordem_servico_status?.descricao,
+			tipo: item?.tipo_ordem_servico?.descricao || firstText(item, ["tipo", "source_type", "tipo_ordem_servico"]),
+			equipamento_retirado: item?.equipamento_retirado,
+		}));
+		if (rows.some(row => !row.status)) return { state: "unknown" };
+		if (!number && rows.some(row => classifyServiceOrderState(row, "").state === "open")) {
+			return { state: "open" };
+		}
+		return classifyServiceOrderState(rows, number, { onlineResponse: true });
+	} catch {
+		// A failed lookup must never be treated as an empty, successful response.
+		return hasOpenMapOrder(context.openMapOrderIndex, data) ? { state: "open" } : { state: "unknown" };
+	}
+}
+
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
@@ -631,28 +680,7 @@ async function reconcileAutomaticAppointment(record, context) {
 	}
 	const eligibility = getAutomaticEligibility(data, context);
 	if (!eligibility.ok) return { kind: "skipped", reason: eligibility.reason };
-	const synchronized = context.synchronizedOrders.get(normalizeServiceOrder(data.os));
-	let payload = synchronized || null;
-	let onlineResponse = false;
-	const synchronizedStatus = normalizeText(synchronized?.source_status);
-	if (!synchronizedStatus) {
-		try {
-			payload = await context.hubsoftIntegration.searchOrdensServico({
-				busca: data.os ? "ordem_servico" : "codigo_cliente",
-				termo_busca: data.os || data.codigo_cliente,
-				limit: 20,
-				exibir_atendimento: true,
-			});
-			onlineResponse = true;
-		} catch {
-			const openInMap = hasOpenMapOrder(context.openMapOrderIndex, data);
-			payload = openInMap
-				? { ordens_servico: [{ numero_os: data.os || "", status: "Pendente", tipo_ordem_servico: "Retirada" }] }
-				: { ordens_servico: [] };
-			onlineResponse = true;
-		}
-	}
-	const orderState = classifyServiceOrderState(payload, data.os, { onlineResponse });
+	const orderState = await readOrderState(data, context);
 	if (orderState.state === "unknown") {
 		return { kind: "skipped", reason: "hubsoft_inconclusivo", checked: true };
 	}
@@ -691,6 +719,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 } = {}) {
 	const hubsoftIntegration = require("./hubsoftIntegration");
 	const workflow = require("./agendamentos/agendamentoWorkflow");
+	const { requestHubsoft } = require("./hubsoftSyncProfiles");
 	const appointments = await listCollection(APPOINTMENTS_COLLECTION);
 	const orders = await listCollection(MAP_COLLECTION);
 	const openMapOrderIndex = buildOpenMapOrderIndex(orders);
@@ -716,6 +745,7 @@ async function reconcileSentTechnicianAppointmentsWithMapa({
 		try {
 			return await reconcileAutomaticAppointment(record, {
 				hubsoftIntegration,
+				requestHubsoft,
 				workflow,
 				today,
 				startDate,
@@ -897,5 +927,5 @@ module.exports = {
 	startCompletedAppointmentsWorker,
 	stopCompletedAppointmentsWorker,
 	getCompletedAppointmentsWorkerStatus,
-	__testables: { classifyServiceOrderState, getAutomaticEligibility },
+	__testables: { classifyServiceOrderState, getAutomaticEligibility, reconcileAutomaticAppointment },
 };
