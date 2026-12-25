@@ -62,6 +62,20 @@ afterEach(() => {
 });
 
 describe("Central de manutenção", () => {
+	it("distingue falha isolada do HubSoft de indisponibilidade geral", async () => {
+		api.getMaintenanceDashboard.mockResolvedValueOnce({
+			...dashboard,
+			status: {
+				summary: { total: 10, online: 9, offline: 1 },
+				services: [{ id: "hubsoft", name: "API Hubsoft", status: "offline" }],
+			},
+		});
+		show();
+		expect(await screen.findByText("Sistema em operação · HubSoft indisponível")).toHaveClass("warn");
+		fireEvent.click(button("Atualizar dados"));
+		expect(await screen.findByText("Sistema online")).toHaveClass("success");
+	});
+
 	it("só carrega o painel com o acesso administrativo", () => {
 		auth.currentUser = null;
 		const page = show();

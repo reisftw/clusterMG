@@ -5,6 +5,7 @@ const metrics = require("./metrics");
 const documents = require("./documents");
 const mapSyncUpdates = require("./mapSyncUpdatesService");
 const operationalImports = require("./operationalImports");
+const { REVIEW, reviewPreviousDay, verifySource } = require("./previousDayReview");
 const regionaisRepository = require("./regionaisRepository");
 const {
 	MATCH_IGNORED_OS_TYPES,
@@ -2720,6 +2721,7 @@ async function maybeApplyOperationalProfile(profile, rows, records, options, use
 	if (options.applyOperational === false) return null;
 	if (operationalProfile === PROFILE.MULTAS) {
 		return operationalImports.persistHubsoftFineRecords({
+			quiet: Boolean(options[REVIEW]),
 			profile: operationalProfile,
 			date: options.date || todaySaoPaulo(),
 			startDate: options.startDate,
@@ -2737,6 +2739,8 @@ async function maybeApplyOperationalProfile(profile, rows, records, options, use
 			};
 		}
 		return operationalImports.persistHubsoftMetaRecords({
+			quiet: Boolean(options[REVIEW]),
+			adjustment: Boolean(options[REVIEW]),
 			profile: operationalProfile,
 			date:
 				options.date ||
@@ -2845,6 +2849,18 @@ async function persistProfileRun(run, profile, options, user, lockOwner, data) {
 		data.status === RUN_STATUS.VALID_EMPTY_RESULT && ![PROFILE.MAPA, PROFILE.MATCH].includes(profile)
 	);
 	if (!canPersist) return { persistence: defaultPersistence, operational: null, previousMapSnapshot: null };
+	if (options[REVIEW]) {
+		if (data.uniqueRows !== data.collectedStats.receivedRows) {
+			throw new Error("Registros duplicados ou sem identificador na revisão diária.");
+		}
+		if (data.recordsToPersist.some(item => toSaoPauloDateOnly(item.source_date) !== options.date)) {
+			throw new Error("Data de origem divergente na revisão diária.");
+		}
+		await verifySource(db, profile, options.date, data.recordsToPersist, false);
+		if (!data.uniqueRows) {
+			return { persistence: defaultPersistence, operational: null, previousMapSnapshot: null };
+		}
+	}
 	await updateRunProgress(run.id, { stage: "Salvando historico HubSoft", percent: 72 }, lockOwner);
 	const shouldCaptureMap = [PROFILE.MAPA, PROFILE.MATCH].includes(profile) && data.status === RUN_STATUS.COMPLETE;
 	const previousMapSnapshot = shouldCaptureMap
@@ -2866,6 +2882,12 @@ async function persistProfileRun(run, profile, options, user, lockOwner, data) {
 		options,
 		user,
 	);
+	if (options[REVIEW]) {
+		await verifySource(db, profile, options.date, data.recordsToPersist, true);
+		if (Number(operational?.total) !== data.uniqueRows) {
+			throw new Error("Total operacional divergente na revisão diária.");
+		}
+	}
 	return { persistence, operational, previousMapSnapshot };
 }
 
@@ -2905,6 +2927,7 @@ async function executeProfileRunCore(run, profile, options = {}, user = {}) {
 		).length;
 		const finishedAt = new Date().toISOString();
 		const resultSummary = {
+			...(options[REVIEW] && succeeded({ status }) ? { reviewed: true } : {}),
 			...summarizeRecords(records),
 			operational,
 			stage: "Concluido",
@@ -3600,6 +3623,25 @@ async function runPortReleaseScheduler({ rawConfig, config, now, results }) {
 	}
 }
 
+let reviewingPreviousDay = false;
+
+async function schedulePreviousDayReview(now, config) {
+	if (reviewingPreviousDay) return;
+	reviewingPreviousDay = true;
+	try {
+		await reviewPreviousDay({
+			db, documents, config, yesterday: addDays(now.date, -1),
+			run: runProfileSafely,
+			refresh: () => operationalImports.refreshDashboardSnapshot(),
+			retryMinutes: SCHEDULER_FAILURE_RETRY_MINUTES,
+		});
+	} catch (error) {
+		console.error("[hubsoft-review] Falha na revisão:", sanitizeErrorMessage(error));
+	} finally {
+		reviewingPreviousDay = false;
+	}
+}
+
 async function runSchedulerTick() {
 	if (schedulerTickRunning) return { ok: true, skipped: "already_running" };
 	schedulerTickRunning = true;
@@ -3616,6 +3658,7 @@ async function runSchedulerTick() {
 		await runPortReleaseScheduler({ rawConfig, config, now, results });
 		await runFinesScheduler({ rawConfig, config, now, results });
 		results.push(...(await runMapMatchScheduler(rawConfig, config)));
+		void schedulePreviousDayReview(now, config);
 		return { ok: true, results };
 	} finally {
 		schedulerTickRunning = false;
