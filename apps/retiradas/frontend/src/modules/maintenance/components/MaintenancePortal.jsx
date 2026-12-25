@@ -1,5 +1,13 @@
 import {
 	Activity,
+	Network,
+	Settings,
+	ChevronLeft,
+	ChevronRight,
+	CalendarDays,
+	CircleDashed,
+	UsersRound,
+	ScrollText,
 	AlertTriangle,
 	ArrowLeft,
 	BarChart3,
@@ -38,12 +46,22 @@ import {
 	updateMobileAppReleaseNotes,
 	uploadMobileApp,
 } from "../services/maintenanceService";
+import { getAppBuildInfo } from "../../../utils/appBuildInfo";
+import AppPreview from "./AppPreview";
+import logo from "../assets/revo-logo.webp";
+import retorninho from "../assets/retorninho.png";
 import "./maintenance.css";
+import "./maintenanceV2.css";
 
 function dateTime(value) {
 	if (!value) return "-";
 	return new Date(value).toLocaleString("pt-BR", {
-		day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+		day: "2-digit",
+		month: "2-digit",
+		year: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+		second: "2-digit",
 	});
 }
 
@@ -75,30 +93,81 @@ function latencyRange(totals = {}) {
 	return `${number(lower)}-${number(upper)} ms`;
 }
 
+function Heading({ icon: Icon, title, subtitle, tone = "orange", children }) {
+	return (
+		<header className="panel-heading">
+			<span className={"icon-tile " + tone}>
+				<Icon size={20} />
+			</span>
+			<div>
+				<h2>{title}</h2>
+				<p>{subtitle}</p>
+			</div>
+			{children}
+		</header>
+	);
+}
+
 function MetricCard({ icon: Icon, label, value, note, tone = "blue" }) {
 	return (
-		<article className={`maintenance-metric maintenance-metric-${tone}`}>
-			<span><Icon size={21} /></span>
-			<div><small>{label}</small><strong>{value}</strong><p>{note}</p></div>
+		<article className={"metric " + tone}>
+			<span className={"icon-tile " + tone}>
+				<Icon size={20} />
+			</span>
+			<div className="metric-content">
+				<div className="metric-label">{label}</div>
+				<strong className="metric-value">{value}</strong>
+				<p className="metric-detail">{note}</p>
+			</div>
 		</article>
 	);
 }
-function RequestsChart({ items = [] }) {
-	const max = Math.max(1, ...items.map((item) => Number(item.requests || 0)));
+
+function Bars({ items, downloads = false }) {
+	const max = Math.max(1, ...items.map((item) => Number((downloads ? item.downloads : item.requests) || 0)));
+	const visible = downloads ? items : items.slice(-24);
+	if (!items.length) return <p className="empty">Ainda não há amostras nesta janela.</p>;
 	return (
-		<div className="maintenance-chart" aria-label="Requisicoes por hora">
-			{items.slice(-24).map((item) => {
-				const height = Math.max(6, (Number(item.requests || 0) / max) * 100);
+		<div
+			className={downloads ? "chart downloads" : "chart"}
+			role="group"
+			aria-label={downloads ? "Downloads por dia" : "Requisições por hora"}
+		>
+			<div className="scale" aria-hidden="true">
+				<span>{number(max)}</span>
+				<span>0</span>
+			</div>
+			{visible.map((item, index) => {
+				const value = Number((downloads ? item.downloads : item.requests) || 0);
+				const errors = Number(item.errors_5xx || 0);
+				const date = downloads ? new Date(item.day + "T12:00:00") : new Date(item.bucket);
+				const label = downloads
+					? date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
+					: date.toLocaleTimeString("pt-BR", { hour: "2-digit" });
+				const tip = downloads
+					? label + ": " + number(value) + " download(s)"
+					: dateTime(item.bucket) + ": " + number(value) + " requisições · " + number(errors) + " erros 5xx";
 				return (
-					<div key={item.bucket} className="maintenance-chart-column" title={`${dateTime(item.bucket)}: ${item.requests} requisicoes`}>
-						<div className="maintenance-chart-bar" style={{ height: `${height}%` }}>
-							{Number(item.errors_5xx || 0) > 0 ? <i /> : null}
+					<div key={item.bucket || item.day} className="bar-cell" role="img" aria-label={tip} tabIndex={0}>
+						<div className="bar-track">
+							<span
+								className="bar"
+								style={{ height: Math.max(downloads ? 4 : 6, (value / max) * 100) + "%" }}
+							>
+								{errors > 0 ? <i /> : null}
+							</span>
 						</div>
-						<small>{new Date(item.bucket).toLocaleTimeString("pt-BR", { hour: "2-digit" })}</small>
+						<small>{label}</small>
+						<div
+							className="bar-tip"
+							style={{ "--position": Math.round(((index + 0.5) * 100) / visible.length) + "%" }}
+							aria-hidden="true"
+						>
+							{tip}
+						</div>
 					</div>
 				);
 			})}
-			{!items.length ? <p className="maintenance-empty">Ainda nao ha amostras nesta janela.</p> : null}
 		</div>
 	);
 }
@@ -106,19 +175,47 @@ function RequestsChart({ items = [] }) {
 export function MonthlyVisitsChart({ items = [] }) {
 	const max = Math.max(1, ...items.map((item) => Number(item.visits || 0)));
 	return (
-		<div className="maintenance-visits-chart" aria-label="Visitas por mes">
+		<div className="month-grid" aria-label="Visitas por mês">
 			{items.map((item) => (
-				<div className="maintenance-visits-month" key={item.month}>
-					<div>
-						<strong>{number(item.visits)}</strong>
-						<small>{number(item.unique_visitors)} dispositivo(s)</small>
+				<div className="month-card" key={item.month}>
+					<strong>{number(item.visits)}</strong>
+					<small>{number(item.unique_visitors)} dispositivo(s)</small>
+					<div className="progress">
+						<span style={{ width: Math.max(4, (Number(item.visits || 0) / max) * 100) + "%" }} />
 					</div>
-					<span><i style={{ width: `${Math.max(4, (Number(item.visits || 0) / max) * 100)}%` }} /></span>
-					<b>{new Date(`${item.month}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "short", year: "2-digit" })}</b>
+					<b>
+						{new Date(item.month + "-01T12:00:00").toLocaleDateString("pt-BR", {
+							month: "short",
+							year: "2-digit",
+						})}
+					</b>
 				</div>
 			))}
-			{!items.length ? <p className="maintenance-empty">O historico mensal aparecera apos os primeiros acessos.</p> : null}
+			{!items.length ? (
+				<p className="empty">O histórico mensal aparecerá após os primeiros acessos.</p>
+			) : null}
 		</div>
+	);
+}
+
+function ServiceInfo({ service }) {
+	const disabled = service.status === "disabled";
+	const online = service.status === "online";
+	const degraded = service.status === "degraded";
+	const Icon = online ? CheckCircle2 : disabled ? CircleDashed : degraded ? AlertTriangle : XCircle;
+	const state = online
+		? "Disponível"
+		: disabled
+			? "Opcional desativado"
+			: degraded
+				? "Degradado"
+				: "Indisponível";
+	return (
+		<>
+			<Icon className={"health-" + service.status} aria-label={state} size={16} />
+			<strong>{service.name}</strong>
+			<small>{online ? (service.details?.responseMs ?? "-") + " ms" : service.reason || state}</small>
+		</>
 	);
 }
 
@@ -130,70 +227,87 @@ export function SystemTopology({ dashboard }) {
 	const visibleUsers = Math.min(24, onlineUsers);
 	const [selectedServiceId, setSelectedServiceId] = useState(null);
 	const selectedService = services.find((service) => (service.id || service.name) === selectedServiceId);
-
+	const offline = status.summary?.offline || services.filter((item) => item.status === "offline").length;
+	const degraded = services.some((service) => service.status === "degraded");
 	return (
-		<section className="maintenance-panel maintenance-topology-panel">
-			<div className="maintenance-panel-heading">
-				<div>
-					<Activity size={20} />
-					<span>
-						<strong>Mapa operacional em tempo real</strong>
-						<small>Usuarios ativos, entrada da aplicacao e saude dos servicos.</small>
-					</span>
-				</div>
-				<b className={status.summary?.offline ? "is-alert" : "is-online"}>
-					<i />
-					{status.summary?.offline ? `${status.summary.offline} indisponivel(is)` : "Fluxo estavel"}
-				</b>
-			</div>
-			<div className="maintenance-topology-canvas">
-				<div className="maintenance-topology-users">
-					<div className="maintenance-topology-label">
-						<Users size={17} />
-						<span><strong>{number(onlineUsers)}</strong> usuarios online</span>
-					</div>
-					<div className="maintenance-user-cloud" aria-label={`${onlineUsers} usuarios ativos`}>
-						{Array.from({ length: visibleUsers }, (_, index) => (
-							<i key={index} style={{ "--user-index": index }} />
+		<section className="panel">
+			<Heading
+				icon={Network}
+				title="Mapa operacional em tempo real"
+				subtitle="Usuários ativos, entrada da aplicação e saúde dos serviços."
+			>
+				<span
+					className={"status " + (offline ? "danger" : degraded ? "warn" : services.length ? "success" : "")}
+				>
+					{offline
+						? offline + " indisponível(is)"
+						: degraded
+							? "Fluxo degradado"
+							: services.length
+								? "Fluxo estavel"
+								: "Aguardando leitura"}
+				</span>
+			</Heading>
+			<div className="topology">
+				<div className="node users">
+					<Users size={30} className="node-symbol" />
+					<strong>{number(onlineUsers)} usuários online</strong>
+					<div className="session-dots maintenance-user-cloud" aria-label={onlineUsers + " usuários ativos"}>
+						{Array.from({ length: visibleUsers }, (_, i) => (
+							<i key={i} />
 						))}
-						{!visibleUsers ? <small>Nenhuma sessao ativa agora</small> : null}
+						{!visibleUsers ? <small>Nenhuma sessão ativa agora</small> : null}
 					</div>
 				</div>
-
-				<div className="maintenance-topology-core">
-					<div><Activity size={18} /><span><small>ENTRADA</small><strong>Gateway</strong></span></div>
-					<div><Server size={18} /><span><small>NUCLEO</small><strong>API Retiradas</strong></span></div>
+				<div className="connector" />
+				<div className="core">
+					<div className="node gateway">
+						<img src={logo} alt="REVO" />
+						<small>Gateway</small>
+					</div>
+					<div className="node db">
+						<Database size={26} className="node-symbol" />
+						<strong>PostgreSQL</strong>
+						<small>
+							<Server size={14} />
+							API Retiradas
+						</small>
+					</div>
 				</div>
-
-				<div className="maintenance-topology-services">
+				<div className="connector" />
+				<div className="node-list">
 					{services.slice(0, 6).map((service) => {
-						const serviceId = service.id || service.name;
+						const id = service.id || service.name;
 						return (
 							<button
+								className="service-row"
 								type="button"
-								className={`is-${service.status}${selectedServiceId === serviceId ? " is-selected" : ""}`}
-								key={serviceId}
-								onClick={() => setSelectedServiceId((current) => current === serviceId ? null : serviceId)}
-								aria-pressed={selectedServiceId === serviceId}
+								key={id}
+								aria-pressed={id === selectedServiceId}
+								onClick={() => setSelectedServiceId((current) => (current === id ? null : id))}
 							>
-								<Server size={17} />
-								<span><strong>{service.name}</strong><small>{service.status === "online" ? `${service.details?.responseMs ?? "-"} ms` : service.status === "disabled" ? "Opcional" : service.reason || "Indisponivel"}</small></span>
+								<ServiceInfo service={service} />
 							</button>
 						);
 					})}
-					{!services.length ? <p className="maintenance-empty">Servicos aguardando leitura.</p> : null}
+					{!services.length ? <p className="empty">Serviços aguardando leitura.</p> : null}
 				</div>
 			</div>
 			{selectedService ? (
-				<div className="maintenance-topology-detail" role="status">
-					<span className={`is-${selectedService.status}`}><i /></span>
-					<div><small>SERVICO SELECIONADO</small><strong>{selectedService.name}</strong></div>
-					<p>{selectedService.status === "online" ? `Resposta em ${selectedService.details?.responseMs ?? "-"} ms` : selectedService.reason || "Sem resposta disponivel"}</p>
+				<div className="service-detail" role="status">
+					<small>SERVICO SELECIONADO</small>
+					<strong>{selectedService.name}</strong>
+					<p>
+						{selectedService.status === "online"
+							? "Resposta em " + (selectedService.details?.responseMs ?? "-") + " ms"
+							: selectedService.reason || "Sem resposta disponível"}
+					</p>
 				</div>
 			) : null}
 		</section>
 	);
 }
+
 function OverviewTab({ dashboard }) {
 	const totals = dashboard?.metrics?.totals || {};
 	const queries = dashboard?.metrics?.queries || {};
@@ -208,131 +322,594 @@ function OverviewTab({ dashboard }) {
 	const p95Upper = Number(totals.p95_upper_bound_ms || totals.p95_ms || 0);
 	const p95Tone = p95Upper > 2500 ? "red" : p95Upper > 1000 ? "orange" : "green";
 	return (
-		<div className="maintenance-tab-content">
-			<section className="maintenance-metrics-grid">
-				<MetricCard icon={Server} label="APIs online" value={`${status.summary?.online || 0}/${status.summary?.total || 0}`} note={`${status.summary?.offline || 0} indisponivel(is) · ${status.summary?.disabled || 0} opcional(is) desativada(s)`} tone={status.summary?.offline ? "red" : "green"} />
-				<MetricCard icon={Users} label="Usuarios online" value={number(presence.online_users)} note="Ativos nos ultimos 5 minutos" tone="green" />
-				<MetricCard icon={Eye} label="Visitas hoje" value={number(sw.visits_today)} note={`${number(sw.unique_visitors_today)} dispositivo(s) unico(s)`} tone="blue" />
-				<MetricCard icon={Eye} label="Visitas no mes" value={number(sw.visits_month)} note={`${number(sw.unique_visitors_month)} dispositivo(s) unico(s)`} tone="blue" />
-				<MetricCard icon={Eye} label="Visitas registradas" value={number(sw.visits_total)} note={`${number(sw.unique_visitors_total)} dispositivo(s) no historico`} tone="blue" />
-				<MetricCard icon={Users} label="Pessoas no mes" value={number(presence.users_month)} note="Usuarios autenticados no periodo" tone="green" />
-				<MetricCard icon={Users} label="Pessoas no total" value={number(presence.users_total)} note="Usuarios autenticados distintos" tone="green" />
-				<MetricCard icon={Activity} label="Requisicoes" value={number(totals.total_requests)} note={`Ultimas ${dashboard.hours || 24} horas`} />
-				<MetricCard icon={Gauge} label="Requisicoes/min" value={number(totals.requests_per_minute)} note="Media da janela selecionada" />
-				<MetricCard icon={AlertTriangle} label="Erros 5xx" value={number(totals.errors_5xx)} note={`${number(totals.errors_4xx)} respostas 4xx operacionais · ${number(totals.expected_errors_4xx)} esperadas`} tone={Number(totals.errors_5xx) ? "red" : "green"} />
-				<MetricCard icon={Gauge} label="Latencia p95" value={latencyRange(totals)} note={`Faixa estimada · media de ${number(totals.avg_ms)} ms`} tone={p95Tone} />
-				<MetricCard icon={Database} label="Consultas SQL" value={number(queries.total_queries)} note={`${number(queries.errors)} com erro`} tone={Number(queries.errors) ? "red" : "blue"} />
-				<MetricCard icon={Database} label="Pool PostgreSQL" value={`${number(livePool.inUse)}/${number(livePool.max)}`} note={`${number(livePool.waiting)} aguardando · ${number(livePool.idle)} ociosa(s)`} tone={Number(livePool.waiting) ? "orange" : "green"} />
-				<MetricCard icon={Clock3} label="Espera do pool" value={`${number(pool.wait_avg_ms)} ms`} note={`Max ${number(pool.wait_max_ms)} ms · ${number(pool.timeouts)} timeout(s)`} tone={Number(pool.timeouts) ? "red" : Number(pool.wait_max_ms) > 500 ? "orange" : "green"} />
-				<MetricCard icon={Download} label="Resposta HTTP" value={fileSize(totals.response_bytes)} note={`P50 ${number(totals.p50_ms)} ms · P99 ${number(totals.p99_ms)} ms`} />
-				<MetricCard icon={Smartphone} label="Service worker" value={number(sw.clients)} note={`${number(sw.failures)} falha(s) critica(s) · ${number(sw.network_failures)} oscilacao(oes) de rede`} tone={Number(sw.failures) ? "red" : Number(sw.network_failures) ? "orange" : "green"} />
+		<div>
+			<section className="metrics">
+				<MetricCard
+					icon={Server}
+					label="APIs online"
+					value={`${status.summary?.online || 0}/${status.summary?.total || 0}`}
+					note={`${status.summary?.offline || 0} indisponível(is) · ${status.summary?.disabled || 0} opcional(is) desativada(s)`}
+					tone={status.summary?.offline ? "red" : "green"}
+				/>
+				<MetricCard
+					icon={Users}
+					label="Usuários online"
+					value={number(presence.online_users)}
+					note="Ativos nos últimos 5 minutos"
+					tone="green"
+				/>
+				<MetricCard
+					icon={Eye}
+					label="Visitas hoje"
+					value={number(sw.visits_today)}
+					note={`${number(sw.unique_visitors_today)} dispositivo(s) único(s)`}
+					tone="blue"
+				/>
+				<MetricCard
+					icon={CalendarDays}
+					label="Visitas no mês"
+					value={number(sw.visits_month)}
+					note={`${number(sw.unique_visitors_month)} dispositivo(s) único(s)`}
+					tone="blue"
+				/>
+				<MetricCard
+					icon={ScrollText}
+					label="Visitas registradas"
+					value={number(sw.visits_total)}
+					note={`${number(sw.unique_visitors_total)} dispositivo(s) no histórico`}
+					tone="blue"
+				/>
+				<MetricCard
+					icon={UsersRound}
+					label="Pessoas no mês"
+					value={number(presence.users_month)}
+					note="Usuários autenticados no período"
+					tone="green"
+				/>
+				<MetricCard
+					icon={UsersRound}
+					label="Pessoas no total"
+					value={number(presence.users_total)}
+					note="Usuários autenticados distintos"
+					tone="green"
+				/>
+				<MetricCard
+					icon={Activity}
+					label="Requisições"
+					value={number(totals.total_requests)}
+					note={`Últimas ${dashboard.hours || 24} horas`}
+				/>
+				<MetricCard
+					icon={Gauge}
+					label="Requisições/min"
+					value={number(totals.requests_per_minute)}
+					note="Média da janela selecionada"
+				/>
+				<MetricCard
+					icon={AlertTriangle}
+					label="Erros 5xx"
+					value={number(totals.errors_5xx)}
+					note={`${number(totals.errors_4xx)} respostas 4xx operacionais · ${number(totals.expected_errors_4xx)} esperadas`}
+					tone={Number(totals.errors_5xx) ? "red" : "green"}
+				/>
+				<MetricCard
+					icon={Gauge}
+					label="Latência p95"
+					value={latencyRange(totals)}
+					note={`Faixa estimada · média de ${number(totals.avg_ms)} ms`}
+					tone={p95Tone}
+				/>
+				<MetricCard
+					icon={Database}
+					label="Consultas SQL"
+					value={number(queries.total_queries)}
+					note={`${number(queries.errors)} com erro`}
+					tone={Number(queries.errors) ? "red" : "blue"}
+				/>
+				<MetricCard
+					icon={Database}
+					label="Pool PostgreSQL"
+					value={`${number(livePool.inUse)}/${number(livePool.max)}`}
+					note={`${number(livePool.waiting)} aguardando · ${number(livePool.idle)} ociosa(s)`}
+					tone={Number(livePool.waiting) ? "orange" : "green"}
+				/>
+				<MetricCard
+					icon={Clock3}
+					label="Espera do pool"
+					value={`${number(pool.wait_avg_ms)} ms`}
+					note={`Máx. ${number(pool.wait_max_ms)} ms · ${number(pool.timeouts)} timeout(s)`}
+					tone={Number(pool.timeouts) ? "red" : Number(pool.wait_max_ms) > 500 ? "orange" : "green"}
+				/>
+				<MetricCard
+					icon={Download}
+					label="Resposta HTTP"
+					value={fileSize(totals.response_bytes)}
+					note={`P50 ${number(totals.p50_ms)} ms · P99 ${number(totals.p99_ms)} ms`}
+				/>
+				<MetricCard
+					icon={Smartphone}
+					label="Service worker"
+					value={number(sw.clients)}
+					note={`${number(sw.failures)} falha(s) crítica(s) · ${number(sw.network_failures)} oscilação(ões) de rede`}
+					tone={Number(sw.failures) ? "red" : Number(sw.network_failures) ? "orange" : "green"}
+				/>
 			</section>
 
 			<SystemTopology dashboard={dashboard} />
-
-			<section className="maintenance-panel">
-				<div className="maintenance-panel-heading"><div><BarChart3 size={20} /><span><strong>Visitas por mes</strong><small>Acessos consolidados sem manter logs individuais indefinidamente.</small></span></div></div>
-				<MonthlyVisitsChart items={sw.monthly_visits || []} />
-			</section>
-
-			<section className="maintenance-panel maintenance-graph-panel">
-				<div className="maintenance-panel-heading"><div><BarChart3 size={20} /><span><strong>Volume e quedas</strong><small>Requisicoes agrupadas por hora; marcacao vermelha indica erro 5xx.</small></span></div></div>
-				<RequestsChart items={dashboard?.metrics?.timeline || []} />
-			</section>
-
-			<div className="maintenance-two-columns">
-				<section className="maintenance-panel">
-					<div className="maintenance-panel-heading"><div><Server size={20} /><span><strong>Servicos monitorados</strong><small>Resposta atual das integracoes e componentes internos.</small></span></div></div>
-				<div className="maintenance-service-list">
-					{(status.services || []).map((service) => (
-						<div key={service.id}><span className={service.status === "online" ? "online" : service.status === "disabled" ? "disabled" : "offline"}>{service.status === "online" ? <CheckCircle2 size={18} /> : service.status === "disabled" ? <Clock3 size={18} /> : <XCircle size={18} />}</span><p><strong>{service.name}</strong><small>{service.status === "online" ? `${service.details?.responseMs ?? "-"} ms` : service.reason}</small></p></div>
-					))}
-				</div>
+			<div className="split chart-split">
+				<section className="panel">
+					<Heading
+						icon={BarChart3}
+						title="Visitas por mês"
+						subtitle="Acessos consolidados sem manter logs individuais indefinidamente."
+					/>
+					<MonthlyVisitsChart items={sw.monthly_visits || []} />
 				</section>
-
-				<section className="maintenance-panel">
-					<div className="maintenance-panel-heading"><div><Smartphone size={20} /><span><strong>PWA e service worker</strong><small>Versoes, ativacoes e falhas de navegacao.</small></span></div></div>
-				<div className="maintenance-sw-summary"><div><small>Eventos</small><strong>{number(sw.total)}</strong></div><div><small>Clientes</small><strong>{number(sw.clients)}</strong></div><div><small>Falhas criticas</small><strong>{number(sw.failures)}</strong></div></div>
-				<div className="maintenance-version-list">
-					{(sw.versions || []).map((item) => <div key={item.version}><code>{item.version}</code><span>{item.events} eventos</span><small>{dateTime(item.last_seen_at)}</small></div>)}
-					{!(sw.versions || []).length ? <p className="maintenance-empty">A telemetria aparecera quando os PWA atualizarem.</p> : null}
-				</div>
+				<section className="panel">
+					<Heading
+						icon={Activity}
+						title="Volume e quedas"
+						subtitle="Requisições agrupadas por hora; marcação vermelha indica erro 5xx."
+					/>
+					<Bars items={dashboard?.metrics?.timeline || []} />
 				</section>
 			</div>
-
-			<section className="maintenance-panel">
-				<div className="maintenance-panel-heading"><div><Activity size={20} /><span><strong>Rotas com maior impacto</strong><small>Rotas acessadas no periodo, consolidadas sem registrar acessos individuais.</small></span></div></div>
-				<div className="maintenance-table-wrap"><table><thead><tr><th>Metodo</th><th>Rota</th><th>Acessos</th><th>Media</th><th>P95</th><th>Erros 5xx</th></tr></thead><tbody>{(dashboard?.metrics?.topRoutes || []).map((item) => <tr key={`${item.method}-${item.route}`}><td><b>{item.method}</b></td><td><code>{item.route}</code></td><td>{number(item.requests)}</td><td>{number(item.avg_ms)} ms</td><td>{number(item.p95_ms)} ms</td><td className={Number(item.errors_5xx) ? "danger" : ""}>{number(item.errors_5xx)}</td></tr>)}</tbody></table>{!(dashboard?.metrics?.topRoutes || []).length ? <p className="maintenance-empty">As rotas aparecerao apos os primeiros acessos ao sistema.</p> : null}</div>
+			<div className="split">
+				<section className="panel">
+					<Heading
+						icon={Settings}
+						title="Serviços monitorados"
+						subtitle="Resposta atual das integrações e componentes internos."
+					/>
+					<div className="service-grid">
+						{(status.services || []).map((service) => (
+							<div className="service-row" key={service.id || service.name}>
+								<ServiceInfo service={service} />
+							</div>
+						))}
+						{!status.services?.length ? <p className="empty">Serviços aguardando leitura.</p> : null}
+					</div>
+				</section>
+				<section className="panel">
+					<Heading
+						icon={Smartphone}
+						title="PWA e service worker"
+						subtitle="Versões, ativações e falhas de navegação."
+					/>
+					<div className="panel-body">
+						<div className="mini-metrics">
+							<div>
+								<small>Eventos</small>
+								<strong>{number(sw.total)}</strong>
+							</div>
+							<div>
+								<small>Clientes</small>
+								<strong>{number(sw.clients)}</strong>
+							</div>
+							<div>
+								<small>Falhas críticas</small>
+								<strong className={Number(sw.failures) ? "count-bad" : "green-text"}>
+									{number(sw.failures)}
+								</strong>
+							</div>
+						</div>
+						<h3>Versões e últimos eventos</h3>
+						<ul className="event-list">
+							{(sw.versions || []).map((item) => (
+								<li key={item.version}>
+									<code>{item.version}</code>
+									<span>{item.events} eventos</span>
+									<time>{dateTime(item.last_seen_at)}</time>
+								</li>
+							))}
+						</ul>
+						{!sw.versions?.length ? (
+							<p className="empty">A telemetria aparecerá quando os PWA atualizarem.</p>
+						) : null}
+					</div>
+				</section>
+			</div>
+			<section className="panel">
+				<Heading
+					icon={Activity}
+					title="Rotas com maior impacto"
+					subtitle="Rotas acessadas no período, consolidadas sem registrar acessos individuais."
+				/>
+				<div className="table-wrap" tabIndex={0}>
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Método</th>
+								<th scope="col">Rota</th>
+								<th scope="col">Acessos</th>
+								<th scope="col">Média</th>
+								<th scope="col">P95</th>
+								<th scope="col">Erros 5xx</th>
+							</tr>
+						</thead>
+						<tbody>
+							{(dashboard?.metrics?.topRoutes || []).map((item) => (
+								<tr key={`${item.method}-${item.route}`}>
+									<td>
+										<b className={"method " + item.method.toLowerCase()}>{item.method}</b>
+									</td>
+									<td>
+										<code className="route">{item.route}</code>
+									</td>
+									<td>{number(item.requests)}</td>
+									<td>{number(item.avg_ms)} ms</td>
+									<td className={item.p95_ms > 1000 ? "high-latency" : ""}>{number(item.p95_ms)} ms</td>
+									<td className={Number(item.errors_5xx) ? "count-bad" : ""}>{number(item.errors_5xx)}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+					{!(dashboard?.metrics?.topRoutes || []).length ? (
+						<p className="empty">As rotas aparecerão após os primeiros acessos ao sistema.</p>
+					) : null}
+				</div>
 			</section>
 
-			<div className="maintenance-two-columns">
-				<section className="maintenance-panel">
-					<div className="maintenance-panel-heading"><div><ExternalLink size={20} /><span><strong>Integracoes externas</strong><small>Tempos agregados por provedor e etapa, sem payloads ou identificadores.</small></span></div></div>
-					<div className="maintenance-table-wrap"><table><thead><tr><th>Provedor</th><th>Etapa</th><th>Chamadas</th><th>P95</th><th>Falhas</th><th>Timeouts</th></tr></thead><tbody>{integrations.map((item) => <tr key={`${item.name}-${item.stage}`}><td><b>{item.name}</b></td><td>{item.stage}</td><td>{number(item.calls)}</td><td>{number(item.p95_ms)} ms</td><td className={Number(item.failures) ? "danger" : ""}>{number(item.failures)}</td><td>{number(item.timeouts)}</td></tr>)}</tbody></table>{!integrations.length ? <p className="maintenance-empty">Ainda nao ha execucoes de integracoes nesta janela.</p> : null}</div>
+			<div className="split">
+				<section className="panel">
+					<Heading
+						icon={ExternalLink}
+						title="Integrações externas"
+						subtitle="Tempos agregados por provedor e etapa, sem payloads ou identificadores."
+					/>
+					<div className="table-wrap" tabIndex={0}>
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">Provedor</th>
+									<th scope="col">Etapa</th>
+									<th scope="col">Chamadas</th>
+									<th scope="col">P95</th>
+									<th scope="col">Falhas</th>
+									<th scope="col">Timeouts</th>
+								</tr>
+							</thead>
+							<tbody>
+								{integrations.map((item) => (
+									<tr key={`${item.name}-${item.stage}`}>
+										<td>
+											<b>{item.name}</b>
+										</td>
+										<td>{item.stage}</td>
+										<td>{number(item.calls)}</td>
+										<td className={item.p95_ms > 1000 ? "high-latency" : ""}>{number(item.p95_ms)} ms</td>
+										<td className={Number(item.failures) ? "count-bad" : ""}>{number(item.failures)}</td>
+										<td className={Number(item.timeouts) ? "count-bad" : ""}>{number(item.timeouts)}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+						{!integrations.length ? (
+							<p className="empty">Ainda não há execuções de integrações nesta janela.</p>
+						) : null}
+					</div>
 				</section>
-				<section className="maintenance-panel">
-					<div className="maintenance-panel-heading"><div><Clock3 size={20} /><span><strong>Jobs criticos</strong><small>Duracao, volume processado e falhas das sincronizacoes observadas.</small></span></div></div>
-					<div className="maintenance-table-wrap"><table><thead><tr><th>Job</th><th>Etapa</th><th>Execucoes</th><th>P95</th><th>Processados</th><th>Falhas</th></tr></thead><tbody>{jobs.map((item) => <tr key={`${item.name}-${item.stage}`}><td><b>{item.name}</b></td><td>{item.stage}</td><td>{number(item.calls)}</td><td>{number(item.p95_ms)} ms</td><td>{number(item.processed)}</td><td className={Number(item.failures) ? "danger" : ""}>{number(item.failures)}</td></tr>)}</tbody></table>{!jobs.length ? <p className="maintenance-empty">Ainda nao ha execucoes de jobs nesta janela.</p> : null}</div>
+				<section className="panel">
+					<Heading
+						icon={Clock3}
+						title="Jobs críticos"
+						subtitle="Duração, volume processado e falhas das sincronizações observadas."
+					/>
+					<div className="table-wrap" tabIndex={0}>
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">Job</th>
+									<th scope="col">Etapa</th>
+									<th scope="col">Execuções</th>
+									<th scope="col">P95</th>
+									<th scope="col">Processados</th>
+									<th scope="col">Falhas</th>
+								</tr>
+							</thead>
+							<tbody>
+								{jobs.map((item) => (
+									<tr key={`${item.name}-${item.stage}`}>
+										<td>
+											<b>{item.name}</b>
+										</td>
+										<td>{item.stage}</td>
+										<td>{number(item.calls)}</td>
+										<td className={item.p95_ms > 1000 ? "high-latency" : ""}>{number(item.p95_ms)} ms</td>
+										<td>{number(item.processed)}</td>
+										<td className={Number(item.failures) ? "count-bad" : ""}>{number(item.failures)}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+						{!jobs.length ? <p className="empty">Ainda não há execuções de jobs nesta janela.</p> : null}
+					</div>
 				</section>
 			</div>
 		</div>
 	);
 }
+
 function ControlTab({ state, onChanged }) {
-	const [form, setForm] = useState({ message: "Estamos realizando uma manutencao programada. Voltaremos em breve.", reason: "", duration: "60", unit: "minutes", redirectEnabled: false, redirectUrl: "", confirmation: "" });
+	const [form, setForm] = useState({
+		message: "Estamos realizando uma manutencao programada. Voltaremos em breve.",
+		reason: "",
+		duration: "60",
+		unit: "minutes",
+		redirectEnabled: false,
+		redirectUrl: "",
+		confirmation: "",
+	});
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 
 	const submit = async (event) => {
-		event.preventDefault(); setSaving(true); setError("");
+		event.preventDefault();
+		setSaving(true);
+		setError("");
 		try {
 			const multiplier = form.unit === "hours" ? 60 : 1;
-			await activateMaintenance({ ...form, durationMinutes: form.duration ? Number(form.duration) * multiplier : null });
+			await activateMaintenance({
+				...form,
+				durationMinutes: form.duration ? Number(form.duration) * multiplier : null,
+			});
 			setForm((current) => ({ ...current, confirmation: "" }));
 			await onChanged();
-		} catch (caught) { setError(caught.message || "Nao foi possivel ativar a manutencao."); }
-		finally { setSaving(false); }
+		} catch (caught) {
+			setError(caught.message || "Nao foi possivel ativar a manutencao.");
+		} finally {
+			setSaving(false);
+		}
 	};
 
 	const deactivate = async () => {
-		setSaving(true); setError("");
-		try { await deactivateMaintenance(); await onChanged(); }
-		catch (caught) { setError(caught.message || "Nao foi possivel liberar o sistema."); }
-		finally { setSaving(false); }
+		setSaving(true);
+		setError("");
+		try {
+			await deactivateMaintenance();
+			await onChanged();
+		} catch (caught) {
+			setError(caught.message || "Nao foi possivel liberar o sistema.");
+		} finally {
+			setSaving(false);
+		}
 	};
 
 	return (
-		<div className="maintenance-control-grid">
-			<section className={`maintenance-current-state ${state?.active ? "is-active" : ""}`}>
-				<span>{state?.active ? <Wrench size={28} /> : <CheckCircle2 size={28} />}</span>
-				<div><small>Estado atual</small><h2>{state?.active ? "Site em manutencao" : "Operacao liberada"}</h2><p>{state?.active ? `Ativa desde ${dateTime(state.startedAt)}` : "Todas as paginas e APIs estao disponiveis."}</p>{state?.scheduledEndAt ? <b>Retorno automatico em {dateTime(state.scheduledEndAt)}</b> : null}</div>
-				{state?.active ? <button type="button" onClick={deactivate} disabled={saving}><Power size={19} />Encerrar manutencao</button> : null}
+		<div className={state?.active ? "active-layout" : "control-layout"}>
+			<section className="panel current-state">
+				<Heading
+					icon={state?.active ? Wrench : CheckCircle2}
+					title="Estado atual"
+					subtitle="Disponibilidade do sistema"
+					tone={state?.active ? "amber" : "green"}
+				/>
+				<div className="panel-body">
+					<div className={"state-display" + (state?.active ? " pending" : "")}>
+						<i className="dot" />
+						{state?.active ? "Site em manutenção" : "Operação liberada"}
+					</div>
+					{state?.active ? (
+						<>
+							<p>Ativa desde {dateTime(state.startedAt)}</p>
+							{state.message ? <p className="active-message">{state.message}</p> : null}
+							{state.scheduledEndAt ? (
+								<p>
+									<b>Retorno automático em {dateTime(state.scheduledEndAt)}</b>
+								</p>
+							) : null}
+							{state.redirectEnabled ? <p>Redirecionamento: {state.redirectUrl}</p> : null}
+							<button className="button primary full" type="button" onClick={deactivate} disabled={saving}>
+								<Power size={19} />
+								Encerrar manutenção
+							</button>
+							{error ? (
+								<p className="alert-error" role="alert">
+									{error}
+								</p>
+							) : null}
+						</>
+					) : (
+						<p>Todas as páginas e APIs estão disponíveis.</p>
+					)}
+				</div>
 			</section>
-
 			{!state?.active ? (
-				<form className="maintenance-control-form" onSubmit={submit}>
-					<div className="maintenance-form-heading"><div><Power size={22} /><span><strong>Ativar manutencao global</strong><small>Todos os acessos, exceto este painel, receberao a pagina de manutencao.</small></span></div></div>
-					<label><span>Mensagem para os usuarios</span><textarea value={form.message} onChange={(event) => setForm({ ...form, message: event.target.value })} rows={3} maxLength={600} required /></label>
-					<label><span>Motivo interno</span><input value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} placeholder="Ex.: Atualizacao do banco e reinicio das APIs" maxLength={600} /></label>
-					<div className="maintenance-duration-row"><label><span>Tempo automatico</span><input type="number" min="1" value={form.duration} onChange={(event) => setForm({ ...form, duration: event.target.value })} /></label><label><span>Unidade</span><select value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })}><option value="minutes">Minutos</option><option value="hours">Horas</option></select></label></div>
-					<label className="maintenance-toggle"><input type="checkbox" checked={form.redirectEnabled} onChange={(event) => setForm({ ...form, redirectEnabled: event.target.checked })} /><span><b>Redirecionar usuarios</b><small>Use durante a migracao para outro dominio.</small></span></label>
-					{form.redirectEnabled ? <label><span>Endereco de destino</span><div className="maintenance-input-icon"><ExternalLink size={18} /><input type="url" value={form.redirectUrl} onChange={(event) => setForm({ ...form, redirectUrl: event.target.value })} placeholder="https://novo-dominio.exemplo.com.br" required /></div></label> : null}
-					<div className="maintenance-danger-zone"><AlertTriangle size={21} /><div><strong>Confirmacao obrigatoria</strong><p>Digite <b>MANUTENCAO</b> para bloquear o sistema.</p><input value={form.confirmation} onChange={(event) => setForm({ ...form, confirmation: event.target.value })} placeholder="MANUTENCAO" autoComplete="off" /></div></div>
-					{error ? <p className="maintenance-form-error">{error}</p> : null}
-					<button className="maintenance-activate-button" type="submit" disabled={saving || form.confirmation.trim().toUpperCase() !== "MANUTENCAO"}><Power size={20} />{saving ? "Ativando..." : "Ativar manutencao"}</button>
-				</form>
+				<section className="panel">
+					<Heading
+						icon={Power}
+						title="Ativar manutenção global"
+						subtitle="Todos os acessos, exceto este painel, receberão a página de manutenção."
+						tone="red"
+					/>
+					<form className="panel-body" onSubmit={submit}>
+						<label>
+							<span>Mensagem para os usuários</span>
+							<textarea
+								value={form.message}
+								onChange={(event) => setForm({ ...form, message: event.target.value })}
+								rows={3}
+								maxLength={600}
+								required
+							/>
+						</label>
+						<label>
+							<span>Motivo interno</span>
+							<input
+								value={form.reason}
+								onChange={(event) => setForm({ ...form, reason: event.target.value })}
+								placeholder="Ex.: Atualização do banco e reinício das APIs"
+								maxLength={600}
+							/>
+						</label>
+						<div className="field-grid">
+							<label>
+								<span>Tempo automático</span>
+								<input
+									type="number"
+									min="1"
+									value={form.duration}
+									onChange={(event) => setForm({ ...form, duration: event.target.value })}
+								/>
+							</label>
+							<label>
+								<span>Unidade</span>
+								<select
+									value={form.unit}
+									onChange={(event) => setForm({ ...form, unit: event.target.value })}
+								>
+									<option value="minutes">Minutos</option>
+									<option value="hours">Horas</option>
+								</select>
+							</label>
+						</div>
+						<div className="toggle-box">
+							<label className="check-label">
+								<input
+									type="checkbox"
+									checked={form.redirectEnabled}
+									onChange={(event) => setForm({ ...form, redirectEnabled: event.target.checked })}
+								/>
+								<span>
+									<b>Redirecionar usuários</b>
+									<small>Use durante a migração para outro domínio.</small>
+								</span>
+							</label>
+							{form.redirectEnabled ? (
+								<label>
+									<span>Endereço de destino</span>
+									<div className="url-field">
+										<ExternalLink size={18} />
+										<input
+											type="url"
+											value={form.redirectUrl}
+											onChange={(event) => setForm({ ...form, redirectUrl: event.target.value })}
+											placeholder="https://novo-dominio.exemplo.com.br"
+											required
+										/>
+									</div>
+								</label>
+							) : null}
+						</div>
+						<div className="danger-box">
+							<div className="danger-title">
+								<AlertTriangle size={21} />
+								<div>
+									<strong>Confirmação obrigatória</strong>
+									<p>
+										Digite <b>MANUTENCAO</b> para bloquear o sistema.
+									</p>
+								</div>
+							</div>
+							<input
+								id="confirmation"
+								aria-label="Confirmação de manutenção"
+								value={form.confirmation}
+								onChange={(event) => setForm({ ...form, confirmation: event.target.value })}
+								placeholder="MANUTENCAO"
+								autoComplete="off"
+							/>
+						</div>
+						{error ? (
+							<p className="alert-error" role="alert">
+								{error}
+							</p>
+						) : null}
+						<button
+							className="button danger full"
+							type="submit"
+							disabled={saving || form.confirmation.trim().toUpperCase() !== "MANUTENCAO"}
+						>
+							<Power size={20} />
+							{saving ? "Ativando..." : "Ativar manutenção"}
+						</button>
+					</form>
+				</section>
 			) : null}
 		</div>
 	);
 }
-
 function HistoryTab({ history, page, onPage }) {
 	const pages = Math.max(1, Math.ceil(Number(history?.total || 0) / Number(history?.limit || 10)));
 	return (
-		<section className="maintenance-panel">
-			<div className="maintenance-panel-heading"><div><History size={21} /><span><strong>Historico de manutencoes</strong><small>Responsavel, periodo, duracao e forma de encerramento.</small></span></div></div>
-			<div className="maintenance-history-list">{(history?.items || []).map((item) => <article key={item.id}><span className={item.ended_at ? "finished" : "running"}>{item.ended_at ? <CheckCircle2 size={19} /> : <Clock3 size={19} />}</span><div><div><strong>{item.reason || "Manutencao do sistema"}</strong><small>{item.ended_at ? "Finalizada" : "Em andamento"}</small></div><p>{item.message}</p><dl><div><dt>Inicio</dt><dd>{dateTime(item.started_at)}</dd></div><div><dt>Fim</dt><dd>{dateTime(item.ended_at)}</dd></div><div><dt>Duracao</dt><dd>{item.ended_at ? duration(item.duration_seconds) : "Em andamento"}</dd></div><div><dt>Responsavel</dt><dd>{item.started_by_name || "Sistema"}</dd></div><div><dt>Encerramento</dt><dd>{item.ended_reason === "AUTO" ? "Automatico" : item.ended_reason === "MANUAL" ? "Manual" : "-"}</dd></div></dl></div></article>)}{!(history?.items || []).length ? <p className="maintenance-empty">Nenhuma manutencao registrada.</p> : null}</div>
-			<div className="maintenance-pagination"><button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Anterior</button><span>Pagina {page} de {pages}</span><button type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>Proxima</button></div>
+		<section className="panel">
+			<Heading
+				icon={History}
+				title="Histórico de manutenções"
+				subtitle="Responsável, período, duração e forma de encerramento."
+			/>
+			<div className="history-list">
+				{(history?.items || []).map((item) => (
+					<article className="history-item" key={item.id}>
+						<span className={"icon-tile " + (item.ended_at ? "green" : "amber")}>
+							{item.ended_at ? <CheckCircle2 size={19} /> : <Clock3 size={19} />}
+						</span>
+						<div className="history-content">
+							<div className="history-top">
+								<div>
+									<h3>{item.reason || "Manutenção do sistema"}</h3>
+									<p>{item.message}</p>
+								</div>
+								<span className={"status " + (item.ended_at ? "success" : "warn")}>
+									{item.ended_at ? "Finalizada" : "Em andamento"}
+								</span>
+							</div>
+							<dl className="history-details">
+								<div>
+									<dt>Início</dt>
+									<dd>{dateTime(item.started_at)}</dd>
+								</div>
+								<div>
+									<dt>Fim</dt>
+									<dd>{dateTime(item.ended_at)}</dd>
+								</div>
+								<div>
+									<dt>Duração</dt>
+									<dd>{item.ended_at ? duration(item.duration_seconds) : "Em andamento"}</dd>
+								</div>
+								<div>
+									<dt>Responsável</dt>
+									<dd>{item.started_by_name || "Sistema"}</dd>
+								</div>
+								<div>
+									<dt>Encerramento</dt>
+									<dd>
+										{item.ended_reason === "AUTO"
+											? "Automático"
+											: item.ended_reason === "MANUAL"
+												? "Manual"
+												: "-"}
+									</dd>
+								</div>
+							</dl>
+						</div>
+					</article>
+				))}
+				{!history?.items?.length ? <p className="empty">Nenhuma manutenção registrada.</p> : null}
+			</div>
+			<footer className="pagination">
+				<button
+					className="button secondary"
+					type="button"
+					disabled={page <= 1}
+					onClick={() => onPage(page - 1)}
+				>
+					<ChevronLeft size={16} />
+					Anterior
+				</button>
+				<span>
+					Página {page} de {pages}
+				</span>
+				<button
+					type="button"
+					className="button secondary"
+					disabled={page >= pages}
+					onClick={() => onPage(page + 1)}
+				>
+					Próxima
+					<ChevronRight size={16} />
+				</button>
+			</footer>
 		</section>
 	);
 }
@@ -348,94 +925,325 @@ function AppTab() {
 	const [form, setForm] = useState({ apk: null, versionName: "", versionCode: "", notes: "" });
 
 	const loadApp = useCallback(async () => {
-		setLoadingApp(true); setMessage("");
+		setLoadingApp(true);
+		setMessage("");
 		try {
 			const next = await getMobileAppDashboard();
 			setData(next);
 			setNotesDraft(next?.active?.notes || "");
+		} catch (caught) {
+			setMessage(caught.message || "Falha ao carregar os dados do aplicativo.");
+		} finally {
+			setLoadingApp(false);
 		}
-		catch (caught) { setMessage(caught.message || "Falha ao carregar os dados do aplicativo."); }
-		finally { setLoadingApp(false); }
 	}, []);
 
-	useEffect(() => { loadApp(); }, [loadApp]);
+	useEffect(() => {
+		loadApp();
+	}, [loadApp]);
 
 	const submit = async (event) => {
 		event.preventDefault();
-		if (!form.apk) { setMessage("Selecione o arquivo APK assinado."); return; }
-		setUploading(true); setMessage("");
+		const uploadForm = event.currentTarget;
+		if (!form.apk) {
+			setMessage("Selecione o arquivo APK assinado.");
+			return;
+		}
+		setUploading(true);
+		setMessage("");
 		try {
 			await uploadMobileApp(form);
 			setForm({ apk: null, versionName: "", versionCode: "", notes: "" });
-			event.currentTarget.reset();
+			uploadForm.reset();
 			await loadApp();
 			setMessage("Nova versao publicada. O link de download ja foi atualizado.");
-		} catch (caught) { setMessage(caught.message || "Nao foi possivel publicar o APK."); }
-		finally { setUploading(false); }
+		} catch (caught) {
+			setMessage(caught.message || "Nao foi possivel publicar o APK.");
+		} finally {
+			setUploading(false);
+		}
 	};
 
 	const saveNotes = async () => {
 		if (!data?.active?.id) return;
-		setSavingNotes(true); setMessage("");
+		setSavingNotes(true);
+		setMessage("");
 		try {
 			await updateMobileAppReleaseNotes(data.active.id, notesDraft);
 			await loadApp();
-			setMessage("Novidades da versao atualizadas. Elas ja estao disponiveis no aplicativo e no rodape do site.");
-		} catch (caught) { setMessage(caught.message || "Nao foi possivel salvar as novidades."); }
-		finally { setSavingNotes(false); }
+			setMessage(
+				"Novidades da versao atualizadas. Elas ja estao disponiveis no aplicativo e no rodape do site.",
+			);
+		} catch (caught) {
+			setMessage(caught.message || "Nao foi possivel salvar as novidades.");
+		} finally {
+			setSavingNotes(false);
+		}
 	};
 
 	if (loadingApp && !data) return <Spinner fullScreen={false} />;
 	const metrics = data?.metrics || {};
 	const active = data?.active;
-	const officialDownloadUrl = data?.downloadUrl
-		? new URL(data.downloadUrl, window.location.origin).href
-		: "";
-	const maxDownloads = Math.max(1, ...(data?.timeline || []).map((item) => Number(item.downloads || 0)));
+	const officialDownloadUrl = data?.downloadUrl ? new URL(data.downloadUrl, window.location.origin).href : "";
 	return (
-		<div className="maintenance-tab-content maintenance-app-tab">
-			<section className="maintenance-metrics-grid">
-				<MetricCard icon={Download} label="Downloads" value={number(metrics.totalDownloads)} note={`${number(metrics.todayDownloads)} hoje`} tone="blue" />
-				<MetricCard icon={Smartphone} label="Online pelo app" value={number(metrics.online_android_users)} note="Ativos nos ultimos 5 minutos" tone="green" />
-				<MetricCard icon={Activity} label="GPS em tempo real" value={number(metrics.live_tracking_users)} note={`${number(metrics.enrolled_devices)} aparelho(s) ativado(s)`} tone="green" />
-				<MetricCard icon={Users} label="Usuarios no app hoje" value={number(metrics.android_users_today)} note={`${number(metrics.android_sessions_today)} sessao(oes)`} tone="blue" />
-				<MetricCard icon={PackageCheck} label="Versao publicada" value={active?.versionName || "Nenhuma"} note={active ? `${fileSize(active.fileSize)} · ${dateTime(active.uploadedAt)}` : "Envie o primeiro APK"} tone={active ? "green" : "orange"} />
+		<>
+			<section className="metrics app-metrics">
+				<MetricCard
+					icon={Download}
+					label="Downloads"
+					value={number(metrics.totalDownloads)}
+					note={`${number(metrics.todayDownloads)} hoje`}
+					tone="blue"
+				/>
+				<MetricCard
+					icon={Smartphone}
+					label="Online pelo app"
+					value={number(metrics.online_android_users)}
+					note="Ativos nos últimos 5 minutos"
+					tone="green"
+				/>
+				<MetricCard
+					icon={Activity}
+					label="GPS em tempo real"
+					value={number(metrics.live_tracking_users)}
+					note={`${number(metrics.enrolled_devices)} aparelho(s) ativado(s)`}
+					tone="green"
+				/>
+				<MetricCard
+					icon={Users}
+					label="Usuários no app hoje"
+					value={number(metrics.android_users_today)}
+					note={`${number(metrics.android_sessions_today)} sessão(ões)`}
+					tone="blue"
+				/>
+				<MetricCard
+					icon={PackageCheck}
+					label="Versão publicada"
+					value={active?.versionName || "Nenhuma"}
+					note={
+						active ? `${fileSize(active.fileSize)} · ${dateTime(active.uploadedAt)}` : "Envie o primeiro APK"
+					}
+					tone={active ? "green" : "orange"}
+				/>
 			</section>
-
-			<div className="maintenance-app-columns">
-				<section className="maintenance-panel maintenance-app-current">
-					<div className="maintenance-panel-heading"><div><Smartphone size={21} /><span><strong>Aplicativo publicado</strong><small>Este e o arquivo entregue pelo link oficial.</small></span></div></div>
-					{active ? <>
-						<div className="maintenance-app-version"><span><PackageCheck size={30} /></span><div><small>VERSAO ATUAL</small><h2>{active.versionName}</h2><p>Codigo {active.versionCode || "-"} · {fileSize(active.fileSize)}</p></div></div>
-						<dl className="maintenance-app-details"><div><dt>SHA-256</dt><dd><code>{active.sha256}</code></dd></div><div><dt>Publicado por</dt><dd>{active.uploadedByName}</dd></div><div><dt>Ultimo download</dt><dd>{dateTime(active.lastDownloadAt)}</dd></div></dl>
-						<label className="maintenance-app-notes"><span>Novidades desta versao</span><small>Escreva uma melhoria por linha. Este texto aparece no aplicativo após a atualização.</small><textarea rows={6} maxLength={1000} value={notesDraft} onChange={(event) => setNotesDraft(event.target.value)} placeholder={"Layout móvel corrigido\nMaps mais fácil de usar\nMelhorias de estabilidade"} /></label>
-						<button className="maintenance-app-publish" type="button" disabled={savingNotes} onClick={saveNotes}><PackageCheck size={19} />{savingNotes ? "Salvando..." : "Salvar novidades"}</button>
-						<div className="maintenance-app-share"><label htmlFor="maintenance-app-link">Link oficial para compartilhar</label><div><input id="maintenance-app-link" value={officialDownloadUrl} readOnly /><button type="button" onClick={async () => { await navigator.clipboard.writeText(officialDownloadUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }} title="Copiar link"><Copy size={17} />{copied ? "Copiado" : "Copiar"}</button></div></div>
-						<a className="maintenance-app-download" href={officialDownloadUrl}><Download size={19} />Baixar APK atual</a>
-					</> : <p className="maintenance-empty">Nenhum APK publicado. Use o formulario ao lado para liberar a primeira versao.</p>}
+			{message ? (
+				<div className="app-feedback" role="status">
+					{message}
+				</div>
+			) : null}
+			<div className="split release-layout">
+				<section className="panel">
+					<Heading
+						icon={Smartphone}
+						title="Aplicativo publicado"
+						subtitle="Este é o arquivo entregue pelo link oficial."
+						tone="blue"
+					>
+						{active ? (
+							<span className="status success">
+								<CheckCircle2 size={14} />
+								Atual
+							</span>
+						) : null}
+					</Heading>
+					<div className="panel-body">
+						{active ? (
+							<>
+								<div className="release">
+									<span className="icon-tile green large">
+										<PackageCheck size={30} />
+									</span>
+									<div>
+										<small>VERSÃO ATUAL</small>
+										<h3 className="release-number">{active.versionName}</h3>
+										<p>
+											Código {active.versionCode || "-"} · {fileSize(active.fileSize)}
+										</p>
+									</div>
+								</div>
+								<dl className="detail-list">
+									<div>
+										<dt>SHA-256</dt>
+										<dd>
+											<code>{active.sha256}</code>
+										</dd>
+									</div>
+									<div>
+										<dt>Publicado por</dt>
+										<dd>{active.uploadedByName}</dd>
+									</div>
+									<div>
+										<dt>Último download</dt>
+										<dd>{dateTime(active.lastDownloadAt)}</dd>
+									</div>
+								</dl>
+								<label className="published-notes">
+									<span>Novidades desta versão</span>
+									<small>
+										Escreva uma melhoria por linha. Este texto aparece no aplicativo após a atualização.
+									</small>
+									<textarea
+										rows={6}
+										maxLength={1000}
+										value={notesDraft}
+										onChange={(event) => setNotesDraft(event.target.value)}
+										placeholder={"Layout móvel corrigido\nMaps mais fácil de usar\nMelhorias de estabilidade"}
+									/>
+								</label>
+								<button
+									className="button primary full"
+									type="button"
+									disabled={savingNotes}
+									onClick={saveNotes}
+								>
+									<PackageCheck size={19} />
+									{savingNotes ? "Salvando..." : "Salvar novidades"}
+								</button>
+								<div className="share-link">
+									<label htmlFor="maintenance-app-link">Link oficial para compartilhar</label>
+									<div className="input-group">
+										<input id="maintenance-app-link" value={officialDownloadUrl} readOnly />
+										<button
+											className="button secondary"
+											type="button"
+											onClick={async () => {
+												await navigator.clipboard.writeText(officialDownloadUrl);
+												setCopied(true);
+												window.setTimeout(() => setCopied(false), 1800);
+											}}
+											title="Copiar link"
+										>
+											<Copy size={17} />
+											{copied ? "Copiado" : "Copiar"}
+										</button>
+									</div>
+								</div>
+								<a className="button primary full" href={officialDownloadUrl}>
+									<Download size={19} />
+									Baixar APK atual
+								</a>
+							</>
+						) : (
+							<p className="empty">
+								Nenhum APK publicado. Use o formulário ao lado para liberar a primeira versão.
+							</p>
+						)}
+					</div>
 				</section>
-
-				<form className="maintenance-panel maintenance-app-upload" onSubmit={submit}>
-					<div className="maintenance-panel-heading"><div><UploadCloud size={21} /><span><strong>Publicar nova versao</strong><small>O link muda de forma atomica e a versao anterior permanece no historico.</small></span></div></div>
-					<label className="maintenance-app-file"><UploadCloud size={25} /><span><b>{form.apk?.name || "Selecionar APK assinado"}</b><small>Arquivo .apk de ate 120 MB</small></span><input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(event) => setForm({ ...form, apk: event.target.files?.[0] || null })} required /></label>
-					<div className="maintenance-duration-row"><label><span>Versao</span><input value={form.versionName} onChange={(event) => setForm({ ...form, versionName: event.target.value })} placeholder="Ex.: 1.0.2" required /></label><label><span>Codigo</span><input type="number" min="1" value={form.versionCode} onChange={(event) => setForm({ ...form, versionCode: event.target.value })} placeholder="Ex.: 102" required /></label></div>
-					<label><span>Notas da versao</span><textarea rows={3} maxLength={1000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Principais alteracoes desta versao" /></label>
-					<button className="maintenance-app-publish" type="submit" disabled={uploading}><UploadCloud size={19} />{uploading ? "Publicando..." : "Publicar e atualizar link"}</button>
-				</form>
+				<AppPreview active={active} draft={form} notesDraft={notesDraft} />
+				<section className="panel">
+					<Heading
+						icon={UploadCloud}
+						title="Publicar nova versão"
+						subtitle="O link muda de forma atômica e a versão anterior permanece no histórico."
+						tone="blue"
+					/>
+					<form className="panel-body" onSubmit={submit}>
+						<label className="upload-zone">
+							<span className="icon-tile blue large">
+								<UploadCloud size={25} />
+							</span>
+							<span>
+								<b>{form.apk?.name || "Selecionar APK assinado"}</b>
+								<small>Arquivo .apk de até 120 MB</small>
+							</span>
+							<input
+								className="sr-only"
+								type="file"
+								accept=".apk,application/vnd.android.package-archive"
+								onChange={(event) => setForm({ ...form, apk: event.target.files?.[0] || null })}
+								required
+							/>
+						</label>
+						<div className="field-grid">
+							<label>
+								<span>Versão</span>
+								<input
+									value={form.versionName}
+									onChange={(event) => setForm({ ...form, versionName: event.target.value })}
+									placeholder="Ex.: 1.0.2"
+									required
+								/>
+							</label>
+							<label>
+								<span>Código</span>
+								<input
+									type="number"
+									min="1"
+									value={form.versionCode}
+									onChange={(event) => setForm({ ...form, versionCode: event.target.value })}
+									placeholder="Ex.: 102"
+									required
+								/>
+							</label>
+						</div>
+						<label>
+							<span>Notas da versão</span>
+							<textarea
+								rows={3}
+								maxLength={1000}
+								value={form.notes}
+								onChange={(event) => setForm({ ...form, notes: event.target.value })}
+								placeholder="Principais alterações desta versão"
+							/>
+						</label>
+						<button className="button primary full" type="submit" disabled={uploading}>
+							<UploadCloud size={19} />
+							{uploading ? "Publicando..." : "Publicar e atualizar link"}
+						</button>
+					</form>
+				</section>
 			</div>
-
-			{message ? <div className="maintenance-app-message">{message}</div> : null}
-
-			<section className="maintenance-panel">
-				<div className="maintenance-panel-heading"><div><BarChart3 size={21} /><span><strong>Downloads nos ultimos 14 dias</strong><small>Contagem agregada, sem armazenar IP ou historico individual.</small></span></div></div>
-				<div className="maintenance-app-chart">{(data?.timeline || []).map((item) => <div key={item.day} title={`${number(item.downloads)} download(s)`}><span style={{ height: `${Math.max(4, Number(item.downloads || 0) / maxDownloads * 100)}%` }} /><small>{new Date(`${item.day}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}</small></div>)}</div>
+			<section className="panel">
+				<Heading
+					icon={BarChart3}
+					title="Downloads nos últimos 14 dias"
+					subtitle="Contagem agregada, sem armazenar IP ou histórico individual."
+				/>
+				<Bars items={data?.timeline || []} downloads />
 			</section>
-
-			<section className="maintenance-panel">
-				<div className="maintenance-panel-heading"><div><History size={21} /><span><strong>Historico de versoes</strong><small>Auditoria das publicacoes e respectivos downloads.</small></span></div></div>
-				<div className="maintenance-table-wrap"><table><thead><tr><th>Versao</th><th>Publicada em</th><th>Tamanho</th><th>Downloads</th><th>Responsavel</th><th>Estado</th></tr></thead><tbody>{(data?.releases || []).map((item) => <tr key={item.id}><td><b>{item.versionName}</b><small className="maintenance-table-note">Codigo {item.versionCode || "-"}</small></td><td>{dateTime(item.uploadedAt)}</td><td>{fileSize(item.fileSize)}</td><td>{number(item.downloadCount)}</td><td>{item.uploadedByName}</td><td><span className={item.active ? "maintenance-release-active" : "maintenance-release-old"}>{item.active ? "Atual" : "Anterior"}</span></td></tr>)}</tbody></table>{!(data?.releases || []).length ? <p className="maintenance-empty">Nenhuma versao publicada.</p> : null}</div>
+			<section className="panel">
+				<Heading
+					icon={History}
+					title="Histórico de versões"
+					subtitle="Auditoria das publicações e respectivos downloads."
+				/>
+				<div className="table-wrap" tabIndex={0}>
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Versão</th>
+								<th scope="col">Publicada em</th>
+								<th scope="col">Tamanho</th>
+								<th scope="col">Downloads</th>
+								<th scope="col">Responsável</th>
+								<th scope="col">Estado</th>
+							</tr>
+						</thead>
+						<tbody>
+							{(data?.releases || []).map((item) => (
+								<tr key={item.id} className={item.active ? "current-release" : ""}>
+									<td>
+										<b>{item.versionName}</b>
+										<small className="table-small">Código {item.versionCode || "-"}</small>
+									</td>
+									<td>{dateTime(item.uploadedAt)}</td>
+									<td>{fileSize(item.fileSize)}</td>
+									<td>{number(item.downloadCount)}</td>
+									<td>{item.uploadedByName}</td>
+									<td>
+										<span className={item.active ? "status success" : "status"}>
+											{item.active ? "Atual" : "Anterior"}
+										</span>
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+					{!(data?.releases || []).length ? <p className="empty">Nenhuma versão publicada.</p> : null}
+				</div>
 			</section>
-		</div>
+		</>
 	);
 }
 
@@ -453,16 +1261,25 @@ export default function MaintenancePortal() {
 
 	const load = useCallback(async () => {
 		if (!isAdmin) return;
-		setRefreshing(true); setError("");
-		try { setDashboard(await getMaintenanceDashboard(hours)); }
-		catch (caught) { setError(caught.message || "Falha ao carregar o painel."); }
-		finally { setRefreshing(false); }
+		setRefreshing(true);
+		setError("");
+		try {
+			setDashboard(await getMaintenanceDashboard(hours));
+		} catch (caught) {
+			setError(caught.message || "Falha ao carregar o painel.");
+		} finally {
+			setRefreshing(false);
+		}
 	}, [hours, isAdmin]);
 
-	useEffect(() => { load(); }, [load]);
+	useEffect(() => {
+		load();
+	}, [load]);
 	useEffect(() => {
 		if (!isAdmin || activeTab !== "history") return;
-		getMaintenanceHistory({ page: historyPage, limit: 10 }).then(setHistoryData).catch((caught) => setError(caught.message));
+		getMaintenanceHistory({ page: historyPage, limit: 10 })
+			.then(setHistoryData)
+			.catch((caught) => setError(caught.message));
 	}, [activeTab, historyPage, isAdmin]);
 	useEffect(() => {
 		if (!isAdmin) return undefined;
@@ -470,31 +1287,215 @@ export default function MaintenancePortal() {
 		return () => window.clearInterval(timer);
 	}, [isAdmin, load]);
 
-	const tabItems = useMemo(() => [
-		{ id: "overview", label: "Visao geral", icon: Activity },
-		{ id: "app", label: "Aplicativo", icon: Smartphone },
-		{ id: "control", label: "Controle", icon: Power },
-		{ id: "history", label: "Historico", icon: History },
-	], []);
+	const tabItems = useMemo(
+		() => [
+			{ id: "overview", label: "Visão geral", icon: Activity },
+			{ id: "app", label: "Aplicativo", icon: Smartphone },
+			{ id: "control", label: "Controle", icon: Power },
+			{ id: "history", label: "Histórico", icon: History },
+		],
+		[],
+	);
 
 	if (loading) return <Spinner fullScreen />;
 	if (!currentUser) return <LoginForm redirectTo="/maintenance" />;
-	if (!isAdmin) return <main className="maintenance-denied"><ShieldCheck size={42} /><h1>Acesso exclusivo para administradores</h1><p>Sua conta esta autenticada, mas nao possui o cargo Admin.</p><button type="button" onClick={signOut}><LogOut size={18} />Sair desta conta</button></main>;
+	if (!isAdmin)
+		return (
+			<main className="maintenance-denied">
+				<ShieldCheck size={42} />
+				<h1>Acesso exclusivo para administradores</h1>
+				<p>Sua conta esta autenticada, mas nao possui o cargo Admin.</p>
+				<button type="button" onClick={signOut}>
+					<LogOut size={18} />
+					Sair desta conta
+				</button>
+			</main>
+		);
 
+	function navigateTabs(event) {
+		const index = tabItems.findIndex((item) => item.id === activeTab);
+		const next = {
+			ArrowRight: (index + 1) % tabItems.length,
+			ArrowLeft: (index + tabItems.length - 1) % tabItems.length,
+			Home: 0,
+			End: tabItems.length - 1,
+		}[event.key];
+		if (!Number.isInteger(next)) return;
+		event.preventDefault();
+		event.currentTarget.querySelectorAll("button")[next].focus();
+		setActiveTab(tabItems[next].id);
+	}
+	const offline = dashboard?.status?.summary?.offline;
+	const missing = !dashboard?.status?.summary?.total || error;
+	const degraded = dashboard?.status?.services?.some((item) => item.status === "degraded");
+	const status = dashboard?.state?.active
+		? "Em manutenção"
+		: missing
+			? "Sem leitura"
+			: offline
+				? "Serviços indisponíveis"
+				: degraded
+					? "Fluxo degradado"
+					: "Sistema online";
+	const tone = dashboard?.state?.active || offline ? "danger" : missing || degraded ? "warn" : "success";
 	return (
-		<main className="maintenance-admin-shell">
-			<header className="maintenance-admin-header"><div className="maintenance-admin-brand"><span><Wrench size={24} /></span><div><strong>Central de Manutencao</strong><small>Retiradas · ambiente de producao</small></div></div><div className="maintenance-admin-actions"><span className={dashboard?.state?.active ? "maintenance-status-live" : "maintenance-status-ok"}><i />{dashboard?.state?.active ? "Em manutencao" : "Sistema online"}</span><Link to="/"><ArrowLeft size={18} />Voltar ao sistema</Link><button type="button" onClick={signOut} title="Sair"><LogOut size={19} /></button></div></header>
-			<div className="maintenance-admin-body">
-				<section className="maintenance-admin-title"><div><small>OPERACAO E CONFIABILIDADE</small><h1>Saude do sistema</h1><p>Acompanhe APIs, banco, PWA, quedas e janelas de manutencao em um unico lugar.</p></div><div className="maintenance-filter"><select value={hours} onChange={(event) => setHours(Number(event.target.value))}><option value={6}>Ultimas 6 horas</option><option value={24}>Ultimas 24 horas</option><option value={168}>Ultimos 7 dias</option><option value={720}>Ultimos 30 dias</option></select><button type="button" onClick={load} disabled={refreshing}><RefreshCw size={18} className={refreshing ? "animate-spin" : ""} /></button></div></section>
-				<nav className="maintenance-tabs">{tabItems.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={activeTab === id ? "active" : ""} onClick={() => setActiveTab(id)}><Icon size={18} />{label}</button>)}</nav>
-				{error ? <div className="maintenance-admin-error"><AlertTriangle size={18} />{error}</div> : null}
-				{!dashboard && refreshing ? <Spinner fullScreen={false} /> : null}
-				{dashboard && activeTab === "overview" ? <OverviewTab dashboard={dashboard} /> : null}
-				{dashboard && activeTab === "control" ? <ControlTab state={dashboard.state} onChanged={load} /> : null}
-				{activeTab === "app" ? <AppTab /> : null}
-				{activeTab === "history" ? <HistoryTab history={historyData || dashboard?.history} page={historyPage} onPage={setHistoryPage} /> : null}
+		<div className="revo-maintenance">
+			<a className="skip" href="#maintenance-main">
+				Ir ao conteúdo
+			</a>
+			<div className="shell">
+				<aside className="sidebar">
+					<div className="brand">
+						<img src={logo} alt="REVO" />
+					</div>
+					<div className="sidebar-caption">CENTRAL DE MANUTENÇÃO</div>
+					<nav className="side-nav" aria-label="Navegação da central">
+						{tabItems.map(({ id, label, icon: Icon }) => (
+							<button
+								key={id}
+								type="button"
+								aria-current={activeTab === id ? "page" : undefined}
+								className={activeTab === id ? "active" : ""}
+								onClick={() => setActiveTab(id)}
+							>
+								<Icon size={18} />
+								{label}
+							</button>
+						))}
+					</nav>
+					<div className="side-footer">
+						<i className={"dot " + tone} /> REVO <span className="muted">· Central</span>
+					</div>
+				</aside>
+				<div className="workspace">
+					<header className="topbar">
+						<div className="top-title">
+							<span className="icon-tile blue">
+								<Settings size={21} />
+							</span>
+							<div>
+								<strong>Central de Manutenção</strong>
+								<small>Retiradas · {getAppBuildInfo().environment}</small>
+							</div>
+						</div>
+						<div className="top-actions">
+							<span className={"status " + tone}>
+								<i className="dot" />
+								{status}
+							</span>
+							<Link
+								to="/"
+								className="button secondary"
+								title="Voltar ao sistema"
+								aria-label="Voltar ao sistema"
+							>
+								<ArrowLeft size={18} />
+								<span>Voltar ao sistema</span>
+							</Link>
+							<button
+								className="button secondary icon-button"
+								type="button"
+								onClick={signOut}
+								title="Sair"
+								aria-label="Sair"
+							>
+								<LogOut size={19} />
+							</button>
+						</div>
+					</header>
+					<main id="maintenance-main">
+						<section className="hero">
+							<div className="hero-copy">
+								<img src={logo} alt="REVO" className="hero-logo" />
+								<h1>
+									Saúde do <span>sistema</span>
+								</h1>
+								<p>Acompanhe APIs, banco, PWA, quedas e janelas de manutenção em um único lugar.</p>
+								<div className="hero-stripe" />
+							</div>
+							<div className="hero-art">
+								<img src={retorninho} alt="Retorninho, mascote do REVO" />
+							</div>
+						</section>
+						<div className="toolbar">
+							<div className="tabs" role="tablist" aria-label="Seções da central" onKeyDown={navigateTabs}>
+								{tabItems.map(({ id, label, icon: Icon }) => (
+									<button
+										key={id}
+										id={"tab-" + id}
+										type="button"
+										role="tab"
+										aria-controls={"section-" + id}
+										aria-selected={id === activeTab}
+										tabIndex={id === activeTab ? 0 : -1}
+										onClick={() => setActiveTab(id)}
+									>
+										<Icon size={17} />
+										{label}
+									</button>
+								))}
+							</div>
+							<div className="period">
+								<select
+									aria-label="Período"
+									value={hours}
+									onChange={(event) => setHours(Number(event.target.value))}
+								>
+									<option value={6}>Últimas 6 horas</option>
+									<option value={24}>Últimas 24 horas</option>
+									<option value={168}>Últimos 7 dias</option>
+									<option value={720}>Últimos 30 dias</option>
+								</select>
+								<button
+									className="button secondary icon-button"
+									type="button"
+									title="Atualizar dados"
+									aria-label="Atualizar dados"
+									onClick={load}
+									disabled={refreshing}
+								>
+									<RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
+								</button>
+							</div>
+						</div>
+						{error ? (
+							<div className="alert-error" role="alert">
+								<AlertTriangle size={18} />
+								{error}
+							</div>
+						) : null}
+						{!dashboard && refreshing ? <Spinner fullScreen={false} /> : null}
+						{tabItems.map(({ id }) => (
+							<section
+								key={id}
+								role="tabpanel"
+								id={"section-" + id}
+								aria-labelledby={"tab-" + id}
+								hidden={activeTab !== id}
+								tabIndex={0}
+							>
+								{activeTab === id ? (
+									<>
+										{dashboard && activeTab === "overview" ? <OverviewTab dashboard={dashboard} /> : null}
+										{dashboard && activeTab === "control" ? (
+											<ControlTab state={dashboard.state} onChanged={load} />
+										) : null}
+										{activeTab === "app" ? <AppTab /> : null}
+										{activeTab === "history" ? (
+											<HistoryTab
+												history={historyData || dashboard?.history}
+												page={historyPage}
+												onPage={setHistoryPage}
+											/>
+										) : null}
+									</>
+								) : null}
+							</section>
+						))}
+						<footer className="page-footer">REVO · Central de Manutenção</footer>
+					</main>
+				</div>
 			</div>
-	</main>
+		</div>
 	);
 }
-
