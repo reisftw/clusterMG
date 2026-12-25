@@ -22,7 +22,9 @@ function planReview(state, yesterday, now, profiles) {
 		lastDay = yesterday;
 		nextReviewAt = now + SIX_HOURS;
 	}
-	const due = Object.keys(pending).sort().find(day => pending[day].retryAt <= now);
+	const due = Object.keys(pending)
+		.sort((a, b) => a.localeCompare(b))
+		.find(day => pending[day].retryAt <= now);
 	return { state: { ...state, pending, lastDay, nextReviewAt }, due };
 }
 
