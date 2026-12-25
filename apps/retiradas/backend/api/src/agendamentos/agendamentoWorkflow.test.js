@@ -35,6 +35,25 @@ test("conclusão automática de Aguardando cliente exige evidência, preserva hi
 	assert.deepEqual(events[0].slice(2, 4), [workflow.STATUS.CUSTOMER, workflow.STATUS.COMPLETED]);
 });
 
+test("identificador interno da rotina não pode resolver outro agendamento por chave legada", async t => {
+	const row = { id: "a", status: workflow.STATUS.RECONTACT, os: "0123" };
+	t.mock.method(db, "connect", async () => ({
+		release() {},
+		async query(sql, values) {
+			if (sql.includes("select * from agendamentos")) {
+				assert.equal(sql, "select * from agendamentos where id=$1 for update");
+				assert.deepEqual(values, ["a"]);
+				return { rows: [row] };
+			}
+			assert.ok(["begin", "rollback"].includes(sql));
+			return { rows: [] };
+		},
+	}));
+	await assert.rejects(workflow.transition(row.id, {
+		status: workflow.STATUS.COMPLETED, automatic: true, exactId: true, data: { os: "outra" },
+	}, { uid: "scheduler_agendamentos" }), { statusCode: 409 });
+});
+
 test("motivo obrigatório e reenvio com versão única", async t => {
 	for (const reason of [" ", "Outros", null, {}]) assert.throws(() => workflow.requiredReason(reason), { statusCode: 422 });
 	const row = { id: "a", status: workflow.STATUS.SENT, lock_version: 3 };

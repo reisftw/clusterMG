@@ -663,12 +663,14 @@ async function readOrderState(data, context) {
 async function reconcileAutomaticAppointment(record, context) {
 	const data = record.data || {};
 	const appointmentId = data.database_id || record.documentId;
+	const exactId = Boolean(data.database_id);
 	const stockReturn = findStockReturnEvidence(data, context.stockReturnMovements);
 	if (stockReturn) {
 		await context.workflow.transition(appointmentId, {
 			status: STATUS_COLLECTED,
 			reason: "Conclusão automática: devolução ao estoque confirmada pelo Playground.",
 			source: "playground_automatico",
+			exactId,
 			automatic: true,
 			data: {
 				os: data.os || "",
@@ -692,6 +694,7 @@ async function reconcileAutomaticAppointment(record, context) {
 			status: STATUS_RECONTACT,
 			reason: "O.S. ainda aberta no HubSoft após a data agendada.",
 			source: "hubsoft_automatico",
+			exactId,
 			automatic: true,
 			data: { os: data.os || "", checkedAt: context.checkedAt },
 		}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
@@ -703,6 +706,7 @@ async function reconcileAutomaticAppointment(record, context) {
 			? "Conclusão automática: cliente não possui mais O.S. aberta no HubSoft."
 			: "Conclusão confirmada por evidência do HubSoft.",
 		source: "hubsoft_automatico",
+		exactId,
 		automatic: true,
 		data: { os: data.os || "", checkedAt: context.checkedAt, evidence: orderState.reason },
 	}, { uid: "scheduler_agendamentos", nome: "Conciliação HubSoft" });
