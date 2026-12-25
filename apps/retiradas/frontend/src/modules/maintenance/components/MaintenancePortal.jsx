@@ -48,6 +48,7 @@ import {
 } from "../services/maintenanceService";
 import { getAppBuildInfo } from "../../../utils/appBuildInfo";
 import AppPreview from "./AppPreview";
+import { DEFAULT_MAINTENANCE_MESSAGE } from "./maintenanceMessage";
 import logo from "../assets/revo-logo.webp";
 import retorninho from "../assets/retorninho.png";
 import "./maintenance.css";
@@ -632,7 +633,7 @@ function OverviewTab({ dashboard }) {
 
 function ControlTab({ state, onChanged }) {
 	const [form, setForm] = useState({
-		message: "Estamos realizando uma manutencao programada. Voltaremos em breve.",
+		message: DEFAULT_MAINTENANCE_MESSAGE,
 		reason: "",
 		duration: "60",
 		unit: "minutes",
@@ -656,7 +657,7 @@ function ControlTab({ state, onChanged }) {
 			setForm((current) => ({ ...current, confirmation: "" }));
 			await onChanged();
 		} catch (caught) {
-			setError(caught.message || "Nao foi possivel ativar a manutencao.");
+			setError(caught.message || "Não foi possível ativar a manutenção.");
 		} finally {
 			setSaving(false);
 		}
@@ -669,7 +670,7 @@ function ControlTab({ state, onChanged }) {
 			await deactivateMaintenance();
 			await onChanged();
 		} catch (caught) {
-			setError(caught.message || "Nao foi possivel liberar o sistema.");
+			setError(caught.message || "Não foi possível liberar o sistema.");
 		} finally {
 			setSaving(false);
 		}
