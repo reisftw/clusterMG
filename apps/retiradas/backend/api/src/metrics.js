@@ -1,5 +1,6 @@
 const { AsyncLocalStorage } = require("node:async_hooks");
 const crypto = require("node:crypto");
+const { monitorEventLoopDelay } = require("node:perf_hooks");
 const db = require("./db");
 
 const asyncLocal = new AsyncLocalStorage();
@@ -43,6 +44,33 @@ let aggregateBuffer = new Map();
 let operationBuffer = new Map();
 let queryCardinalityBucket = "";
 let queryCardinality = new Set();
+let inFlight = 0;
+let peakInFlight = 0;
+let lastSample = null;
+let delay;
+let cpu;
+let sampleStart;
+
+function sampleRuntime() {
+	const elapsed = elapsedMs(sampleStart);
+	const usage = process.cpuUsage(cpu);
+	lastSample = {
+		window_ms: Math.round(elapsed),
+		peak_in_flight: peakInFlight,
+		event_loop_p99_ms: delay.count ? Math.round(delay.percentile(99) / 1e4) / 100 : null,
+		cpu_cores: elapsed > 0 ? Math.round((usage.user + usage.system) / elapsed) / 1000 : null,
+	};
+	delay.reset();
+	sampleStart = process.hrtime.bigint();
+	cpu = process.cpuUsage();
+	peakInFlight = inFlight;
+}
+
+function runtimeStats() {
+	if (!OBSERVABILITY_ENABLED) return null;
+	const { rss, heapUsed } = process.memoryUsage();
+	return { in_flight: inFlight, rss_bytes: rss, heap_used_bytes: heapUsed, last_sample: lastSample };
+}
 
 const LATENCY_BUCKETS = [50, 100, 250, 500, 1000, 2500, 5000];
 const LATENCY_COLUMNS = [
@@ -79,6 +107,7 @@ function elapsedMs(startNs) {
 function normalizePath(path = "") {
 	return String(path || "")
 		.split("?")[0]
+		.replace(/^(\/api\/uploads\/avatars)\/[^/]+$/, "$1/:avatar")
 		.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ":id")
 		.replace(/\b(?:\+?55)?\d{10,13}\b/g, ":id")
 		.replace(
@@ -550,7 +579,14 @@ async function initMetrics() {
 	await pruneAggregateMetrics();
 	global.__retiradasMetricsRecordQuery = recordQuery;
 	global.__retiradasMetricsRecordPool = recordPoolEvent;
+	if (OBSERVABILITY_ENABLED) {
+		delay = monitorEventLoopDelay({ resolution: 20 });
+		delay.enable();
+		cpu = process.cpuUsage();
+		sampleStart = process.hrtime.bigint();
+	}
 	flushTimer = setInterval(() => {
+		if (delay) sampleRuntime();
 		flushMetrics().catch((error) => {
 			console.error("[metrics] Falha ao enviar metricas:", error);
 		});
@@ -590,6 +626,15 @@ function metricsMiddleware(req, res, next) {
 
 	asyncLocal.run(context, () => {
 		res.setHeader("X-Request-Id", context.requestId);
+		inFlight++;
+		peakInFlight = Math.max(peakInFlight, inFlight);
+		const release = () => {
+			res.off("finish", release);
+			res.off("close", release);
+			inFlight--;
+		};
+		res.on("finish", release);
+		res.on("close", release);
 		res.on("finish", () => {
 			context.route = getRouteLabel(req);
 			const contentLength = Number(res.getHeader("content-length"));
@@ -943,6 +988,7 @@ async function getMaintenanceMetrics({ hours = 24 } = {}) {
 		},
 		timeline: timelineResult.rows.map((row) => mapAggregateRow(row)),
 		topRoutes,
+		runtime: runtimeStats(),
 		queries: {
 			total_queries: queryCount,
 			errors: numberValue(totalsResult.rows[0]?.query_errors),
@@ -1077,6 +1123,7 @@ async function resetMetricsController(_req, res, next) {
 
 module.exports = {
 	__testing: {
+		runtimeStats,
 		recordPoolEvent,
 		recordQuery,
 		LATENCY_COLUMNS,

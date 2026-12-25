@@ -6,6 +6,20 @@ process.env.PGPASSWORD ||= "test";
 
 const { __testing, metricsMiddleware } = require("./metrics");
 
+test("contagem de requisições não vaza no cancelamento nem desconta a mesma resposta duas vezes", () => {
+	const makeResponse = () => Object.assign(new EventEmitter(), { locals: {}, statusCode: 200, setHeader() {}, getHeader() {} });
+	const start = __testing.runtimeStats().in_flight;
+	const first = makeResponse(), second = makeResponse();
+	for (const res of [first, second]) metricsMiddleware({ method: "GET", url: "/api/test" }, res, () => {});
+	assert.equal(__testing.runtimeStats().in_flight, start + 2);
+	first.emit("finish");
+	first.emit("close");
+	assert.equal(__testing.runtimeStats().in_flight, start + 1);
+	second.emit("close");
+	assert.equal(__testing.runtimeStats().in_flight, start);
+	__testing.resetAggregateBuffer();
+});
+
 test("P99 indica a faixa, não cinco segundos exatos", () => {
 	const row = __testing.mapAggregateRow({ requests: 100, duration_le_100: 98,
 		duration_le_5000: 1, duration_gt_5000: 1, duration_max_ms: 6900 });
@@ -36,6 +50,7 @@ test("não soma SQL de job ou timeout de transação à espera HTTP e mantém o 
 });
 
 test("normaliza identificadores dinamicos sem multiplicar rotas", () => {
+	assert.equal(__testing.normalizePath("/api/uploads/avatars/user-abc.webp?v=1"), "/api/uploads/avatars/:avatar");
 	assert.equal(
 		__testing.normalizePath("/api/users/123456/profile?full=true"),
 		"/api/users/:id/profile",

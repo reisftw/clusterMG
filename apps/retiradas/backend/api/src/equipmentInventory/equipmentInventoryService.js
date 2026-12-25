@@ -38,11 +38,11 @@ let status = { state: "NEVER_RUN" };
 let eventsReconciledAt = 0;
 let incrementalRunning = null;
 let workerTimer = null;
-let dashboardBaseCache = null;
-let dashboardBasePromise = null;
-const dashboardResultCache = new Map();
-const dashboardResultPromises = new Map();
-let analyticsCache = {};
+const { createReadCache } = require("./readCache");
+const dashboardBaseCache = createReadCache(4, READ_CACHE_TTL_MS, "inventory_base");
+const dashboardResultCache = createReadCache(24, READ_CACHE_TTL_MS, "inventory_dashboard");
+const analyticsCache = createReadCache(24, READ_CACHE_TTL_MS, "inventory_analytics");
+let snapshotGeneration = 0;
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
@@ -684,9 +684,10 @@ function rebuildSnapshot(snapshot, values) {
 async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
 	await persistAssets(data);
-	dashboardBaseCache = null;
+	snapshotGeneration++;
+	dashboardBaseCache.clear();
 	dashboardResultCache.clear();
-	analyticsCache = {};
+	analyticsCache.clear();
 	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
 
@@ -978,9 +979,8 @@ function filterDashboard(snapshot, query = {}) {
 	};
 }
 
-async function refreshDashboardBase() {
-	if (dashboardBasePromise) return dashboardBasePromise;
-	dashboardBasePromise = (async () => {
+async function loadDashboardBase() {
+	return dashboardBaseCache.read("", async () => {
 		const row = await documents.getDocument(SNAPSHOT_PATH);
 		let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
 		const values = await loadValues();
@@ -989,19 +989,8 @@ async function refreshDashboardBase() {
 			await saveSnapshot(snapshot);
 		}
 		await reconcilePatrimonialEvents(values);
-		const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
-		dashboardBaseCache = { snapshot: pendingSnapshot, expiresAt: Date.now() + READ_CACHE_TTL_MS };
-		return pendingSnapshot;
-	})().finally(() => { dashboardBasePromise = null; });
-	return dashboardBasePromise;
-}
-
-async function loadDashboardBase() {
-	if (dashboardBaseCache) {
-		if (dashboardBaseCache.expiresAt <= Date.now()) void refreshDashboardBase().catch(() => {});
-		return dashboardBaseCache.snapshot;
-	}
-	return refreshDashboardBase();
+		return removeRecoveredStoreAssets(snapshot);
+	}, { backgroundRefresh: false });
 }
 
 function dashboardCacheKey(query = {}) {
@@ -1017,25 +1006,13 @@ function dashboardCacheKey(query = {}) {
 	});
 }
 
-async function refreshDashboard(query, cacheKey) {
-	if (dashboardResultPromises.has(cacheKey)) return dashboardResultPromises.get(cacheKey);
-	const promise = Promise.all([loadDashboardBase(), recoveredSummary(), queueSummary(), deliveryControl()]).then(([snapshot, recovered, queue, deliveries]) => {
-		const payload = { ...filterDashboard(snapshot, query), recovered, queue, deliveries, sync: status };
-		dashboardResultCache.set(cacheKey, { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS });
-		return payload;
-	}).finally(() => { dashboardResultPromises.delete(cacheKey); });
-	dashboardResultPromises.set(cacheKey, promise);
-	return promise;
-}
-
 async function dashboard(query = {}) {
-	const cacheKey = dashboardCacheKey(query);
-	const cached = dashboardResultCache.get(cacheKey);
-	if (cached) {
-		if (cached.expiresAt <= Date.now()) void refreshDashboard(query, cacheKey).catch(() => {});
-		return cached.payload;
-	}
-	return refreshDashboard(query, cacheKey);
+	return dashboardResultCache.read(dashboardCacheKey(query), async () => {
+		const [snapshot, recovered, queue, deliveries] = await Promise.all([
+			loadDashboardBase(), recoveredSummary(), queueSummary(), deliveryControl(),
+		]);
+		return { ...filterDashboard(snapshot, query), recovered, queue, deliveries, sync: status };
+	});
 }
 
 async function saveValue(key, input, user) {
@@ -1488,10 +1465,7 @@ function normalizeRecoveryPeriods(row = {}) {
 }
 
 async function analytics() {
-	const { readStaleWhileRevalidate } = require("../staleWhileRevalidateCache");
-	const { data, cacheStatus } = await readStaleWhileRevalidate(analyticsCache, computeAnalytics, READ_CACHE_TTL_MS);
-	require("../metrics").recordOperation({ kind: "cache", name: "inventory_analytics", stage: cacheStatus });
-	return data;
+	return analyticsCache.read("", computeAnalytics);
 }
 
 const operationalEvents=`(select e.*,coalesce(o.closed,e.occurred_at) as competence from cad_events e left join cad_orders o on e.source_type='CAD_XLSX' and o.receipt=-e.id where e.source_type is distinct from 'CAD_XLSX' or o.receipt is not null)`;
@@ -1644,4 +1618,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, normalizeRecoveryPeriods, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };
+module.exports = { snapshotGeneration: () => snapshotGeneration, adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, normalizeRecoveryPeriods, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };

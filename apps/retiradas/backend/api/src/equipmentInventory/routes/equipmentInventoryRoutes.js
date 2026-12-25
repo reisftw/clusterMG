@@ -10,7 +10,7 @@ module.exports = function createEquipmentInventoryRouter({ requireAnyPermission,
 			try { res.json(await handler(req)); } catch (error) { next(error); }
 			return;
 		}
-		const key = JSON.stringify([uid, req.user.role, req.user.regional, req.user.profile?.regional, req.originalUrl]);
+		const key = JSON.stringify([service.snapshotGeneration(), uid, req.user.role, req.user.regional, req.user.profile?.regional, req.originalUrl]);
 		const cached = readCache.get(key);
 		if (cached?.expiresAt > Date.now()) {
 			try { res.json(await cached.promise); } catch (error) { next(error); }
