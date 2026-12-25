@@ -132,12 +132,14 @@ async function saveRecontactSettings({ message = "" } = {}, user) {
 	return { message: normalized };
 }
 
-async function withLockedAppointment(id, callback) {
+async function withLockedAppointment(id, callback, exactId = false) {
 	const client = await db.connect();
 	try {
 		await client.query("begin");
 		const lookupId = String(id || "").trim();
-		const result = await client.query(
+		const result = exactId
+			? await client.query("select * from agendamentos where id=$1 for update", [lookupId])
+			: await client.query(
 			`select * from agendamentos
 			 where id=$1 or document_id_original=$1 or legacy_path=$2
 			 limit 1 for update`,
@@ -206,8 +208,11 @@ function requiredReason(reason, note = "") {
 	return value;
 }
 
-async function transition(id, { status, resend = false, version, reason = "", source = "manual", data = {}, automatic = false }, user) {
+async function transition(id, { status, resend = false, version, reason = "", source = "manual", data = {}, automatic = false, exactId = false }, user) {
 	const result = await withLockedAppointment(id, async (client, row) => {
+		if (automatic && exactId && String(data.os || "").trim() !== String(row.os || "").trim()) {
+			throw httpError(409, "A O.S. deste agendamento mudou durante a verificação.");
+		}
 		if (!automatic) reason = requiredReason(reason);
 		if (resend) {
 			if (row.status !== STATUS.SENT || status !== STATUS.SENT || !Number.isSafeInteger(version) || version !== Number(row.lock_version)) {
@@ -216,7 +221,12 @@ async function transition(id, { status, resend = false, version, reason = "", so
 		} else if (status === row.status) {
 			return { item: row, becameFine: false };
 		}
-		assertTransition(row.status, status, !automatic && source === "manual");
+		const confirmedCustomerReturn = row.status === STATUS.CUSTOMER && status === STATUS.COMPLETED &&
+			automatic === true && user?.uid === "scheduler_agendamentos" &&
+			String(data?.os || "").trim() === String(row.os || "").trim() &&
+			((source === "hubsoft_automatico" && ["evidence", "no_open_service_order"].includes(data?.evidence)) ||
+				(source === "playground_automatico" && Boolean(data?.movementId)));
+		if (!confirmedCustomerReturn) assertTransition(row.status, status, !automatic && source === "manual");
 		const by = actor(user);
 		const now = new Date().toISOString();
 		const recontact = status === STATUS.RECONTACT;
@@ -236,7 +246,7 @@ async function transition(id, { status, resend = false, version, reason = "", so
 		);
 		await addHistory(client, row, { event: resend ? "REENVIO_REGIONAL" : "STATUS_ALTERADO", from: row.status, to: status, user, source, reason, data: { ...data, at: now, regional: row.regional, os: row.os } });
 		return { item: result.rows[0], becameFine: status === STATUS.FINE };
-	});
+	}, automatic && exactId);
 	if (result.becameFine) await registerDailyFine(result.item, user);
 	return result.item;
 }

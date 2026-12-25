@@ -371,6 +371,7 @@ describe("agendamentoMapaReconciliation", () => {
 		const db = makeDbMock();
 		db.query.mockResolvedValueOnce({ rows: [{
 			hubsoft_number: "014326004000534921",
+			active: true,
 			source_status: "Finalizado",
 			source_type: "Retirada FTTH",
 			raw_excerpt: {},
@@ -419,7 +420,7 @@ describe("agendamentoMapaReconciliation", () => {
 		expect(summary).toMatchObject({ checked: 1, concluidos: 1, recontatos: 0 });
 	});
 
-	it("usa o mapa de O.S. abertas quando a consulta online esta indisponivel", async () => {
+	it("usa o mapa para confirmar abertura sem concluir ordens ausentes durante indisponibilidade", async () => {
 		const workflow = { transition: vi.fn(async () => ({})) };
 		const hubsoft = { searchOrdensServico: vi.fn(async () => { throw new Error("indisponivel"); }) };
 		const db = makeDbMock();
@@ -447,9 +448,10 @@ describe("agendamentoMapaReconciliation", () => {
 
 		expect(workflow.transition.mock.calls.map((call) => [call[0], call[1].status])).toEqual([
 			["id-aberta", "Aguardando recontato"],
-			["id-sem-os", "Concluido"],
 		]);
-		expect(summary).toMatchObject({ checked: 2, concluidos: 1, recontatos: 1 });
+		expect(summary).toMatchObject({
+			checked: 2, concluidos: 0, recontatos: 1, skipped: { hubsoft_inconclusivo: 1 },
+		});
 	});
 
 	it("revalida recontatos e processa aguardando dia na data atual", async () => {

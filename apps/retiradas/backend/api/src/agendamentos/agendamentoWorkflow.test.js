@@ -6,6 +6,54 @@ const db = require("../db");
 const documents = require("../documents");
 const workflow = require("./agendamentoWorkflow");
 
+test("conclusão automática de Aguardando cliente exige evidência, preserva histórico e é idempotente", async t => {
+	const row = { id: "a", status: workflow.STATUS.CUSTOMER, os: "0123" };
+	const events = [];
+	t.mock.method(db, "connect", async () => ({
+		release() {},
+		async query(sql, values) {
+			if (sql.includes("update agendamentos set status")) {
+				assert.equal(values[4], true);
+				return { rows: [{ ...row, status: values[1] }] };
+			}
+			if (sql.includes("insert into agendamentos_historico")) events.push(values);
+			return { rows: [row] };
+		},
+	}));
+	const user = { uid: "scheduler_agendamentos" };
+	const input = { status: workflow.STATUS.COMPLETED, automatic: true, source: "hubsoft_automatico",
+		reason: "Sem O.S. aberta", data: { os: row.os, evidence: "no_open_service_order" } };
+	for (const patch of [{ automatic: false }, { data: {} }, { data: { ...input.data, os: "999" } }]) {
+		await assert.rejects(workflow.transition(row.id, { ...input, ...patch }, user), { statusCode: 409 });
+	}
+	assert.equal(events.length, 0);
+	const result = await workflow.transition(row.id, input, user);
+	assert.equal(result.status, workflow.STATUS.COMPLETED);
+	row.status = result.status;
+	await workflow.transition(row.id, input, user);
+	assert.equal(events.length, 1);
+	assert.deepEqual(events[0].slice(2, 4), [workflow.STATUS.CUSTOMER, workflow.STATUS.COMPLETED]);
+});
+
+test("identificador interno da rotina não pode resolver outro agendamento por chave legada", async t => {
+	const row = { id: "a", status: workflow.STATUS.RECONTACT, os: "0123" };
+	t.mock.method(db, "connect", async () => ({
+		release() {},
+		async query(sql, values) {
+			if (sql.includes("select * from agendamentos")) {
+				assert.equal(sql, "select * from agendamentos where id=$1 for update");
+				assert.deepEqual(values, ["a"]);
+				return { rows: [row] };
+			}
+			assert.ok(["begin", "rollback"].includes(sql));
+			return { rows: [] };
+		},
+	}));
+	await assert.rejects(workflow.transition(row.id, {
+		status: workflow.STATUS.COMPLETED, automatic: true, exactId: true, data: { os: "outra" },
+	}, { uid: "scheduler_agendamentos" }), { statusCode: 409 });
+});
+
 test("motivo obrigatório e reenvio com versão única", async t => {
 	for (const reason of [" ", "Outros", null, {}]) assert.throws(() => workflow.requiredReason(reason), { statusCode: 422 });
 	const row = { id: "a", status: workflow.STATUS.SENT, lock_version: 3 };

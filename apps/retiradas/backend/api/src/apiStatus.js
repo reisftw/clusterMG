@@ -12,6 +12,8 @@ const API_STATUS_CACHE_TTL_MS = Math.max(
 	0,
 );
 let apiStatusCache = null;
+let pendingHubsoftProbe = null;
+const HUBSOFT_PROBE_TIMEOUT_MS = 5_000;
 
 function nowIso() {
 	return new Date().toISOString();
@@ -198,6 +200,26 @@ async function checkHubsoftAutomationStatus() {
 	};
 }
 
+async function checkHubsoftWithinBudget() {
+	// The login may also be in use by a sync job. Limit only the monitor's wait.
+	if (!pendingHubsoftProbe) {
+		pendingHubsoftProbe = checkHubsoftAutomationStatus().finally(() => {
+			pendingHubsoftProbe = null;
+		});
+	}
+	let timer;
+	try {
+		const deadline = new Promise((_, reject) => {
+			timer = setTimeout(() => {
+				reject(new Error("HubSoft não respondeu à verificação em 5 segundos."));
+			}, HUBSOFT_PROBE_TIMEOUT_MS);
+		});
+		return await Promise.race([pendingHubsoftProbe, deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 async function checkCvortexService() {
 	const config = await cvortexIntegration.readConfig({ sanitized: false });
 	if (!config.enabled && !config.useCvortexForMessaging) {
@@ -344,9 +366,7 @@ async function buildApiStatus() {
 			sempreIntegration.checkStatus(),
 		),
 
-		checkService("hubsoft", "API Hubsoft", async () =>
-			checkHubsoftAutomationStatus(),
-		),
+		checkService("hubsoft", "API Hubsoft", checkHubsoftWithinBudget),
 
 		checkCvortexService(),
 

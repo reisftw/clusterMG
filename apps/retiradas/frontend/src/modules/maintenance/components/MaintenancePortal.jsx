@@ -1248,6 +1248,24 @@ function AppTab() {
 	);
 }
 
+function portalHealth(dashboard, error, refreshing) {
+	if (dashboard?.state?.active) return ["Em manutenção", "danger"];
+	const { summary, services = [] } = dashboard?.status || {};
+	if (!summary?.total || error) {
+		return [refreshing && !error ? "Verificando serviços" : "Sem leitura", "warn"];
+	}
+	const offline = Number(summary.offline);
+	if (offline === 1) {
+		const service = services.find((item) => item.status === "offline");
+		const name = service?.id === "hubsoft" ? "HubSoft" : service?.name || "Um serviço";
+		const partial = Number(summary.online) > 0 && service?.id === "hubsoft";
+		return [`${partial ? "Sistema em operação · " : ""}${name} indisponível`, partial ? "warn" : "danger"];
+	}
+	if (offline > 1) return [`${offline} de ${summary.total} serviços indisponíveis`, "danger"];
+	if (services.some((item) => item.status === "degraded")) return ["Fluxo degradado", "warn"];
+	return ["Sistema online", "success"];
+}
+
 export default function MaintenancePortal() {
 	const { currentUser, realUser, loading, signOut } = useAuthContext();
 	const [dashboard, setDashboard] = useState(null);
@@ -1326,19 +1344,7 @@ export default function MaintenancePortal() {
 		event.currentTarget.querySelectorAll("button")[next].focus();
 		setActiveTab(tabItems[next].id);
 	}
-	const offline = dashboard?.status?.summary?.offline;
-	const missing = !dashboard?.status?.summary?.total || error;
-	const degraded = dashboard?.status?.services?.some((item) => item.status === "degraded");
-	const status = dashboard?.state?.active
-		? "Em manutenção"
-		: missing
-			? "Sem leitura"
-			: offline
-				? "Serviços indisponíveis"
-				: degraded
-					? "Fluxo degradado"
-					: "Sistema online";
-	const tone = dashboard?.state?.active || offline ? "danger" : missing || degraded ? "warn" : "success";
+	const [status, tone] = portalHealth(dashboard, error, refreshing);
 	return (
 		<div className="revo-maintenance">
 			<a className="skip" href="#maintenance-main">
@@ -1380,7 +1386,7 @@ export default function MaintenancePortal() {
 							</div>
 						</div>
 						<div className="top-actions">
-							<span className={"status " + tone}>
+							<span className={"status " + tone} role="status">
 								<i className="dot" />
 								{status}
 							</span>
