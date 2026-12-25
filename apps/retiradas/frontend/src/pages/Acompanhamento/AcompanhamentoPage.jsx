@@ -35,6 +35,7 @@ import {
 import { useAgenda } from "../../modules/agenda/hooks/useAgenda";
 import { buscarAgendamentosDominio } from "../../modules/agendamentos/services/agendamentosService";
 import { buscarAnalyticsPatrimonial } from "../../modules/equipamentos/services/equipamentosService";
+import { visibleRefresh } from "./visibleRefresh";
 import { useDiarioEntries } from "../../modules/diario/hooks/useDiarioEntries";
 import { getCancellationPerformance } from "../../modules/dashboard/utils/metasMetrics";
 import {
@@ -508,6 +509,7 @@ function useRealtimeAcompanhamento(now, currentMonth, onLiveUpdate) {
 					: next7;
 			const items = await buscarAgendamentosDominio({
 				max: 5000,
+				forDashboard: true,
 				startDate: monthRange.start,
 				endDate,
 			});
@@ -531,21 +533,15 @@ function useRealtimeAcompanhamento(now, currentMonth, onLiveUpdate) {
 			);
 			onLiveUpdate?.();
 		};
-		load().catch(console.error);
-		const timer = window.setInterval(
-			() => load().catch(console.error),
-			BACKGROUND_REFRESH_INTERVAL_MS,
-		);
+		const poll = visibleRefresh(load, BACKGROUND_REFRESH_INTERVAL_MS);
 		const unsubscribeRealtime = subscribeRealtimeTopics(
 			["acompanhamento"],
-			() => {
-				load().catch(console.error);
-			},
+			poll.refresh,
 			{ debounceMs: 250 },
 		);
 		return () => {
 			active = false;
-			window.clearInterval(timer);
+			poll.stop();
 			unsubscribeRealtime();
 		};
 	}, [monthRange.end, monthRange.start, next7, onLiveUpdate, today]);
@@ -3097,10 +3093,9 @@ export default function AcompanhamentoPage() {
 			} catch (error) { console.error("Falha ao atualizar indicadores operacionais", error); }
 			finally { pending = false; }
 		};
-		load();
-		const timer = window.setInterval(load, 60000);
-		const unsubscribe = subscribeRealtimeTopics(["mapa", "metas", "acompanhamento"], load, { debounceMs: 1500 });
-		return () => { active = false; window.clearInterval(timer); unsubscribe(); };
+		const poll = visibleRefresh(load, 60000);
+		const unsubscribe = subscribeRealtimeTopics(["mapa", "metas", "acompanhamento"], poll.refresh, { debounceMs: 1500 });
+		return () => { active = false; poll.stop(); unsubscribe(); };
 	}, []);
 	const now = useClock();
 	const calendarMonth = obterMesAtual() || "Janeiro";
@@ -3215,10 +3210,9 @@ export default function AcompanhamentoPage() {
 				if (active) setPatrimonioData(mergePatrimonioDashboardMetrics(analytics, dashboard));
 			} catch { /* Mantém o último resumo válido em caso de indisponibilidade temporária. */ }
 		};
-		void load();
-		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], load, { debounceMs: 800 });
-		const timer = window.setInterval(load, BACKGROUND_REFRESH_INTERVAL_MS);
-		return () => { active = false; window.clearInterval(timer); unsubscribe?.(); };
+		const poll = visibleRefresh(load, BACKGROUND_REFRESH_INTERVAL_MS);
+		const unsubscribe = subscribeRealtimeTopics(["patrimonio", "estoque", "agendamentos"], poll.refresh, { debounceMs: 800 });
+		return () => { active = false; poll.stop(); unsubscribe?.(); };
 	}, []);
 	useEffect(() => {
 		diarioBoardDataRef.current = diarioBoardData;

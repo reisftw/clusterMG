@@ -34,6 +34,20 @@ async function loadModule() {
 const realSetTimeout = window.setTimeout.bind(window);
 
 describe("useDashboardData", () => {
+	it("não dispara segunda carga a frio nem recria uma requisição invalidada", async () => {
+		let finishOld;
+		global.fetch.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+			.mockResolvedValue({ ok: true, json: async () => ({ version: 2 }) });
+		const module = await loadModule();
+		const { result } = renderHook(() => module.useDashboardData());
+		await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+		expect(window.setTimeout.mock.calls.some(([, ms]) => ms === 750)).toBe(false);
+		act(() => module.invalidateDashboardDataCache("new"));
+		await waitFor(() => expect(result.current.data).toEqual({ version: 2 }));
+		await act(async () => finishOld({ ok: true, json: async () => ({ version: 1 }) }));
+		expect(global.fetch).toHaveBeenCalledTimes(2);
+		expect(result.current.data).toEqual({ version: 2 });
+	});
 	beforeEach(() => {
 		vi.clearAllMocks();
 		window.localStorage.clear();

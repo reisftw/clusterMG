@@ -2,7 +2,7 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {consult}=require("./discover");
 const order={os_id:"70",os_number:"0021",service:"5",day:"2026-01-02",missing:true};
-const client={query:async sql=>({rows:sql.includes("delivery_models_daily")?[{mid:"110"}]:[{serie:"00ABCDEF1212"}]})};
+const client={query:async sql=>({rows:sql.includes("delivery_models_daily")?[{mid:"110"}]:[{mid:"110",serie:"00ABCDEF1212"}]})};
 function request(id,service){
  return async path=>{
   if(path.includes("ordem_servico"))return {ordem_servico:{id_ordem_servico:70,numero_ordem_servico:"0021",id_cliente_servico:5}};

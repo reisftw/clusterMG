@@ -18,6 +18,49 @@ function loadDbWithClient(client) {
 	};
 }
 
+test("50 reutilizações não empilham métricas nem repetem o contexto RLS", async (t) => {
+	const executed = [], recorded = [], released = [];
+	const client = {
+		async query(sql, args) { executed.push([sql.trim().split(/\s/)[0], args?.[0]]); },
+		release(error) { released.push(Boolean(error)); },
+	};
+	const original = client.query;
+	const fixture = loadDbWithClient(client);
+	t.after(() => { fixture.restore(); delete global.__retiradasMetricsRecordQuery; });
+	global.__retiradasMetricsRecordQuery = event => recorded.push(event);
+	for (let i = 0; i < 50; i++) {
+		const lease = await fixture.db.connect();
+		await lease.query("select 1");
+		lease.release();
+		assert.equal(client.query, original);
+	}
+	await fixture.db.rawQuery("select 2");
+	assert.equal(recorded.length, 51);
+	assert.equal(executed.length, 51);
+	for (const uid of ["A", "B"]) {
+		await fixture.db.runWithRequestContext({ uid }, () => fixture.db.query("select 3"));
+	}
+	assert.deepEqual(executed.slice(51).filter(x => x[1]).map(x => x[1]), ["A", "B"]);
+	assert.equal(executed.length, 59);
+	assert.equal(recorded.length, 53);
+	assert.equal(released.filter(Boolean).length, 0);
+});
+
+test("descarta conexões com transação aberta ou rollback que falhou", async (t) => {
+	const released = [];
+	const fixture = loadDbWithClient({
+		async query(sql) { if (["rollback", "falha"].includes(sql)) throw new Error(sql); },
+		release(error) { released.push(Boolean(error)); },
+	});
+	t.after(fixture.restore);
+	const lease = await fixture.db.connect();
+	await lease.query("begin");
+	await lease.query("rollback to savepoint a");
+	lease.release();
+	await assert.rejects(fixture.db.runWithRequestContext({ uid: "A" }, () => fixture.db.query("falha")), /falha/);
+	assert.deepEqual(released, [true, true]);
+});
+
 test("rawQuery mede espera, registra a consulta e libera a conexao", async () => {
 	const events = [];
 	let releases = 0;

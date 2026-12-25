@@ -50,14 +50,17 @@ async function review(db,request,mid){
  return items;
 }
 async function reviewNext(db,request){
- const {rows}=await db.query(`select distinct m.movimento_estoque_id mid,m.emitido_em
+ // Apply the limit after the join: almost all recent movements may already be checked.
+ const {rows}=await db.query(`with candidates as materialized (
+ select distinct m.movimento_estoque_id mid,m.emitido_em
  from movimentacoes_estoque m join equipment_recovery_snapshots s on s.os_number=m.os_numero
  left join cad_mac_checks c on c.os='mov:'||m.movimento_estoque_id
  where m.os_collection='equipment_recovery_snapshots' and m.movimento_estoque_id ~ '^[1-9][0-9]*$'
  and (c.os is null or c.retry_at<=now())
  and (upper(trim(m.parceiro_nome))<>upper(trim(s.raw_snapshot#>>'{rawExcerpt,cliente_nome}'))
- or abs(extract(epoch from m.emitido_em-s.closed_at))>259200)
- order by m.emitido_em desc limit 2`);
+ or abs(extract(epoch from m.emitido_em-s.closed_at))>259200))
+ select mid,emitido_em from candidates
+ order by emitido_em desc,mid limit 2`);
  for(const row of rows)await review(db,request,row.mid);
 }
 module.exports={fillOpen,verify,review,reviewNext};

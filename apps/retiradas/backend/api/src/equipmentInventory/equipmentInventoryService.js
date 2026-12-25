@@ -38,12 +38,11 @@ let status = { state: "NEVER_RUN" };
 let eventsReconciledAt = 0;
 let incrementalRunning = null;
 let workerTimer = null;
-let dashboardBaseCache = null;
-let dashboardBasePromise = null;
-const dashboardResultCache = new Map();
-const dashboardResultPromises = new Map();
-let analyticsCache = null;
-let analyticsPromise = null;
+const { createReadCache } = require("./readCache");
+const dashboardBaseCache = createReadCache(4, READ_CACHE_TTL_MS, "inventory_base");
+const dashboardResultCache = createReadCache(24, READ_CACHE_TTL_MS, "inventory_dashboard");
+const analyticsCache = createReadCache(24, READ_CACHE_TTL_MS, "inventory_analytics");
+let snapshotGeneration = 0;
 
 const text = (...values) => values.find((value) => String(value || "").trim()) || "";
 const number = (value) => Number(String(value ?? "").replace(",", ".")) || 0;
@@ -685,9 +684,10 @@ function rebuildSnapshot(snapshot, values) {
 async function saveSnapshot(data) {
 	await documents.upsertDocument({ path: SNAPSHOT_PATH, collectionPath: "equipment_inventory", documentId: "snapshot", parentPath: null, data }, { audit: false, broadcast: false });
 	await persistAssets(data);
-	dashboardBaseCache = null;
+	snapshotGeneration++;
+	dashboardBaseCache.clear();
 	dashboardResultCache.clear();
-	analyticsCache = null;
+	analyticsCache.clear();
 	broadcastRealtime("patrimonio", { action: "SNAPSHOT_UPDATED", updatedAt: data.updatedAt || new Date().toISOString() });
 }
 
@@ -979,9 +979,8 @@ function filterDashboard(snapshot, query = {}) {
 	};
 }
 
-async function refreshDashboardBase() {
-	if (dashboardBasePromise) return dashboardBasePromise;
-	dashboardBasePromise = (async () => {
+async function loadDashboardBase() {
+	return dashboardBaseCache.read("", async () => {
 		const row = await documents.getDocument(SNAPSHOT_PATH);
 		let snapshot = row?.data || { groups: [], regionals: [], cities: [], categories: [], technologies: [], totalItems: 0 };
 		const values = await loadValues();
@@ -990,19 +989,8 @@ async function refreshDashboardBase() {
 			await saveSnapshot(snapshot);
 		}
 		await reconcilePatrimonialEvents(values);
-		const pendingSnapshot = await removeRecoveredStoreAssets(snapshot);
-		dashboardBaseCache = { snapshot: pendingSnapshot, expiresAt: Date.now() + READ_CACHE_TTL_MS };
-		return pendingSnapshot;
-	})().finally(() => { dashboardBasePromise = null; });
-	return dashboardBasePromise;
-}
-
-async function loadDashboardBase() {
-	if (dashboardBaseCache) {
-		if (dashboardBaseCache.expiresAt <= Date.now()) void refreshDashboardBase().catch(() => {});
-		return dashboardBaseCache.snapshot;
-	}
-	return refreshDashboardBase();
+		return removeRecoveredStoreAssets(snapshot);
+	}, { backgroundRefresh: false });
 }
 
 function dashboardCacheKey(query = {}) {
@@ -1018,25 +1006,13 @@ function dashboardCacheKey(query = {}) {
 	});
 }
 
-async function refreshDashboard(query, cacheKey) {
-	if (dashboardResultPromises.has(cacheKey)) return dashboardResultPromises.get(cacheKey);
-	const promise = Promise.all([loadDashboardBase(), recoveredSummary(), queueSummary(), deliveryControl()]).then(([snapshot, recovered, queue, deliveries]) => {
-		const payload = { ...filterDashboard(snapshot, query), recovered, queue, deliveries, sync: status };
-		dashboardResultCache.set(cacheKey, { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS });
-		return payload;
-	}).finally(() => { dashboardResultPromises.delete(cacheKey); });
-	dashboardResultPromises.set(cacheKey, promise);
-	return promise;
-}
-
 async function dashboard(query = {}) {
-	const cacheKey = dashboardCacheKey(query);
-	const cached = dashboardResultCache.get(cacheKey);
-	if (cached) {
-		if (cached.expiresAt <= Date.now()) void refreshDashboard(query, cacheKey).catch(() => {});
-		return cached.payload;
-	}
-	return refreshDashboard(query, cacheKey);
+	return dashboardResultCache.read(dashboardCacheKey(query), async () => {
+		const [snapshot, recovered, queue, deliveries] = await Promise.all([
+			loadDashboardBase(), recoveredSummary(), queueSummary(), deliveryControl(),
+		]);
+		return { ...filterDashboard(snapshot, query), recovered, queue, deliveries, sync: status };
+	});
 }
 
 async function saveValue(key, input, user) {
@@ -1432,21 +1408,20 @@ async function computeAnalytics() {
 		when current_date-order_opened_at::date<=15 then '8_A_15' when current_date-order_opened_at::date<=30 then '16_A_30'
 		when current_date-order_opened_at::date<=60 then '31_A_60' when current_date-order_opened_at::date<=90 then '61_A_90'
 		when current_date-order_opened_at::date<=180 then '91_A_180' else 'ACIMA_180' end`;
-	const groupQuery = (expression) => db.query(`select coalesce(nullif(${expression},''),'Nao informado') name,
-		count(distinct coalesce(nullif(client_id,''),client_code))::int clients,count(*)::int equipment,
-		coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
-		count(*) filter(where technology='AX')::int ax,count(*) filter(where technology='AC')::int ac,
-		count(*) filter(where technology='FAST')::int fast,count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown
-		from patrimonial_assets where ${base} group by 1 order by current_value desc`);
-	const [summaryResult, technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult, recovery, queue, deliveries, statusRows, recoveryPeriodsResult] = await Promise.all([
+	const [summaryResult, groups, statusRows] = await Promise.all([
 		db.query(`select count(*)::int equipment,count(distinct coalesce(nullif(client_id,''),client_code))::int clients,
 			coalesce(sum(reference_value),0)::numeric reference_value,coalesce(sum(current_value),0)::numeric current_value,
 			count(*) filter(where reference_value<=0)::int without_value,count(*) filter(where order_opened_at is null)::int without_age,
 			count(*) filter(where regional is null or regional='' or regional='Sem Regional')::int without_regional,
 			count(*) filter(where technology='NAO_IDENTIFICADO')::int unknown from patrimonial_assets where ${base}`),
-		groupQuery("technology"), groupQuery("category"), groupQuery("regional"), groupQuery("city"), groupQuery("neighborhood"), groupQuery(aging),
-		recoveredSummary(), queueSummary(), deliveryControl(), db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
+		require("./analyticsGroups").readGroups(db, base, aging),
+		db.query(`select status,count(*)::int equipment,coalesce(sum(reference_value),0)::numeric reference_value,
 			coalesce(sum(current_value),0)::numeric current_value from patrimonial_assets where ${base} group by status`),
+	]);
+	const [technologiesResult, categoriesResult, regionalsResult, citiesResult, neighborhoodsResult, agingResult] = groups;
+	const [recovery, queue] = await Promise.all([recoveredSummary(), queueSummary()]);
+	const [deliveries, recoveryPeriodsResult] = await Promise.all([
+		deliveryControl(),
 		db.query(`with recovered as (
 			select closed_at occurred_at,
 				case when equipment_type in ('FAST','AC','AX') then coalesce(equipment_unit_value,0) else 0 end value
@@ -1490,20 +1465,7 @@ function normalizeRecoveryPeriods(row = {}) {
 }
 
 async function analytics() {
-	if (analyticsCache) {
-		if (analyticsCache.expiresAt <= Date.now() && !analyticsPromise) void refreshAnalytics().catch(() => {});
-		return analyticsCache.payload;
-	}
-	return refreshAnalytics();
-}
-
-async function refreshAnalytics() {
-	if (analyticsPromise) return analyticsPromise;
-	analyticsPromise = computeAnalytics().then((payload) => {
-		analyticsCache = { payload, expiresAt: Date.now() + READ_CACHE_TTL_MS };
-		return payload;
-	}).finally(() => { analyticsPromise = null; });
-	return analyticsPromise;
+	return analyticsCache.read("", computeAnalytics);
 }
 
 const operationalEvents=`(select e.*,coalesce(o.closed,e.occurred_at) as competence from cad_events e left join cad_orders o on e.source_type='CAD_XLSX' and o.receipt=-e.id where e.source_type is distinct from 'CAD_XLSX' or o.receipt is not null)`;
@@ -1656,4 +1618,4 @@ function marketSuggestion(model) {
 	return MARKET_REFERENCE.pattern.test(model || "") ? MARKET_REFERENCE : null;
 }
 
-module.exports = { adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, normalizeRecoveryPeriods, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };
+module.exports = { snapshotGeneration: () => snapshotGeneration, adminAudit, analytics, assetsXlsx, bulkUpdate, clientDetails, clientsCsv, dashboard, executivePdf, historicalSnapshots, listAliases, listAssets, listCatalogOptions, listClients, listGoals, listMovements, listSyncQueue, marketSuggestion, monitoring, patrimonialBalance, queueSummary, reconciliationSummary, recoveryPriorities, resolveHubsoftClientUrl, saveAlias, saveCatalogOption, saveGoal, saveValue, startIncrementalSync, startSync, startWorker, stopWorker, syncClientMovements, updateAssetDisposition, valueHistory, status: () => status, __testables: { aggregate, agingBucket, arrayFrom, assetIdentity, classifyCategory, classifyTechnology, defaultConfigFor, depreciationValue, effectiveItem, filterDashboard, normalizeNetworkItem, normalizeProduct, normalizeRecoveryPeriods, persistAssets, rebuildSnapshot, summarizeDashboardDocuments, technicalProfile, withDistributedSyncLock } };

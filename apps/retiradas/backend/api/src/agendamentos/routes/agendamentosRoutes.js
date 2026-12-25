@@ -143,6 +143,7 @@ function createAgendamentosRouter({
 						...options,
 						startDate: req.query.startDate,
 						endDate: req.query.endDate,
+						forDashboard: req.query.view === "acompanhamento",
 					}),
 				{ max },
 			);

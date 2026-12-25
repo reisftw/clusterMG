@@ -6192,10 +6192,9 @@ function createApp() {
 			return;
 		}
 
-		console.error("[api]", error);
-		const status = error.statusCode || 500;
+		const { status, body, event } = require("./httpFailure").describeFailure(error, req, res);
+		if (status >= 500) console.error("[api]", JSON.stringify(event));
 		res.locals.metricsErrorCode = `HTTP_${status}`;
-		const body = { error: error.statusCode ? error.message : "Erro interno." };
 		// DTOs (Fase C — vps/api/src/dtos/): erro de validacao tem uma forma
 		// propria (`.code`, `.fields`) — `error` continua sendo a mensagem
 		// legivel generica ("Dados invalidos."), como ja era antes, so

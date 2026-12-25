@@ -47,12 +47,19 @@ let metadataPromise = null;
 let metadataExpiresAt = 0;
 let keepAliveStarted = false;
 const orderRead=require("../../providerRead").readGuard("hubsoft-open-orders");
+const metadataRead = require("../../providerRead").readGuard("hubsoft-order-metadata");
 const lookupTails=new Map();
 function queryOpenOrders(session,path,options){
 	// Only the read-only paginated query is eligible. No enqueue or order mutation here.
-	return orderRead(()=>hubsoftSyncProfiles.automationRequest(session,path,{
-		...options,signal:AbortSignal.timeout(9000),retryTransient:false,
-	}));
+	return orderRead(async ()=>{
+		const payload = await hubsoftSyncProfiles.automationRequest(session,path,{
+			...options,signal:AbortSignal.timeout(9000),retryTransient:false,
+		});
+		if (!Array.isArray(rowsOf(payload))) {
+			throw Object.assign(new Error("Resposta de ordens inválida."), { statusCode: 502, code: "INVALID_ENVELOPE" });
+		}
+		return payload;
+	});
 }
 let liveOpenOrdersCache = null;
 let liveOpenOrdersPromise = null;
@@ -187,9 +194,8 @@ function rowsOf(payload) {
 		payload?.paginador?.data ||
 		payload?.data?.data ||
 		payload?.data ||
-		payload?.dados ||
-		[];
-	return Array.isArray(rows) ? rows : [];
+		payload?.dados;
+	return rows;
 }
 
 function orderPayload(payload) {
@@ -407,8 +413,15 @@ async function updateProgress(id, stage, progress, extras = {}) {
 async function getAutomationMetadata(session) {
 	if (metadataCache && Date.now() < metadataExpiresAt) return metadataCache;
 	if (metadataPromise) return metadataPromise;
-	metadataPromise = hubsoftSyncProfiles
-		.automationRequest(session, "/api/v1/ordem_servico/create")
+	metadataPromise = metadataRead(async () => {
+		const payload = await hubsoftSyncProfiles.automationRequest(session, "/api/v1/ordem_servico/create", {
+			method: "GET", signal: AbortSignal.timeout(9000), retryTransient: false,
+		});
+		if (!Array.isArray(payload?.tipos_ordem_servico) || !payload.tipos_ordem_servico.length) {
+			throw Object.assign(new Error("Tipos de O.S. indisponíveis."), { statusCode: 502, code: "INVALID_ENVELOPE" });
+		}
+		return payload;
+	})
 		.then((payload) => {
 			metadataCache = payload;
 			metadataExpiresAt = Date.now() + 5 * 60 * 1000;
@@ -1224,6 +1237,8 @@ module.exports = {
 	CREATE_PERMISSIONS,
 	HISTORY_PERMISSIONS,
 	__testables: {
+		getAutomationMetadata,
+		queryOpenOrders,
 		applyTargetState,
 		assertTechnicianCanRequest,
 		canChooseTechnician,

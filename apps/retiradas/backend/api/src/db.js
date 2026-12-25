@@ -156,26 +156,26 @@ async function applyRequestContext(client) {
 }
 
 async function query(text, params) {
-	const startedNs = nowNs();
 	const context = getRequestContext();
 	if (context) {
 		const client = await acquireClient();
 		const transactionStartedNs = nowNs();
+		let discard;
 		try {
 			await client.query("begin");
 			await applyRequestContext(client);
 			const result = await client.query(text, params);
 			await client.query("commit");
 			getPoolRecorder()?.({ transactionMs: elapsedMs(transactionStartedNs) });
-			recordQueryMetric(text, startedNs);
+			recordQueryMetric(text, transactionStartedNs);
 			return result;
 		} catch (error) {
-			await client.query("rollback").catch(() => {});
+			await client.query("rollback").catch((rollbackError) => { discard = rollbackError; });
 			getPoolRecorder()?.({ transactionMs: elapsedMs(transactionStartedNs), error });
-			recordQueryMetric(text, startedNs, error);
+			recordQueryMetric(text, transactionStartedNs, error);
 			throw error;
 		} finally {
-			client.release();
+			client.release(discard);
 		}
 	}
 	return rawQuery(text, params);
@@ -183,10 +183,18 @@ async function query(text, params) {
 
 async function connect() {
 	const client = await acquireClient();
-	const originalQuery = client.query.bind(client);
+	const queryBeforeCheckout = client.query;
+	const releaseBeforeCheckout = client.release;
+	const originalQuery = queryBeforeCheckout.bind(client);
 	let inTransaction = false;
 	let contextApplied = false;
 	let transactionStartedNs = null;
+	// pg reuses the same Client object. Never leave a lease's RLS hook on it.
+	client.release = (error) => {
+		client.query = queryBeforeCheckout;
+		client.release = releaseBeforeCheckout;
+		return releaseBeforeCheckout.call(client, error || inTransaction);
+	};
 	client.query = async (...args) => {
 		const sql = String(
 			typeof args[0] === "object" && args[0]?.text
@@ -204,6 +212,8 @@ async function connect() {
 				transactionStartedNs = nowNs();
 				await applyRequestContext({ query: originalQuery });
 				contextApplied = true;
+			} else if (/^rollback\s+to\b/.test(sql)) {
+				// A savepoint rollback does not end the surrounding transaction.
 			} else if (
 				sql === "commit" ||
 				sql.startsWith("commit ") ||

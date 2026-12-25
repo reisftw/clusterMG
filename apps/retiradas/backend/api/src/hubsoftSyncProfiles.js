@@ -382,29 +382,48 @@ async function parseResponse(response) {
 	}
 }
 
-async function acquireHubsoftRequestSlot() {
-	if (hubsoftRequestsInFlight >= HUBSOFT_MAX_CONCURRENCY) {
-		await new Promise((resolve) => hubsoftRequestWaiters.push(resolve));
+async function acquireHubsoftRequestSlot(signal) {
+	signal.throwIfAborted();
+	if (hubsoftRequestsInFlight < HUBSOFT_MAX_CONCURRENCY) {
+		hubsoftRequestsInFlight += 1;
+		return;
 	}
-	hubsoftRequestsInFlight += 1;
+	await new Promise((resolve, reject) => {
+		function admit() {
+			signal.removeEventListener("abort", cancel);
+			resolve();
+		}
+		function cancel() {
+			const index = hubsoftRequestWaiters.indexOf(admit);
+			if (index !== -1) hubsoftRequestWaiters.splice(index, 1);
+			reject(signal.reason);
+		}
+		signal.addEventListener("abort", cancel, { once: true });
+		hubsoftRequestWaiters.push(admit);
+	});
 }
 
 function releaseHubsoftRequestSlot() {
-	hubsoftRequestsInFlight = Math.max(0, hubsoftRequestsInFlight - 1);
-	hubsoftRequestWaiters.shift()?.();
+	const next = hubsoftRequestWaiters.shift();
+	if (next) next();
+	else hubsoftRequestsInFlight -= 1;
 }
 
 async function fetchWithTimeout(url, options = {}) {
-	await acquireHubsoftRequestSlot();
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), HUBSOFT_REQUEST_TIMEOUT_MS);
+	const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+	let acquired = false;
 	try {
-		return await fetch(url, {
-			...options,
-			signal: options.signal ? AbortSignal.any([options.signal,controller.signal]) : controller.signal,
-		});
+		await acquireHubsoftRequestSlot(signal);
+		acquired = true;
+		signal.throwIfAborted();
+		const response = await fetch(url, { ...options, signal });
+		// fetch resolves at headers; the body must share the same deadline and slot.
+		const payload = typeof response.text === "function" ? await parseResponse(response) : null;
+		return { status: response.status, ok: response.ok, payload };
 	} catch (error) {
-		if (error?.name === "AbortError") {
+		if (signal.aborted || error?.name === "AbortError" || error?.name === "TimeoutError") {
 			const timeoutError = new Error("Tempo esgotado ao consultar HubSoft.");
 			timeoutError.code = "FAILED";
 			timeoutError.statusCode = 504;
@@ -413,7 +432,7 @@ async function fetchWithTimeout(url, options = {}) {
 		throw error;
 	} finally {
 		clearTimeout(timeout);
-		releaseHubsoftRequestSlot();
+		if (acquired) releaseHubsoftRequestSlot();
 	}
 }
 
@@ -431,9 +450,10 @@ function hubsoftRetryDelay(attempt, random = Math.random) {
 	return Math.min(HUBSOFT_REQUEST_BACKOFF_MS * 2 ** (attempt - 1) + jitter, 30_000);
 }
 
-async function fetchHubsoft(url, options = {}, { retryTransient = true } = {}) {
+async function fetchHubsoft(url, options = {}, { retryTransient = !options.method || options.method === "GET" } = {}) {
 	return metrics.observeOperation(
-		{ kind: "external", name: "hubsoft", stage: cleanText(options.method || "GET").toUpperCase() },
+		{ kind: "external", name: "hubsoft", stage: cleanText(options.method || "GET").toUpperCase(),
+			summarize: response => ({ success: response.status < 400, timeout: [408, 504].includes(response.status) }) },
 		() => fetchHubsoftAttempt(url, options, retryTransient ? HUBSOFT_REQUEST_MAX_ATTEMPTS : 1),
 	);
 }
@@ -442,9 +462,8 @@ async function fetchHubsoftAttempt(url, options, maxAttempts, attempt = 1) {
 	try {
 		const response = await fetchWithTimeout(url, options);
 		if (!isTransientHubsoftStatus(response.status) || attempt === maxAttempts) return response;
-		await response.body?.cancel?.().catch(() => {});
 	} catch (error) {
-		if (!isTransientHubsoftError(error) || attempt === maxAttempts) throw error;
+		if (options.signal?.aborted || !isTransientHubsoftError(error) || attempt === maxAttempts) throw error;
 	}
 	await wait(hubsoftRetryDelay(attempt));
 	return fetchHubsoftAttempt(url, options, maxAttempts, attempt + 1);
@@ -475,7 +494,7 @@ async function authenticateWithOAuth(config) {
 			grant_type: grantType,
 		}),
 	});
-	const payload = await parseResponse(response);
+	const { payload } = response;
 	if (!response.ok || !payload?.access_token) {
 		const error = new Error(
 			payload?.message || payload?.error || `HubSoft HTTP ${response.status}`,
@@ -709,7 +728,7 @@ async function hubsoftRequest(
 		},
 		...(body ? { body: JSON.stringify(body) } : {}),
 	}, { retryTransient });
-	const payload = await parseResponse(response);
+	const { payload } = response;
 	if (
 		response.status === 401 &&
 		retryAuthentication &&
