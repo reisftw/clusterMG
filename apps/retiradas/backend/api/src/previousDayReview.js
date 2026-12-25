@@ -80,13 +80,14 @@ async function reviewPreviousDay({ db, documents, yesterday, config, run, refres
 		await save();
 		console.info("[hubsoft-review]", state.lastCheck);
 	} finally {
+		let unlockError;
 		try {
 			if (locked) await client.query("select pg_advisory_unlock($1)", [LOCK]);
 		} catch (error) {
-			client.release(error);
-			throw error;
+			unlockError = error;
+			console.error("[hubsoft-review] Falha ao liberar trava", error.code);
 		}
-		client.release();
+		client.release(unlockError);
 	}
 }
 
